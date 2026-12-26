@@ -1411,7 +1411,7 @@
           if (!evaluator) throw new Error(`${unit.name} 的伤害表达式无效`);
           const misfires = /左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(w.name) || w.ammo === '独立装弹';
           return {
-            ...unit, id:`u_${i + 1}`, maxAmmo:ammoCapacity(w.ammo),
+            ...unit, slot:i, id:`u_${i + 1}`, maxAmmo:ammoCapacity(w.ammo),
             profile:attackProfile(w.attacks), malfunction:empty(w.malfunction) ? null : Number(w.malfunction),
             misfires, kind:weaponKind(w, unit.special), spec, evaluator
           };
@@ -1427,12 +1427,13 @@
         }));
       }
 
-      function createBattle(plan, seed = null, describe = true, tape = null) {
+      function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false} = {}) {
         const seeded = seed != null;
         const recorded = seeded ? null : (Array.isArray(tape) ? tape.slice() : []);
-        let tapeCursor = 0;
+        let tapeCursor = 0, orderCursor = 0;
         const random = seeded ? seededRandom(seed) : () => {
           if (tapeCursor < recorded.length) return recorded[tapeCursor++];
+          if (strictTape) throw new Error('回放中的投骰记录不完整');
           const value = timeRandom();
           recorded.push(value);
           tapeCursor = recorded.length;
@@ -1445,7 +1446,11 @@
         for (const u of units) alive[u.team]++;
         if (!alive.red || !alive.blue) throw new Error('红蓝双方至少各需一个单位');
         const stats = { crits:0, impales:0, malfs:0, kills:0 };
-        const battle = { seed: seeded ? seed : null, mode: seeded ? 'seeded' : 'realtime', tape: recorded, round:0, order:[], units, stats, winner:null, next };
+        const battle = {
+          seed:seeded ? seed : null, mode:seeded ? 'seeded' : 'realtime', tape:recorded,
+          get drawsUsed() { return tapeCursor; },
+          round:0, steps:0, order:[], orders, units, stats, winner:null, next
+        };
         let cursor = 0, actor = null, shots = 0, shot = 0;
 
         function chooseTarget() {
@@ -1509,7 +1514,19 @@
         }
 
         function attack(event) {
-          const target = event.target = chooseTarget();
+          // 保留自动选敌的随机数消耗，改单次目标不会提前移动检定与伤害骰。
+          const picked = chooseTarget();
+          const order = orders[orderCursor];
+          const directed = order?.step === battle.steps;
+          const target = event.target = directed ? units[order.target] : picked;
+          if (directed) {
+            if (actor.insane || order.actor !== actor.slot || !target?.alive || target.team === actor.team || target === picked) {
+              throw new Error('回放中的选敌指令无效');
+            }
+            event.directed = true;
+            event.originalTarget = picked.slot;
+            orderCursor++;
+          }
           const auto = actor.profile.auto;
           const burst = auto ? Math.max(3, Math.min(actor.maxAmmo >= 100 ? 10 : 5, Math.floor(actor.skill / 10))) : 1;
           event.spent = Math.min(actor.ammo ?? burst, burst);
@@ -1527,6 +1544,7 @@
             return;
           }
           if (event.grade === 'miss') return;
+          event.canChange = !actor.insane && alive[target.team] > 1;
           actor.hits++;
           if (event.grade === 'critical') stats.crits++;
           const boosted = event.grade === 'critical' || event.grade === 'extreme';
@@ -1595,6 +1613,8 @@
         // 一步只处理一发、一次齐射、一个持续伤害或一次跳过。没有异步状态写入。
         function next() {
           if (battle.winner) return null;
+          battle.steps++;
+          const commanded = orders[orderCursor]?.step === battle.steps;
           const fresh = !actor;
           if (fresh) {
             if (cursor >= battle.order.length) {
@@ -1615,11 +1635,16 @@
           } else {
             turn(event);
           }
+          if (commanded && !(event.directed && event.canChange)) throw new Error('回放指令只能用于可改选的命中行动');
           if (!alive.red || !alive.blue) battle.winner = alive.red ? 'red' : 'blue';
           if (!event.more || battle.winner) {
             actor = null;
             while (cursor < battle.order.length && !battle.order[cursor].alive) cursor++;
             if (!battle.winner && cursor >= battle.order.length && battle.round >= MAX_ROUNDS) battle.winner = 'draw';
+          }
+          if (battle.winner) {
+            if (orderCursor < orders.length) throw new Error('回放含有未执行的选敌指令');
+            if (strictTape && recorded && tapeCursor !== recorded.length) throw new Error('回放中的投骰记录多于实际用量');
           }
           return event;
         }
@@ -1715,6 +1740,182 @@
       return { check, dice, damage, damageSpec, prepare, readyUnits, createBattle, MAX_ROUNDS,
         readWeapon, readUnit, readSetup, analysis, MAX_UNITS, TACTICS, DISTANCES,
         timeEntropyUint32, timeRandom, timeSeed };
+    })();
+  </script>
+
+  <script id="replay-engine">
+    // 回放文件只包含开局、实际用过的实时随机数和改选指令。战果始终用当前规则复算。
+    const Replay = (() => {
+      'use strict';
+      const FORMAT = 'coc7e-arena-replay';
+      const RULES = 'arena-1';
+      const UINT = 4294967296;
+      const maxSteps = Arena.MAX_UNITS * Arena.MAX_ROUNDS * 4;
+      const inRange = (v,low,high) => Number.isInteger(v) && v >= low && v <= high;
+
+      function resultOf(game) {
+        return {
+          winner:game.winner, rounds:game.round, steps:game.steps,
+          units:game.units.map(u => [u.hp,u.san,u.ammo,u.hits,u.checks,u.totalDamageDealt,u.kills])
+        };
+      }
+      function capture(config, game) {
+        if (!game.winner) throw new Error('战斗结束后才可保存回放');
+        const setup = Arena.readSetup({...config,seed:game.seed});
+        const draws = game.tape ? game.tape.slice(0,game.drawsUsed).map(value=>value * UINT) : null;
+        const orders = game.orders.map(({step,actor,target})=>({step,actor,target}));
+        return {format:FORMAT, version:1, rules:RULES, setup, draws, orders, result:resultOf(game)};
+      }
+      function start(record, describe = true, strictTape = true) {
+        const {setup,draws,orders} = record;
+        const tape = draws ? draws.map(n=>n / UINT) : null;
+        return Arena.createBattle(Arena.prepare(setup),setup.seed,describe,tape,{orders,strictTape});
+      }
+      function simulate(config, orders = [], draws = null) {
+        const setup = Arena.readSetup(config);
+        const game = start({setup,draws,orders},false,false);
+        while (!game.winner) game.next();
+        return capture(setup,game);
+      }
+      function read(file) {
+        if (file?.format !== FORMAT || file.version !== 1 || file.rules !== RULES) {
+          throw new Error('回放格式或规则版本不兼容，请选择本版本的战局回放文件');
+        }
+        const setup = Arena.readSetup(file.setup);
+        const {draws,result} = file;
+        if (!inRange(result?.steps,1,maxSteps) || !inRange(result.rounds,1,Arena.MAX_ROUNDS) ||
+            !['red','blue','draw'].includes(result.winner)) throw new Error('回放缺少有效战果');
+        if (setup.seed === null
+          ? !Array.isArray(draws) || !draws.length || draws.some(n=>!inRange(n,0,UINT-1))
+          : draws !== null) throw new Error('回放的投骰数据无效');
+        if (!Array.isArray(file.orders) || file.orders.length > result.steps) throw new Error('回放指令数量无效');
+        let last = 0;
+        const orders = file.orders.map(order=>{
+          if (!inRange(order?.step,last+1,result.steps) || !inRange(order.actor,0,setup.units.length-1) ||
+              !inRange(order.target,0,setup.units.length-1)) throw new Error('回放指令的序号或单位无效');
+          last = order.step;
+          return {step:last, actor:order.actor, target:order.target};
+        });
+        const game = start({setup,draws,orders},false);
+        while (!game.winner) game.next();
+        const actual = resultOf(game);
+        if (result.steps !== actual.steps || result.rounds !== actual.rounds || result.winner !== actual.winner ||
+            JSON.stringify(result.units) !== JSON.stringify(actual.units)) {
+          throw new Error('复算战果与回放记录不符');
+        }
+        return capture(setup,game);
+      }
+
+      // 只为当前回顾生成每一步的增量数据，不复制整场单位状态。
+      function inspect(record) {
+        const game = start(record,false);
+        const initial = {red:0,blue:0}, health = {red:0,blue:0}, frames = [];
+        for (const u of game.units) initial[u.team] += u.hp;
+        Object.assign(health,initial);
+        while (!game.winner) {
+          const e = game.next();
+          if (e.victim) health[e.victim.team] -= e.amount;
+          frames.push({
+            step:game.steps, round:e.round, kind:e.kind, actor:e.actor.slot,
+            target:e.target?.slot, victim:e.victim?.slot, originalTarget:e.originalTarget,
+            directed:!!e.directed, canChange:!!e.canChange, killed:!!e.killed, wounded:!!e.wounded,
+            grade:e.grade, roll:e.roll, raw:e.raw, amount:e.amount, remaining:e.victim?.hp,
+            madness:!!e.madness, stunned:!!e.stunned, suppressed:!!e.suppressed, ignited:!!e.ignited,
+            red:health.red, blue:health.blue
+          });
+        }
+        return {initial,frames};
+      }
+      function targets(record,frames,step) {
+        const frame = frames[step-1];
+        if (!frame?.canChange) return [];
+        const units = record.setup.units;
+        const hp = units.map(u=>u.maxHp);
+        for (let i=0; i<step-1; i++) {
+          const f = frames[i];
+          if (f.victim != null) hp[f.victim] = f.remaining;
+        }
+        return units.flatMap((u,slot)=>hp[slot] > 0 && u.team !== units[frame.actor].team
+          ? [{slot,hp:hp[slot]}] : []);
+      }
+      function branch(record,step,target) {
+        const {frames} = inspect(record);
+        const frame = frames[step-1];
+        if (!frame?.canChange || frame.target === target || !targets(record,frames,step).some(t=>t.slot===target)) {
+          throw new Error('请选择命中前仍存活的其他敌人');
+        }
+        // 在更早的位置重选时，之后的行动顺序可能变化，因此只保留此前的指令。
+        const orders = record.orders.filter(o=>o.step<step);
+        if (frame.originalTarget !== target) orders.push({step,actor:frame.actor,target});
+        return simulate(record.setup,orders,record.draws);
+      }
+      return {capture,start,read,simulate,inspect,targets,branch};
+    })();
+  </script>
+
+  <script id="arena-challenges">
+    const Challenges = (() => {
+      const places = ['风暴旧港','雾夜长街','寂静礼拜堂'];
+      function build(presets) {
+        const byKey = Object.fromEntries(presets.map(u=>[u.key,u]));
+        const investigator = {...byKey.ak_investigator,name:'调查员'};
+        const guard = {...byKey.swat_officer,name:'特警'};
+        const tank = {...byKey.tank_120mm,name:'受损装甲车',maxHp:20,armor:3,skill:40};
+        const ghoul = byKey.ghoul;
+        const mage = {...byKey.cultist,name:'咒术师'};
+        const beast = byKey.shoggoth;
+        const named = (unit,name) => ({...unit,name});
+        const cases = [
+          {
+            id:'beacon', scene:0, name:'熄灯之前', seed:70, distance:'near',
+            story:'灯塔只剩最后一束光。装甲车的主炮已经瞄准了码头。',
+            hint:'第一轮的炮击足以击倒任何一个敌人。看看谁在下一轮击毁了装甲车。',
+            red:[investigator,guard,tank], blue:[ghoul,mage,beast]
+          },
+          {
+            id:'passage', scene:1, name:'长街伏击', seed:119, distance:'mid',
+            story:'一人一兽困在巷口。要穿过这条长街，先得突破对面的火力。',
+            hint:'最厚的护甲挡得住利爪，却挡不住一次极难成功的齐射。',
+            red:[investigator,ghoul], blue:[guard,mage,named(ghoul,'伏击者')]
+          },
+          {
+            id:'incense', scene:2, name:'午夜祷告', seed:350, distance:'far',
+            story:'第一声钟响，祭坛前就倒下了一名同伴。红方还剩一次施法机会。',
+            hint:'出手最早的敌人本轮已经行动。另一名尚未行动的施法者更危险。',
+            red:[guard,mage,named(mage,'学徒')], blue:[named(mage,'教长'),ghoul,named(mage,'司祭')]
+          },
+          {
+            id:'convoy', scene:0, name:'最后的渡口', seed:440, distance:'mid', protect:2,
+            story:'渡船还没有靠岸。装甲车必须挺到最后，才能护送幸存者离开。',
+            hint:'第一轮的霰弹伤害正好够击倒无甲的施法者。换个目标，战斗的顺序也会改变。',
+            red:[investigator,guard,tank], blue:[named(ghoul,'潜伏者'),ghoul,mage,beast]
+          },
+          {
+            id:'witness', scene:1, name:'目击者', seed:435, distance:'near', protect:0,
+            story:'唯一见过幕后黑手的调查员即将倒在雨中。找出能阻止这一枪的人。',
+            hint:'先找到调查员是被谁击倒的。要在对方下次开火前解决威胁。',
+            red:[investigator,guard,ghoul], blue:[named(guard,'重甲卫兵'),named(investigator,'枪手'),mage,named(ghoul,'猎犬')]
+          },
+          {
+            id:'oath', scene:2, name:'破誓者', seed:661, distance:'far', protect:1,
+            story:'倒戈的司祭知道封印的秘密。盟友的理智正在崩溃，别让他死于误伤。',
+            hint:'第二轮里，试着让司祭转移法术目标。避开厚甲，能改变之后的误伤。',
+            red:[investigator,named(mage,'倒戈司祭'),named(mage,'学徒'),guard],
+            blue:[named(guard,'守门人'),named(mage,'祭司'),named(mage,'主教'),ghoul]
+          }
+        ];
+        return cases.map(({red,blue,seed,distance,...mission})=>({
+          ...mission,
+          setup:Arena.readSetup({
+            format:'coc7e-arena',version:1,name:mission.name,seed,distance,tactics:{red:'random',blue:'random'},
+            units:[...red.map(u=>({...u,team:'red'})),...blue.map(u=>({...u,team:'blue'}))]
+          })
+        }));
+      }
+      function won(mission,record) {
+        return record.result.winner === 'red' && (mission.protect == null || record.result.units[mission.protect][0] > 0);
+      }
+      return {places,build,won};
     })();
   </script>
 
@@ -1856,8 +2057,8 @@
         resetBattle(text);
       }
 
-      function findWeaponByKeyword(keywords) {
-        for (const list of [state.dataSource.weapons, DRIVE_NATIVE_WEAPONS, FALLBACK_WEAPONS]) {
+      function findWeaponByKeyword(keywords, weapons) {
+        for (const list of [weapons, DRIVE_NATIVE_WEAPONS, FALLBACK_WEAPONS]) {
           for (const kw of keywords) {
             const match = list.find(w => w.name.toLowerCase().includes(kw.toLowerCase()));
             if (match) return match;
@@ -1866,10 +2067,10 @@
         throw new Error('预置装备缺失');
       }
 
-      function getPresetDefinitions() {
-        const wAK = findWeaponByKeyword(['AK-47', 'AKM']);
-        const wShotgun = findWeaponByKeyword(['12 号霰弹枪(泵动)', '12 号霰弹枪', 'MP5']);
-        const wTank = findWeaponByKeyword(['120mm坦克炮', '坦克炮']);
+      function getPresetDefinitions(weapons = state.dataSource.weapons) {
+        const wAK = findWeaponByKeyword(['AK-47', 'AKM'], weapons);
+        const wShotgun = findWeaponByKeyword(['12 号霰弹枪(泵动)', '12 号霰弹枪', 'MP5'], weapons);
+        const wTank = findWeaponByKeyword(['120mm坦克炮', '坦克炮'], weapons);
         return [
           { key: 'ak_investigator', name: '持AK-47调查员', icon: 'SVG:INVESTIGATOR', maxHp: 12, maxSan: 60, armor: 0, dex: 65, skill: 60, db: '0', special: 'none', weapon: wAK },
           { key: 'swat_officer', name: '防弹背心特警', icon: 'SVG:SWAT', maxHp: 14, maxSan: 65, armor: 6, dex: 60, skill: 70, db: '+1D4', special: 'none', weapon: wShotgun },
