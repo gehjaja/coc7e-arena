@@ -315,3 +315,29 @@ test('every dodge forecast matches the redirected hit, including stun, suppressi
   }
   assert.ok(checks>200 && statuses>20 && evaded>20);
 });
+
+test('wounded entrants keep the maximum HP and carry current HP through replay, targeting and reset', () => {
+  for (const pulpHp of [false,true]) {
+    const c = setup(1);
+    c.units[1].startHp = 4;
+    c.units[2].startHp = 7;
+    c.rules = {pulpHp};
+    const k = pulpHp ? 2 : 1;
+    const plan = Arena.prepare(Arena.readSetup(c));
+    const [a,b] = Arena.readyUnits(plan);
+    assert.equal(b.hp,4*k);
+    assert.equal(b.maxHp,23*k);
+    assert.equal(a.hp,a.maxHp);
+    const film = Replay.simulate(c);
+    const restored = Replay.read(copy(film));
+    const {initial,frames} = Replay.inspect(restored);
+    assert.equal(initial.blue,11*k);
+    const candidates = Replay.targets(restored,frames,1);
+    assert.deepEqual(Array.from(candidates,t=>t.hp),[4*k,7*k]);
+    assert.equal(Arena.readyUnits(plan)[1].hp,4*k);
+    for (const bad of [0,-1,null,1.4,'4',24]) {
+      c.units[1].startHp=bad;
+      assert.throws(()=>Arena.readSetup(c));
+    }
+  }
+});
