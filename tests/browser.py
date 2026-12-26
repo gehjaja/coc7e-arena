@@ -1600,5 +1600,45 @@ class ExpeditionTests(BrowserCase):
         p.click("#btnExpedition")
         self.assertEqual(self.archive(),data)
 
+class FootprintTests(BrowserCase):
+    def test_weapon_table_is_created_on_demand_and_drops_nodes_on_close(self):
+        p = self.p
+        self.assertEqual(p.locator("#dataTableBody tr").count(), 0)
+        p.click("#btnOpenData")
+        self.assertEqual(p.locator("#dataTableBody tr").count(), 104)
+        p.fill("#dataTableSearch","AK-47")
+        self.assertIn("AK-47",self.text("#dataTableBody"))
+        p.click("#dataDialog [data-close-dialog]")
+        p.wait_for_function("document.querySelector('#dataTableBody').childElementCount === 0")
+        p.click("#btnOpenData")
+        self.assertEqual(p.input_value("#dataTableSearch"),"AK-47")
+        self.assertIn("AK-47",self.text("#dataTableBody"))
+        p.fill("#jsonPasteArea",json.dumps([{"name":f"unit {n}", "damage":"1D6"} for n in range(480)]))
+        p.click("#btnParsePaste")
+        self.assertEqual(p.locator("#dataTableBody tr").count(),120)
+        p.click("#dataNext")
+        self.assertEqual(p.locator("#dataTableBody tr td").first.inner_text(),"121")
+        p.fill("#dataTableSearch","unit 479")
+        self.assertIn("unit 479",self.text("#dataTableBody"))
+        self.assertTrue(p.is_hidden("#dataPages"))
+
+    def test_idle_arena_releases_graphics_and_has_no_permanent_frame_loop(self):
+        p = self.p
+        p.fill("#seed","47")
+        canvas = p.locator("#vfxCanvas")
+        self.assertEqual(canvas.evaluate("e=>e.width*e.height"),0)
+        active = "()=>document.getAnimations().some(a=>a.animationName==='rotate'&&a.playState==='running')"
+        self.assertFalse(p.evaluate(active))
+        p.click("#btnStart")
+        self.assertTrue(p.evaluate(active))
+        p.wait_for_function("document.querySelector('#vfxCanvas').width>0")
+        p.click("#btnPause")
+        self.assertFalse(p.evaluate(active))
+        p.wait_for_function("document.querySelector('#vfxCanvas').width===0",timeout=4500)
+        p.click("#btnStep")
+        p.click("#btnReset")
+        self.assertEqual(canvas.evaluate("e=>e.width*e.height"),0)
+        self.assertFalse(p.evaluate(active))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
