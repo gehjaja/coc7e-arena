@@ -4,6 +4,7 @@ The CPU percentage is relative to one core. Linux PSS is read from /proc and inc
 Neither measure includes separate browser, audio or GPU processes. No requests leave localhost.
 """
 import argparse
+import hashlib
 import json
 import platform
 import shutil
@@ -128,6 +129,7 @@ def trial(play, path, mode, seconds):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
+    cli.add_argument("--compare", type=Path, help="Compare with a trusted local HTML file, alternating which build runs first")
     cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text"),
                      default=["home", "graph", "text"], help="Include arena to play the main battle on the home page")
     cli.add_argument("--samples", type=int, default=3)
@@ -136,21 +138,36 @@ def main():
     args = cli.parse_args()
     if args.samples < 1 or args.seconds < 1:
         cli.error("Use at least one sample and one second per interval")
-    report = {"bytes": args.page.stat().st_size, "os": platform.system(), "interval_s": args.seconds,
-              "viewport": "1366x768 @1x", "trials": {mode: [] for mode in args.modes}}
+    builds = [("current", args.page.resolve())]
+    if args.compare:
+        builds.insert(0, ("before", args.compare.resolve()))
+    reports = {}
+    for name, path in builds:
+        if args.output and path == args.output.resolve():
+            cli.error("Choose a separate output file for the measurements")
+        reports[name] = {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                         "os": platform.system(), "interval_s": args.seconds, "viewport": "1366x768 @1x",
+                         "trials": {mode: [] for mode in args.modes}}
     with sync_playwright() as play:
         for i in range(args.samples):
             for mode in args.modes:
-                report["chromium"], metrics = trial(play, args.page.resolve(), mode, args.seconds)
-                report["trials"][mode].append(metrics)
-                print(i+1, mode, metrics, flush=True)
-    report["median"] = {
-        mode: {k: round(statistics.median(t[k] for t in rows), 3) for k in rows[0] if all(k in t for t in rows)}
-        for mode, rows in report["trials"].items()
-    }
-    print(json.dumps(report["median"], indent=2))
+                for name, path in builds if i % 2 == 0 else reversed(builds):
+                    report = reports[name]
+                    report["chromium"], metrics = trial(play, path, mode, args.seconds)
+                    report["trials"][mode].append(metrics)
+                    print(i+1, name, mode, metrics, flush=True)
+    for name, path in builds:
+        report = reports[name]
+        if report["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
+            raise RuntimeError(f"{path} changed while the benchmark was running")
+        report["median"] = {
+            mode: {k: round(statistics.median(t[k] for t in rows), 3) for k in rows[0] if all(k in t for t in rows)}
+            for mode, rows in report["trials"].items()
+        }
+        print(name, json.dumps(report["median"], indent=2))
     if args.output:
-        args.output.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
+        data = reports if args.compare else reports["current"]
+        args.output.write_text(json.dumps(data, indent=2)+"\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -1,11 +1,13 @@
 """Optional end-to-end tests. Install Python Playwright and Chromium, then run this file."""
 import json
+import os
 import shutil
 import unittest
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-INDEX = Path(__file__).resolve().parents[1] / "index.html"
+ROOT = Path(__file__).resolve().parents[1]
+INDEX = Path(os.environ.get("ARENA_HTML", ROOT / "index.html")).resolve()
 
 
 class BrowserCase(unittest.TestCase):
@@ -1676,6 +1678,8 @@ class FootprintTests(BrowserCase):
         }"""))
         p.click("#btnPause")
         self.assertEqual(p.locator(".rotor").evaluate("e=>e.getAnimations().length"),0)
+        self.assertFalse(p.locator(".unit-card").evaluate_all(
+            "els=>els.some(el=>/box-shadow|border-color/.test(getComputedStyle(el).transitionProperty))"))
         self.assertEqual(p.locator(".ghost,.bar").evaluate_all(
             "els=>[...new Set(els.map(el=>getComputedStyle(el).transitionProperty))]"),["transform"])
         p.emulate_media(reduced_motion="reduce")
@@ -2146,7 +2150,7 @@ class SandboxTests(BrowserCase):
     def test_documented_beacon_branch_in_both_views(self):
         p = self.p
         p.click("#btnSandbox")
-        p.set_input_files("#sbFile",INDEX.parent/"docs"/"sandbox-1928.json")
+        p.set_input_files("#sbFile",ROOT/"docs"/"sandbox-1928.json")
         p.click("#sbAcceptImport")
         self.assertEqual(self.text("#sbStepCount"),"9")
         p.click("#sbFinish")

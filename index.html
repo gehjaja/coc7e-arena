@@ -148,8 +148,14 @@
     .unit-card {
       display: flex; position: relative; min-width: 0; min-height: var(--card-size);
       border: 1px solid #353840; border-radius: 6px; background: linear-gradient(100deg,rgba(var(--rgb),.065),transparent 70%),var(--surface);
-      transition: opacity .2s, border-color .16s, box-shadow .16s;
+      transition: opacity .2s;
     }
+    /* 独立淡入高亮。边框颜色切换时无需逐帧重绘头像和卡片内容。 */
+    .unit-card::after {
+      content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none;
+      opacity: 0; transition: opacity .16s, box-shadow 0s .16s;
+    }
+    .unit-card:is(.is-acting,.is-targeted,.hit-flash,.crit-flash,.fumble-flash)::after { opacity: 1; transition-delay: 0s; }
     .unit-card:hover { border-color: rgba(var(--rgb), .55); }
     .portrait {
       overflow: hidden; position: relative; background: var(--inset); display: grid;
@@ -214,8 +220,10 @@
     .tag-list:empty { display: none; }
     .tag { font-weight: 500; font-size: 11px; padding: 1px 5px; background: #f5b66f18; color: var(--gold); border-radius: 3px; }
     .tag.danger { color: #ff9489; background-color: #cc342322; }
-    .unit-card.is-acting { border-color: var(--gold); box-shadow: 0 0 0 1px #f6d28d55, 0 0 18px #edc68022; z-index: 6; }
-    .unit-card.is-targeted { border-color: var(--team); box-shadow: 0 0 0 1px rgba(var(--rgb), .32); z-index: 5; }
+    .unit-card.is-acting { border-color: var(--gold); z-index: 6; }
+    .unit-card.is-acting::after { box-shadow: 0 0 0 1px #f6d28d55, 0 0 18px #edc68022; }
+    .unit-card.is-targeted { border-color: var(--team); z-index: 5; }
+    .unit-card.is-targeted::after { box-shadow: 0 0 0 1px rgba(var(--rgb), .32); }
     .unit-card.is-insane { border-style: dashed; }
     .unit-card.is-dead { filter: saturate(.3); opacity: .52; }
     .kia-stamp {
@@ -686,9 +694,12 @@
     .float-text.fumble { color: var(--san); font-size: 16px; }
     .float-text.status { color: var(--gold); font-size: 14px; }
 
-    .unit-card.hit-flash { border-color: var(--red-team); background: rgba(239, 68, 84, 0.28); box-shadow: 0 0 22px rgba(239, 68, 84, 0.55); }
-    .unit-card.crit-flash { border-color: var(--gold); box-shadow: 0 0 24px rgba(255, 212, 71, 0.6); }
-    .unit-card.fumble-flash { border-color: var(--san); box-shadow: 0 0 20px rgba(224, 86, 194, 0.55); }
+    .unit-card.hit-flash { border-color: var(--red-team); background: rgba(239, 68, 84, 0.28); }
+    .unit-card.hit-flash::after { box-shadow: 0 0 22px rgba(239, 68, 84, 0.55); }
+    .unit-card.crit-flash { border-color: var(--gold); }
+    .unit-card.crit-flash::after { box-shadow: 0 0 24px rgba(255, 212, 71, 0.6); }
+    .unit-card.fumble-flash { border-color: var(--san); }
+    .unit-card.fumble-flash::after { box-shadow: 0 0 20px rgba(224, 86, 194, 0.55); }
 
     @media (prefers-reduced-motion: no-preference) {
       .float-text { animation: floatPop calc(1.0s / var(--speed-mult)) cubic-bezier(0.16, 1, 0.3, 1) forwards; }
