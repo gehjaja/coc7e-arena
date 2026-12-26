@@ -761,7 +761,7 @@
           <option value="tank_vs_mythos">装甲车对抗神话小队</option>
           <option value="cultist_chaos">邪教徒大乱斗</option>
           <option value="duel">迷雾巷战</option>
-          <option value="custom" disabled>自定义阵容</option>
+          <option value="custom">自定义阵容</option>
         </select>
       </label>
       <div class="distance-control">
@@ -1773,7 +1773,13 @@
       }
 
       function loadScenario(key) {
-        if (active() || !Object.hasOwn(SCENARIOS, key)) return;
+        if (active()) return;
+        if (key === 'custom') {
+          applySetup({name:'自定义阵容', units:[], tactics:{...state.tactics}, distance:state.distance, seed:readSeed()}, 'custom');
+          notify('已进入自定义阵容：点击双方「＋ 部署」或「新建单位」自由编队，也可在「阵容档案」载入已存阵容');
+          return;
+        }
+        if (!Object.hasOwn(SCENARIOS, key)) return;
         const presets = getPresetDefinitions();
         const units = [];
         SCENARIOS[key].forEach((keys, index) => {
@@ -2704,7 +2710,7 @@
           grid.classList.toggle('solo',count === 1);
           grid.classList.toggle('pair',count === 2);
           grid.classList.toggle('squad',count > 3);
-          grid.innerHTML = cards || `<button class="empty-slot" data-deploy="${team}">＋ 部署${TEAMS[team]}单位</button>`;
+          grid.innerHTML = cards || `<button class="empty-slot" data-deploy="${team}">＋ 部署${TEAMS[team]}单位（预置或新建）</button>`;
         }
         state.units.forEach(syncCard);
         vfx.resize();
@@ -2770,9 +2776,10 @@
         }
         els.hudRound.textContent = String(game?.round || 0).padStart(2,'0');
         els.hudStatus.textContent = locked ? (state.paused ? '暂停' : '交战') : game ? '结束' : '待命';
+        els.hudStatus.title = state.paused ? '暂停中：点击「重置」或「结算」后可解锁编辑阵容' : '';
         els.hudStatus.classList.toggle('paused',state.paused);
         for (const key of ['Crits','Impales','Malfs','Kills']) els['stat'+key].textContent = game?.stats[key.toLowerCase()] || 0;
-        els.scenario.querySelector('[value="custom"]').textContent = state.scenario === 'custom' ? state.name : '自定义阵容';
+        els.scenario.querySelector('[value="custom"]').textContent = state.scenario === 'custom' && state.name !== '自定义阵容' ? `自定义阵容 · ${state.name}` : '自定义阵容';
         els.scenario.value = state.scenario;
         els.seed.placeholder = game ? String(game.seed) : '随机';
         els.btnStart.hidden = locked;
@@ -2785,7 +2792,9 @@
         els.btnClearArena.disabled = locked || !state.roster.length;
         for (const el of [els.btnNewUnit, els.btnArchive, els.btnOpenData, els.btnAddRed, els.btnAddBlue,
             els.redTactic, els.blueTactic, els.scenario, els.seed, els.rollSeed, ...document.querySelectorAll('[data-dist],.tool-btn')]) {
+          if (el.dataset.baseTitle === undefined) el.dataset.baseTitle = el.title || '';
           el.disabled = locked;
+          el.title = locked ? '交战/暂停中已锁定，请先点击「重置」或「结算」后再修改阵容' : el.dataset.baseTitle;
         }
         document.querySelectorAll('[data-dist]').forEach(el=>el.setAttribute('aria-pressed',String(state.distance === el.dataset.dist)));
         const distance = DIST_META[state.distance];
@@ -2951,9 +2960,16 @@
         if (animate) playSfx('victory');
       }
 
+      let clearArmTimer = 0;
+      function disarmClear() {
+        clearTimeout(clearArmTimer);
+        clearArmTimer = 0;
+        els.btnClearArena.textContent = '清空阵容';
+      }
       function stopPlayback() {
         clearTimeout(state.timer);
         state.timer = null;
+        disarmClear();
         vfx.clear();
         els.arenaPanel.classList.remove('shake-light','shake-heavy');
       }
@@ -3392,9 +3408,16 @@
         openUnitModal(-1,deployTeam);
       });
       els.btnClearArena.addEventListener('click',() => {
-        if (active() || !window.confirm('清空场上所有单位？已保存的档案不受影响。')) return;
+        if (active()) return;
+        if (!clearArmTimer) {
+          els.btnClearArena.textContent = '再次点击确认清空';
+          clearArmTimer = setTimeout(disarmClear, 3500);
+          return;
+        }
+        disarmClear();
         state.roster = [];
         rosterChanged('已清空阵容。');
+        notify('已清空场上单位，可重新部署或新建角色');
       });
       els.arenaStage.addEventListener('click',e=>{
         if (active()) return;
