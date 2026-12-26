@@ -3492,11 +3492,14 @@
         els.btnFinish.disabled = !ready || !!game?.winner;
         els.btnAnalysis.disabled = locked || !ready;
         els.btnClearArena.disabled = locked || !state.roster.length;
+        const galleryBtns = new Set([els.btnHistory, els.btnChallenges]);
         for (const el of [els.btnNewUnit, els.btnArchive, els.btnOpenData, els.btnAddRed, els.btnAddBlue, els.btnHistory, els.btnChallenges,
             els.redTactic, els.blueTactic, els.scenario, els.seed, els.rollSeed, ...document.querySelectorAll('[data-dist],.tool-btn')]) {
           if (el.dataset.baseTitle === undefined) el.dataset.baseTitle = el.title || '';
           el.disabled = locked;
-          el.title = locked ? '交战/暂停中已锁定，请先点击「重置」或「结算」后再修改阵容' : el.dataset.baseTitle;
+          el.title = locked
+            ? (galleryBtns.has(el) ? '交战/暂停中已锁定，请先点击「重置」或「结算」后再打开回放或挑战' : '交战/暂停中已锁定，请先点击「重置」或「结算」后再修改阵容')
+            : el.dataset.baseTitle;
         }
         document.querySelectorAll('[data-dist]').forEach(el=>el.setAttribute('aria-pressed',String(state.distance === el.dataset.dist)));
         const distance = DIST_META[state.distance];
@@ -4500,8 +4503,15 @@
       els.filmLibrary.addEventListener('click',event=>{
         const btn = event.target.closest('[data-film]');
         if (!btn) return;
-        const collection = els.savedFilms.contains(btn) ? getFavorites() : recentFilms;
-        openFilm(collection[Number(btn.dataset.film)]);
+        try {
+          const collection = els.savedFilms.contains(btn) ? getFavorites() : recentFilms;
+          const target = collection[Number(btn.dataset.film)];
+          if (!target) return renderLibrary();
+          openFilm(target);
+        } catch {
+          renderLibrary();
+          filmMessage('本机收藏读取失败，请检查浏览器存储或使用导入/导出回放文件。',true);
+        }
       });
       els.missionList.addEventListener('click',event=>{
         const button = event.target.closest('[data-mission]');
