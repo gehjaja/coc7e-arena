@@ -583,6 +583,7 @@ class ArenaTests(unittest.TestCase):
         p.locator("#blueCards .empty-slot").click()
         p.click("#newForTeam")
         p.fill("#ufName", "自定义测试怪")
+        p.fill("#ufHp", "300")
         p.click("#ufSubmitBtn")
         self.assertEqual(p.locator("#blueCards .unit-card").count(), 1)
         self.assertTrue(p.is_enabled("#btnStart"))
@@ -609,6 +610,51 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(self.text("#btnClearArena"), "再次点击确认清空")
         p.select_option("#scenario", "harbor")
         self.assertEqual(self.text("#btnClearArena"), "清空阵容")
+
+    def test_realtime_time_rng_varies_and_supports_rewind_and_replay(self):
+        p = self.p
+        self.assertEqual(p.input_value("#seed"), "")
+        p.click("#btnFinish")
+        self.assertTrue(p.is_visible("#victoryBanner"))
+        first_log = self.text("#logBody")
+        first_outcome = self.text("#victoryText")
+        self.assertIn("实时随机", first_log)
+
+        slider = p.locator("#reviewStep")
+        slider.focus()
+        p.keyboard.press("Home")
+        self.assertFalse(p.is_visible("#victoryBanner"))
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"), first_log)
+        self.assertEqual(self.text("#victoryText"), first_outcome)
+
+        p.click("#btnReplay")
+        self.assertEqual(p.input_value("#seed"), "")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"), first_log)
+        self.assertEqual(self.text("#victoryText"), first_outcome)
+
+        p.click("#btnArchive")
+        with p.expect_download() as saved:
+            p.click("#exportSetup")
+        config = json.loads(saved.value.path().read_text(encoding="utf-8-sig"))
+        self.assertIsNone(config["seed"])
+        p.keyboard.press("Escape")
+
+        logs = {first_log}
+        for _ in range(4):
+            p.click("#btnReset")
+            p.click("#btnFinish")
+            logs.add(self.text("#logBody"))
+        self.assertGreaterEqual(len(logs), 4)
+
+        p.click("#btnReset")
+        p.click("#rollSeed")
+        s1 = p.input_value("#seed")
+        p.click("#rollSeed")
+        s2 = p.input_value("#seed")
+        self.assertTrue(s1.isdigit() and s2.isdigit())
+        self.assertNotEqual(s1, s2)
 
 
 if __name__ == "__main__":
