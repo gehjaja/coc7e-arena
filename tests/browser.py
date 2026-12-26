@@ -563,6 +563,99 @@ class ArenaTests(unittest.TestCase):
         extent = p.locator("#vfxCanvas").evaluate("c=>Math.max(c.width,c.height)")
         self.assertLessEqual(extent,8192)
 
+    def test_select_custom_lineup_from_scenario_dropdown(self):
+        p = self.p
+        self.assertFalse(p.locator('#scenario option[value="custom"]').is_disabled())
+        p.select_option("#scenario", "custom")
+        self.assertEqual(p.input_value("#scenario"), "custom")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 0)
+        self.assertEqual(p.locator("#blueCards .unit-card").count(), 0)
+        self.assertTrue(p.locator("#redCards .empty-slot").is_visible())
+        self.assertTrue(p.locator("#blueCards .empty-slot").is_visible())
+        self.assertTrue(p.is_disabled("#btnStart"))
+        self.assertTrue(p.is_visible("#notice"))
+
+        p.locator("#redCards .empty-slot").click()
+        p.locator("[data-preset]").first.click()
+        p.keyboard.press("Escape")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 1)
+
+        p.locator("#blueCards .empty-slot").click()
+        p.click("#newForTeam")
+        p.fill("#ufName", "自定义测试怪")
+        p.fill("#ufHp", "300")
+        p.click("#ufSubmitBtn")
+        self.assertEqual(p.locator("#blueCards .unit-card").count(), 1)
+        self.assertTrue(p.is_enabled("#btnStart"))
+
+        p.click("#btnStep")
+        self.assertTrue(p.is_disabled("#scenario"))
+        self.assertIn("重置", p.get_attribute("#scenario", "title") or "")
+        p.click("#btnReset")
+        self.assertTrue(p.is_enabled("#scenario"))
+
+        p.click("#btnFinish")
+        self.assertTrue(p.is_visible("#victoryBanner"))
+
+        p.click("#btnClearArena")
+        self.assertEqual(self.text("#btnClearArena"), "再次点击确认清空")
+        self.assertEqual(p.locator(".unit-card").count(), 2)
+        p.click("#btnClearArena")
+        self.assertEqual(p.locator(".unit-card").count(), 0)
+        self.assertEqual(self.text("#btnClearArena"), "清空阵容")
+        self.assertTrue(p.is_disabled("#btnClearArena"))
+
+        p.select_option("#scenario", "duel")
+        p.click("#btnClearArena")
+        self.assertEqual(self.text("#btnClearArena"), "再次点击确认清空")
+        p.select_option("#scenario", "harbor")
+        self.assertEqual(self.text("#btnClearArena"), "清空阵容")
+
+    def test_realtime_time_rng_varies_and_supports_rewind_and_replay(self):
+        p = self.p
+        self.assertEqual(p.input_value("#seed"), "")
+        p.click("#btnFinish")
+        self.assertTrue(p.is_visible("#victoryBanner"))
+        first_log = self.text("#logBody")
+        first_outcome = self.text("#victoryText")
+        self.assertIn("实时随机", first_log)
+
+        slider = p.locator("#reviewStep")
+        slider.focus()
+        p.keyboard.press("Home")
+        self.assertFalse(p.is_visible("#victoryBanner"))
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"), first_log)
+        self.assertEqual(self.text("#victoryText"), first_outcome)
+
+        p.click("#btnReplay")
+        self.assertEqual(p.input_value("#seed"), "")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"), first_log)
+        self.assertEqual(self.text("#victoryText"), first_outcome)
+
+        p.click("#btnArchive")
+        with p.expect_download() as saved:
+            p.click("#exportSetup")
+        config = json.loads(saved.value.path().read_text(encoding="utf-8-sig"))
+        self.assertIsNone(config["seed"])
+        p.keyboard.press("Escape")
+
+        logs = {first_log}
+        for _ in range(4):
+            p.click("#btnReset")
+            p.click("#btnFinish")
+            logs.add(self.text("#logBody"))
+        self.assertGreaterEqual(len(logs), 4)
+
+        p.click("#btnReset")
+        p.click("#rollSeed")
+        s1 = p.input_value("#seed")
+        p.click("#rollSeed")
+        s2 = p.input_value("#seed")
+        self.assertTrue(s1.isdigit() and s2.isdigit())
+        self.assertNotEqual(s1, s2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -340,3 +340,64 @@ test('combat details explain dice and volley damage without changing the random 
   assert.equal(engine.createBattle(plan,seed,false).next().volley,undefined);
   assert.deepEqual(run(plan,seed),run(plan,seed,false));
 });
+
+test('time-coupled RNG delivers uniform 1D100 rolls and supports exact tape replay in real-time mode', () => {
+  const N = 50000;
+  const counts = Array(100).fill(0);
+  let sum = 0, prev = null, sumProd = 0, sumSq = 0;
+  for (let i = 0; i < N; i++) {
+    const r = engine.timeRandom();
+    assert.ok(r >= 0 && r < 1);
+    const face = 1 + Math.floor(r * 100);
+    counts[face - 1]++;
+    sum += face;
+    const centered = face - 50.5;
+    sumSq += centered * centered;
+    if (prev !== null) sumProd += centered * prev;
+    prev = centered;
+  }
+  const expected = N / 100;
+  let chi2 = 0;
+  for (const c of counts) {
+    assert.ok(c > 0, 'Every d100 face must appear');
+    chi2 += (c - expected) ** 2 / expected;
+  }
+  const mean = sum / N;
+  const autocorr = sumProd / sumSq;
+  assert.ok(mean > 49.5 && mean < 51.5, `mean=${mean}`);
+  assert.ok(chi2 < 165, `chi2=${chi2}`);
+  assert.ok(Math.abs(autocorr) < 0.03, `autocorr=${autocorr}`);
+
+  const seeds = new Set(Array.from({length: 20}, () => engine.timeSeed()));
+  assert.equal(seeds.size, 20);
+
+  const plan = makePlan({ weapon: weapons[65] }, { dex: 85, special: 'shoggoth', maxHp: 90 });
+  const live = engine.createBattle(plan, null);
+  assert.equal(live.seed, null);
+  assert.equal(live.mode, 'realtime');
+  const events = [];
+  while (!live.winner) {
+    const e = live.next();
+    events.push([live.round, e.actor.name, e.target?.name, e.grade, e.roll, e.amount, e.kind]);
+  }
+  assert.ok(live.tape.length > 0);
+
+  const replayed = engine.createBattle(plan, null, true, live.tape);
+  const replayEvents = [];
+  while (!replayed.winner) {
+    const e = replayed.next();
+    replayEvents.push([replayed.round, e.actor.name, e.target?.name, e.grade, e.roll, e.amount, e.kind]);
+  }
+  assert.deepEqual(replayEvents, events);
+  assert.equal(replayed.winner, live.winner);
+  assert.deepEqual(replayed.stats, live.stats);
+
+  const signatures = new Set();
+  for (let i = 0; i < 6; i++) {
+    const g = engine.createBattle(plan, null, false);
+    const rolls = [];
+    for (let k = 0; k < 5 && !g.winner; k++) rolls.push(g.next().roll);
+    signatures.add(rolls.join(','));
+  }
+  assert.ok(signatures.size >= 5, `expected varied real-time battles, got ${signatures.size}`);
+});

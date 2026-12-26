@@ -761,7 +761,7 @@
           <option value="tank_vs_mythos">装甲车对抗神话小队</option>
           <option value="cultist_chaos">邪教徒大乱斗</option>
           <option value="duel">迷雾巷战</option>
-          <option value="custom" disabled>自定义阵容</option>
+          <option value="custom">自定义阵容</option>
         </select>
       </label>
       <div class="distance-control">
@@ -775,8 +775,8 @@
       <div class="seed-control">
         <label for="seed" class="muted">种子</label>
         <div class="seed-input">
-          <input id="seed" type="text" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="随机" title="留空随机，输入相同数字可以复盘" />
-          <button id="rollSeed" class="icon-btn" title="生成随机种子" aria-label="生成随机种子"><svg class="ic"><use href="#i-die"/></svg></button>
+          <input id="seed" type="text" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="实时随机" title="留空则每次投骰实时结合时间戳随机；输入相同数字可锁定固定种子复盘" />
+          <button id="rollSeed" class="icon-btn" title="按当前时间生成固定种子（用于锁定与复盘）" aria-label="生成随机种子"><svg class="ic"><use href="#i-die"/></svg></button>
         </div>
       </div>
       <div class="tools">
@@ -1024,7 +1024,7 @@
       <p>距离只切换分档伤害，如霰弹枪的 4D6 / 2D6 / 1D6。单段武器和近战仍可行动。单段优先使用武器库的 dmg_expr 字段。全自动逐发扣甲，极难以上全部命中，向上取半数子弹享受满伤或贯穿。</p>
       <p>弹匣打空后消耗一回合装填。慢速武器在冷却期内同时装填。生命归零即阵亡，重伤、濒死作为提示，100 回合未决记为平局。</p>
       <h3>复盘与分析</h3>
-      <p>「单步」推进一发、一次齐射或一次状态结算。「结算」直接跳到结局。暂停或结束后可在战报上方拖动进度条回看已发生的行动。相同版本、初始阵容、策略、距离和种子能重现整场战斗。种子留空时随机生成。胜率来自模拟样本。在结果中设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
+      <p>「单步」推进一发、一次齐射或一次状态结算。「结算」直接跳到结局。暂停或结束后可在战报上方拖动进度条回看已发生的行动。种子留空时每次投骰均采用基于当前时间戳（毫秒 + 高精度计时）与硬件熵的实时随机；点击「同局复盘」可完整重播本局，输入相同固定种子也能跨刷新重现整场战斗。胜率来自模拟样本。在结果中设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
     </div>
   </dialog>
 
@@ -1312,7 +1312,7 @@
 
       const MAX_ROUNDS = 100;
 
-      // Mulberry32。种子只驱动规则，音效、飘字和粒子使用自己的随机源。
+      // Mulberry32。固定种子模式只驱动规则，音效、飘字和粒子使用自己的随机源。
       function seededRandom(seed) {
         let state = seed >>> 0;
         return () => {
@@ -1322,6 +1322,52 @@
           x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
           return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
         };
+      }
+
+      // 时间耦合高熵随机源：融合当前毫秒时间戳、高精度计时器（含亚毫秒小数）、硬件随机与单调计数器，经 Murmur3 fmix32 充分雪崩混淆。
+      let entropySeq = 0;
+      let entropyState = 0x9e3779b9;
+      const cryptoBuf = typeof Uint32Array === 'function' ? new Uint32Array(1) : null;
+      function mix32(h) {
+        h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+        h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+        return (h ^ (h >>> 16)) >>> 0;
+      }
+      function timeEntropyUint32() {
+        const nowMs = Date.now();
+        const nowLo = nowMs >>> 0;
+        const nowHi = Math.floor(nowMs / 0x100000000) >>> 0;
+        let perfHi = 0, perfFrac = 0, originLo = 0;
+        if (typeof performance !== 'undefined') {
+          if (typeof performance.now === 'function') {
+            const p = performance.now();
+            const whole = Math.floor(p);
+            perfHi = whole >>> 0;
+            perfFrac = Math.floor((p - whole) * 0x100000000) >>> 0;
+          }
+          if (Number.isFinite(performance.timeOrigin)) {
+            originLo = Math.floor(performance.timeOrigin * 1000) >>> 0;
+          }
+        }
+        let hw = 0;
+        if (cryptoBuf && typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          crypto.getRandomValues(cryptoBuf);
+          hw = cryptoBuf[0];
+        }
+        const seq = (++entropySeq) >>> 0;
+        const mathWord = (Math.random() * 0x100000000) >>> 0;
+        let h = entropyState ^ nowLo ^ Math.imul(nowHi, 0x9e3779b1);
+        h = mix32(h ^ perfHi ^ Math.imul(seq, 0x85ebca6b));
+        h = mix32(h ^ perfFrac ^ originLo);
+        h = mix32(h ^ hw ^ mathWord);
+        entropyState = mix32((entropyState + h + 0x6D2B79F5) >>> 0);
+        return h;
+      }
+      function timeRandom() {
+        return timeEntropyUint32() / 4294967296;
+      }
+      function timeSeed() {
+        return timeEntropyUint32();
       }
 
       function ammoCapacity(value) {
@@ -1381,8 +1427,17 @@
         }));
       }
 
-      function createBattle(plan, seed, describe = true) {
-        const random = seededRandom(seed);
+      function createBattle(plan, seed = null, describe = true, tape = null) {
+        const seeded = seed != null;
+        const recorded = seeded ? null : (Array.isArray(tape) ? tape.slice() : []);
+        let tapeCursor = 0;
+        const random = seeded ? seededRandom(seed) : () => {
+          if (tapeCursor < recorded.length) return recorded[tapeCursor++];
+          const value = timeRandom();
+          recorded.push(value);
+          tapeCursor = recorded.length;
+          return value;
+        };
         const d = sides => 1 + Math.floor(random() * sides);
         const pick = items => items[Math.floor(random() * items.length)];
         const units = readyUnits(plan);
@@ -1390,7 +1445,7 @@
         for (const u of units) alive[u.team]++;
         if (!alive.red || !alive.blue) throw new Error('红蓝双方至少各需一个单位');
         const stats = { crits:0, impales:0, malfs:0, kills:0 };
-        const battle = { seed, round:0, order:[], units, stats, winner:null, next };
+        const battle = { seed: seeded ? seed : null, mode: seeded ? 'seeded' : 'realtime', tape: recorded, round:0, order:[], units, stats, winner:null, next };
         let cursor = 0, actor = null, shots = 0, shot = 0;
 
         function chooseTarget() {
@@ -1658,7 +1713,8 @@
 
 
       return { check, dice, damage, damageSpec, prepare, readyUnits, createBattle, MAX_ROUNDS,
-        readWeapon, readUnit, readSetup, analysis, MAX_UNITS, TACTICS, DISTANCES };
+        readWeapon, readUnit, readSetup, analysis, MAX_UNITS, TACTICS, DISTANCES,
+        timeEntropyUint32, timeRandom, timeSeed };
     })();
   </script>
 
@@ -1724,7 +1780,7 @@
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
       const icon = name => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
       const teamTag = u => `[${u.team === 'red' ? '红' : '蓝'}]${u.name}`;
-      const randomSeed = () => Math.floor(Math.random() * 0x100000000);
+      const randomSeed = () => Arena.timeSeed();
       const message = (el, content, error = false) => {
         el.textContent = content;
         el.className = error ? 'hint-err' : 'hint-ok';
@@ -1740,7 +1796,7 @@
       function readSeed() {
         const s = els.seed.value.trim();
         if (!s) return null;
-        if (!/^\d{1,10}$/.test(s) || Number(s) > 0xffffffff) throw new Error('种子应为 0–4294967295 的整数，或留空随机');
+        if (!/^\d{1,10}$/.test(s) || Number(s) > 0xffffffff) throw new Error('种子应为 0–4294967295 的整数，或留空使用时间实时随机');
         return Number(s);
       }
 
@@ -1773,7 +1829,13 @@
       }
 
       function loadScenario(key) {
-        if (active() || !Object.hasOwn(SCENARIOS, key)) return;
+        if (active()) return;
+        if (key === 'custom') {
+          applySetup({name:'自定义阵容', units:[], tactics:{...state.tactics}, distance:state.distance, seed:readSeed()}, 'custom');
+          notify('已进入自定义阵容：点击双方「＋ 部署」或「新建单位」自由编队，也可在「阵容档案」载入已存阵容');
+          return;
+        }
+        if (!Object.hasOwn(SCENARIOS, key)) return;
         const presets = getPresetDefinitions();
         const units = [];
         SCENARIOS[key].forEach((keys, index) => {
@@ -2704,7 +2766,7 @@
           grid.classList.toggle('solo',count === 1);
           grid.classList.toggle('pair',count === 2);
           grid.classList.toggle('squad',count > 3);
-          grid.innerHTML = cards || `<button class="empty-slot" data-deploy="${team}">＋ 部署${TEAMS[team]}单位</button>`;
+          grid.innerHTML = cards || `<button class="empty-slot" data-deploy="${team}">＋ 部署${TEAMS[team]}单位（预置或新建）</button>`;
         }
         state.units.forEach(syncCard);
         vfx.resize();
@@ -2770,11 +2832,12 @@
         }
         els.hudRound.textContent = String(game?.round || 0).padStart(2,'0');
         els.hudStatus.textContent = locked ? (state.paused ? '暂停' : '交战') : game ? '结束' : '待命';
+        els.hudStatus.title = state.paused ? '暂停中：点击「重置」或「结算」后可解锁编辑阵容' : '';
         els.hudStatus.classList.toggle('paused',state.paused);
         for (const key of ['Crits','Impales','Malfs','Kills']) els['stat'+key].textContent = game?.stats[key.toLowerCase()] || 0;
-        els.scenario.querySelector('[value="custom"]').textContent = state.scenario === 'custom' ? state.name : '自定义阵容';
+        els.scenario.querySelector('[value="custom"]').textContent = state.scenario === 'custom' && state.name !== '自定义阵容' ? `自定义阵容 · ${state.name}` : '自定义阵容';
         els.scenario.value = state.scenario;
-        els.seed.placeholder = game ? String(game.seed) : '随机';
+        els.seed.placeholder = game && game.seed != null ? String(game.seed) : '实时随机';
         els.btnStart.hidden = locked;
         els.btnStart.disabled = !ready;
         els.btnPause.hidden = !locked;
@@ -2785,7 +2848,9 @@
         els.btnClearArena.disabled = locked || !state.roster.length;
         for (const el of [els.btnNewUnit, els.btnArchive, els.btnOpenData, els.btnAddRed, els.btnAddBlue,
             els.redTactic, els.blueTactic, els.scenario, els.seed, els.rollSeed, ...document.querySelectorAll('[data-dist],.tool-btn')]) {
+          if (el.dataset.baseTitle === undefined) el.dataset.baseTitle = el.title || '';
           el.disabled = locked;
+          el.title = locked ? '交战/暂停中已锁定，请先点击「重置」或「结算」后再修改阵容' : el.dataset.baseTitle;
         }
         document.querySelectorAll('[data-dist]').forEach(el=>el.setAttribute('aria-pressed',String(state.distance === el.dataset.dist)));
         const distance = DIST_META[state.distance];
@@ -2936,7 +3001,7 @@
 
 
       function describeFight() {
-        return `${state.name} · ${DIST_META[state.distance].label} · 红方${Arena.TACTICS[state.tactics.red]} / 蓝方${Arena.TACTICS[state.tactics.blue]} · 种子 ${state.battle.seed}`;
+        return `${state.name} · ${DIST_META[state.distance].label} · 红方${Arena.TACTICS[state.tactics.red]} / 蓝方${Arena.TACTICS[state.tactics.blue]} · 种子 ${state.battle.seed ?? '实时随机'}`;
       }
       function finishBattle(animate) {
         const {winner,round} = state.battle;
@@ -2951,9 +3016,16 @@
         if (animate) playSfx('victory');
       }
 
+      let clearArmTimer = 0;
+      function disarmClear() {
+        clearTimeout(clearArmTimer);
+        clearArmTimer = 0;
+        els.btnClearArena.textContent = '清空阵容';
+      }
       function stopPlayback() {
         clearTimeout(state.timer);
         state.timer = null;
+        disarmClear();
         vfx.clear();
         els.arenaPanel.classList.remove('shake-light','shake-heavy');
       }
@@ -2971,10 +3043,10 @@
         updateHud();
       }
 
-      function begin(paused, seed = readSeed() ?? randomSeed()) {
+      function begin(paused, seed = readSeed(), tape = null) {
         stopPlayback();
         const plan = Arena.prepare({units:state.roster,distance:state.distance,tactics:state.tactics});
-        const game = Arena.createBattle(plan,seed);
+        const game = Arena.createBattle(plan, seed, true, tape);
         state.step = state.furthest = 0;
         state.battle = game;
         state.last = null;
@@ -3037,27 +3109,39 @@
         if (!state.paused) scheduleStep(300);
         updateHud();
       }
-      // 从本局种子快速重算到目标步，避免为每一击保存全场快照。
+      // 从本局种子或实时投骰记录快速重算到目标步，避免为每一击保存全场快照。
       function seek(step) {
         if (!state.battle || (active() && !state.paused) || step < 1 || step > state.furthest || step === state.step) return;
-        const {seed} = state.battle;
+        const {seed, tape} = state.battle;
         const furthest = state.furthest;
         const filter = els.logFilter.value;
-        begin(true,seed);
+        begin(true, seed, tape);
         state.furthest = furthest;
         els.logFilter.value = filter;
         advance(true,step);
         renderLog();
       }
 
-      function replay(seed, distance) {
+      function replay(seed, distance, tape = null) {
         if (active()) return;
-        const known = state.battle?.seed === seed && state.distance === distance ? state.furthest : 0;
+        const isSameBattle = seed != null
+          ? (state.battle?.seed === seed && state.distance === distance)
+          : (Array.isArray(tape) && state.battle?.tape === tape && state.distance === distance);
+        const known = isSameBattle ? state.furthest : 0;
         els.seed.value = seed ?? '';
         els.seed.setCustomValidity('');
         state.distance = distance;
         resetBattle();
-        play(seed == null ? 'auto' : 'step');
+        if (seed == null && !tape) {
+          play('auto');
+        } else {
+          try {
+            begin(true, seed, tape);
+            advance(false);
+          } catch (err) {
+            notify(err.message);
+          }
+        }
         if (known) {
           state.furthest = known;
           updateReviewBar();
@@ -3066,7 +3150,8 @@
       function exportLog() {
         const details = state.units.map(u => `${teamTag(u)} · ${u.weapon.name} · HP ${u.hp}/${u.maxHp} · 命中 ${u.hits}/${u.checks} · 输出 ${u.totalDamageDealt} · 击杀 ${u.kills}`);
         const lines = logLines.map(row => `[${row.stamp}] ${logTypes[row.type]} ｜ ${row.text}`);
-        download(`战术战报-${state.battle?.seed ?? '待命'}.txt`, ['克苏鲁电子斗蛐蛐',...details,'',...lines].join('\n'),'text/plain');
+        const tag = state.battle ? (state.battle.seed ?? '实时随机') : '待命';
+        download(`战术战报-${tag}.txt`, ['克苏鲁电子斗蛐蛐',...details,'',...lines].join('\n'),'text/plain');
       }
 
       /* 阵容档案：仅显式保存，浏览器不允许存储时仍可用文件。 */
@@ -3185,7 +3270,7 @@
         </table>`;
       }
       function showSummary() {
-        els.finalScore.textContent = `${els.victoryText.textContent} · 种子 ${state.battle.seed}`;
+        els.finalScore.textContent = `${els.victoryText.textContent} · 种子 ${state.battle.seed ?? '实时随机'}`;
         els.scoreSummary.innerHTML = scoreTable(['剩余 HP','命中 / 检定','输出','击杀'], u =>
           [u.hp, `${u.hits} / ${u.checks}`,u.totalDamageDealt,u.kills]);
         els.summaryDialog.showModal();
@@ -3335,7 +3420,7 @@
       els.btnStep.addEventListener('click',()=>play('step'));
       els.btnFinish.addEventListener('click',()=>play('fast'));
       els.btnReset.addEventListener('click',()=>resetBattle());
-      els.btnReplay.addEventListener('click',()=>replay(state.battle.seed,state.distance));
+      els.btnReplay.addEventListener('click',()=>replay(state.battle.seed,state.distance,state.battle.tape));
       els.btnRematch.addEventListener('click',()=>replay(null,state.distance));
       els.btnSummary.addEventListener('click',showSummary);
       els.btnRules.addEventListener('click',() => {
@@ -3392,9 +3477,16 @@
         openUnitModal(-1,deployTeam);
       });
       els.btnClearArena.addEventListener('click',() => {
-        if (active() || !window.confirm('清空场上所有单位？已保存的档案不受影响。')) return;
+        if (active()) return;
+        if (!clearArmTimer) {
+          els.btnClearArena.textContent = '再次点击确认清空';
+          clearArmTimer = setTimeout(disarmClear, 3500);
+          return;
+        }
+        disarmClear();
         state.roster = [];
         rosterChanged('已清空阵容。');
+        notify('已清空场上单位，可重新部署或新建角色');
       });
       els.arenaStage.addEventListener('click',e=>{
         if (active()) return;
