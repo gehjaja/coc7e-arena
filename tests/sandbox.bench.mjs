@@ -39,11 +39,14 @@ for (const [scene,layout] of Object.entries(scenes)) {
   const count=layout.units.length===40 ? 31 : 151;
   const durations=builds.map(()=>[]);
   const steps=[];
+  // Each build starts with its own validated editor state, as it would in the UI.
+  const layouts=builds.map(({game})=>game.read(layout));
+  for (const own of layouts) assert.deepEqual(own,layout);
   for (let i=0;i<count+4;i++) {
-    const map={...layout,seed:1928+i};
     let reference;
     for (let j=0;j<builds.length;j++) {
       const k=(i+j)%builds.length;
+      const map={...layouts[k],seed:1928+i};
       const t=performance.now();
       const run=builds[k].game.start(map);
       run.finish();

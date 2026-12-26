@@ -248,6 +248,37 @@ test('weapon validation accepts the original library, blocks malformed values an
   ]) assert.throws(()=>engine.readWeapon({name:'weapon',damage:'1d4',...patch}), JSON.stringify(patch));
 });
 
+test('validated weapon snapshots can be shared, but external and frozen copies are checked on import',()=>{
+  const input={name:'手枪',damage:'1D6',attacks:'1(3)'};
+  const checked=engine.readWeapon(input);
+  assert.notEqual(checked,input);
+  assert.equal(engine.readWeapon(checked),checked);
+  input.damage='bad';
+  assert.equal(checked.damage,'1D6');
+  assert.throws(()=>engine.readWeapon(input),/伤害/);
+  assert.throws(()=>engine.readWeapon(Object.freeze({...checked,damage:'1D6/1D4/bad'})),/伤害/);
+  assert.throws(()=>engine.readWeapon({...checked,meta:{value:1}}),/字段/);
+});
+
+test('three distance plans share unchanged weapons without applying pulp HP twice',()=>{
+  const setup=lineup();
+  setup.rules={pulpHp:true};
+  let reads=0;
+  setup.units[0].weapon={name:'测试',damage:'8/5/2',get attacks(){reads++;return '1';}};
+  setup.units[1].weapon={name:'测试',damage:'1D4+DB/2',attacks:'1'};
+  const batch=engine.analysis(setup,1928);
+  assert.equal(reads,1);
+  for (let i=0;i<3;i++) batch.next();
+  for (const distance of engine.DISTANCES) {
+    const plan=engine.prepare({...setup,distance});
+    const g=engine.createBattle(plan,1928,false);
+    while(!g.winner) g.next();
+    assert.equal(batch.results[distance][g.winner],1);
+    assert.equal(batch.results[distance].rounds,g.round);
+    assert.deepEqual(Array.from(batch.results[distance].units,u=>u.damage),Array.from(g.units,u=>u.totalDamageDealt));
+  }
+});
+
 test('analysis and live runs agree on results, seed wraparound and example replays at every range', () => {
   const config = lineup(), start = 4294967280;
   const lab = engine.analysis(config,start);
@@ -491,4 +522,59 @@ test('CoC 7e optional rules: bonus/penalty dice, dodge contest, major wound shoc
   for (const badRules of [{redDice:3}, {blueDice:-3}, {dodge:'yes'}, {pulpHp:1}, 'bad']) {
     assert.throws(() => engine.readSetup({...lineup(), rules:badRules}), /规则/);
   }
+});
+
+test('priority scoring evaluates each candidate once and preserves the order of all ties', () => {
+  let reads=0;
+  const candidates=Object.freeze([9,4,4,8,2,6,2].map((hp,i)=>Object.freeze({
+    id:i, get hp() { reads++; return hp; }
+  })));
+  const best=engine.priorityTargets(candidates,'weakest');
+  assert.equal(reads,candidates.length);
+  assert.deepEqual(Array.from(best,u=>u.id),[4,6]);
+  assert.deepEqual(Array.from(engine.priorityTargets(candidates,'strongest'),u=>u.id),[0]);
+  assert.deepEqual(Array.from(best,u=>u.id),[4,6]);
+  assert.deepEqual(candidates.map(u=>u.id),[0,1,2,3,4,5,6]);
+});
+
+test('equal initiative rolls keep roster order and deaths never reorder surviving targets', () => {
+  const red={dex:85,maxHp:200,armor:99,skill:99,weapon:{damage:'99'}};
+  const blue={dex:85,weapon:{damage:'1'}};
+  const plan=makePlan(red,blue,[fighter('blue',blue),fighter('blue',blue)]);
+  const tape=Array(80).fill(.5);
+  const game=engine.createBattle(plan,null,true,tape);
+  const events=[];
+  const first=game.next();
+  const firstOrder=game.order;
+  assert.equal(first.target.slot,2);
+  assert.equal(first.killed,true);
+  while (!game.winner) {
+    const e=game.next();
+    events.push([e.round,e.actor.slot,e.target?.slot]);
+  }
+  assert.deepEqual(events,[[1,1,0],[1,3,0],[2,0,3],[2,1,0],[3,0,1]]);
+  assert.deepEqual(Array.from(firstOrder,u=>u.slot),[0,1,2,3]);
+  assert.equal(game.winner,'red');
+  const replay=engine.createBattle(plan,null,true,tape.slice(0,game.drawsUsed),{strictTape:true});
+  while (!replay.winner) replay.next();
+  assert.equal(replay.drawsUsed,game.drawsUsed);
+  assert.equal(replay.winner,game.winner);
+});
+
+test('consecutive shots reuse static priorities but update for casualties and changing HP', () => {
+  const red={weapon:{damage:'3',attacks:'1(3)'}};
+  const blue={maxHp:5,weapon:{damage:'10'}};
+  const rest=[fighter('blue',{maxHp:4,weapon:{damage:'1'}}),fighter('blue',{maxHp:6,weapon:{damage:'7'}})];
+  const fire=tactic=>engine.createBattle(makePlan(red,blue,rest,{red:tactic}),null,true,Array(100).fill(.5));
+  const shots=game=>Array.from({length:3},()=>game.next().target.slot);
+  const game=fire('deadliest');
+  let reads=0;
+  for (const u of game.units.slice(1)) {
+    const {max}=u.evaluator;
+    u.evaluator={...u.evaluator,get max(){ reads++; return max; }};
+  }
+  assert.deepEqual(shots(game),[1,1,3]);
+  assert.equal(reads,5); // Score 3 units once, then 2 after the first casualty.
+  assert.deepEqual(shots(fire('strongest')),[3,1,2]);
+  assert.deepEqual(shots(fire('weakest')),[2,2,1]);
 });

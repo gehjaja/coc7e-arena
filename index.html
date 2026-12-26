@@ -3141,7 +3141,7 @@
           return values;
         }
         const parts = tiers(raw);
-        const options = parts.length > 1 ? parts : tiers(expr || raw);
+        const options = parts.length > 1 || !expr ? parts : tiers(expr);
         if (options.length > 3 || (options.length > 1 && options.some(v => !v))) return {expr:null};
         const index = Math.min(options.length - 1, distance === 'near' ? 0 : distance === 'mid' ? 1 : 2);
         return {
@@ -3246,15 +3246,20 @@
         return 'melee';
       }
 
+      function damageProfile(unit,distance) {
+        const spec=damageSpec(unit.weapon,distance);
+        const evaluator=damage(spec.expr,unit.db);
+        if (!evaluator) throw new Error(`${unit.name} 的伤害表达式无效`);
+        return {spec,evaluator};
+      }
+
       // 只编译一次武器与属性。每次推演从设定的入场状态开始，不写入原阵容。
       function prepare({units, distance, tactics, rules}) {
         const opts = readRules(rules);
         const hpScale = opts.pulpHp ? 2 : 1;
         const profiles = units.map((unit, i) => {
           const w = unit.weapon;
-          const spec = damageSpec(w, distance);
-          const evaluator = damage(spec.expr, unit.db);
-          if (!evaluator) throw new Error(`${unit.name} 的伤害表达式无效`);
+          const {spec,evaluator} = damageProfile(unit,distance);
           const misfires = /左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(w.name) || w.ammo === '独立装弹';
           return {
             ...unit, maxHp:unit.maxHp * hpScale, startHp:(unit.startHp ?? unit.maxHp) * hpScale,
@@ -3264,6 +3269,17 @@
           };
         });
         return { profiles, tactics:{...tactics}, distance, rules:opts };
+      }
+
+      // 三档距离只替换分档武器的伤害。战斗会复制属性，弹药、HP 和状态均不共享。
+      function prepareDistances(config) {
+        const near=prepare({...config,distance:'near'});
+        const plans={near};
+        for (const distance of ['mid','far']) {
+          const profiles=near.profiles.map(p=>p.spec.isRangedTier ? {...p,...damageProfile(p,distance)} : p);
+          plans[distance]={...near,distance,profiles};
+        }
+        return plans;
       }
 
       function readyUnits(plan) {
@@ -3284,11 +3300,18 @@
         lightest:u=>u.armor, heaviest:u=>-u.armor
       };
       // 只返回优先级最高的候选队员。实际攻击始终在选敌时消耗一次随机数，包括只有一个候选的情况。
-      function priorityTargets(pool,tactic) {
+      function priorityTargets(pool,tactic,candidates) {
         if (!Object.hasOwn(priorityScores,tactic) || pool.length<2) return pool;
-        const score = priorityScores[tactic];
-        const best = Math.min(...pool.map(score));
-        return pool.filter(u=>score(u)===best);
+        const score=priorityScores[tactic];
+        const tied=candidates ?? [];
+        let best=Infinity, count=0;
+        for (const u of pool) {
+          const value=score(u);
+          if (value<best) { best=value; count=0; }
+          if (value===best) tied[count++]=u;
+        }
+        tied.length=count;
+        return tied;
       }
 
       function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false, forecast = false, field = null} = {}) {
@@ -3318,9 +3341,10 @@
           return { roll: mod > 0 ? Math.min(...candidates) : Math.max(...candidates), dice:candidates };
         }
         const units = readyUnits(plan);
-        const alive = { red:0, blue:0 };
-        for (const u of units) alive[u.team]++;
-        if (!alive.red || !alive.blue) throw new Error('红蓝双方至少各需一个单位');
+        // 按入场顺序维护存活名单。只有倒下时移除，不能用末位交换，否则同一种子会改变目标。
+        const living = {red:[],blue:[]};
+        for (const u of units) living[u.team].push(u);
+        if (!living.red.length || !living.blue.length) throw new Error('红蓝双方至少各需一个单位');
         const stats = { crits:0, impales:0, malfs:0, kills:0 };
         const battle = {
           seed:seeded ? seed : null, mode:seeded ? 'seeded' : 'realtime', tape:recorded,
@@ -3330,11 +3354,20 @@
         let cursor = 0, actor = null, shots = 0, shot = 0, moved = false;
         if (field) battle.score = {red:0,blue:0};
 
+        // 主战场每队共用策略。换策略、目标阵亡，或生命排序所依赖的 HP 变化时再评分。
+        const priorities={red:null,blue:null};
         function chooseTarget() {
-          const pool = units.filter(u => u.alive && (actor.insane ? u !== actor : u.team !== actor.team));
-          const tactic = actor.insane ? 'random' : plan.tactics[actor.team];
+          const enemy=actor.team==='red'?'blue':'red';
+          const pool=actor.insane ? units.filter(u=>u.alive && u!==actor) : living[enemy];
+          const tactic=actor.insane ? 'random' : plan.tactics[actor.team];
           if (field) return pick(field.targets(actor,pool,tactic));
-          return pick(priorityTargets(pool,tactic));
+          if (pool.length<2 || !Object.hasOwn(priorityScores,tactic)) return pick(pool);
+          const rank=priorities[enemy] ??= {tactic:null,units:[]};
+          if (rank.tactic!==tactic) {
+            priorityTargets(pool,tactic,rank.units);
+            rank.tactic=tactic;
+          }
+          return pick(rank.units);
         }
 
         // 入参为逐发扣甲后的伤害。战绩按敌方实际损失的 HP 结算。
@@ -3342,13 +3375,16 @@
           event.victim = target;
           event.amount = Math.min(target.hp, amount);
           target.hp -= event.amount;
+          const rank=priorities[target.team];
+          if (rank && (!target.hp || (event.amount && (rank.tactic==='weakest' || rank.tactic==='strongest')))) rank.tactic=null;
           const enemy = source && source.team !== target.team;
           if (enemy) source.totalDamageDealt += event.amount;
           if (!target.hp) {
             target.alive = false;
             target.burnTurns = 0;
             target.stunned = target.suppressed = false;
-            alive[target.team]--;
+            const team=living[target.team];
+            team.splice(team.indexOf(target),1);
             stats.kills++;
             if (enemy) source.kills++;
             event.killed = true;
@@ -3371,7 +3407,7 @@
             self = d(6);
             actor.jammed = true;
           } else {
-            const allies = units.filter(u => u.alive && u.team === actor.team && u !== actor);
+            const allies = living[actor.team].filter(u=>u!==actor);
             if (allies.length) {
               const ally = pick(allies);
               event.raw = Math.max(1, Math.floor(actor.evaluator.roll(random, false).total / 2));
@@ -3429,7 +3465,7 @@
         }
 
         function forecastTargets(event) {
-          const targets = units.filter(u=>u.alive && u.team !== actor.team);
+          const targets = living[actor.team==='red'?'blue':'red'];
           return targets.map(target=>{
             const {slot,hp} = target;
             const trial = {actor, grade:event.grade, spent:event.spent};
@@ -3478,7 +3514,7 @@
             return;
           }
           if (event.grade === 'miss') return;
-          const eligible = !field && !actor.insane && alive[target.team] > 1;
+          const eligible = !field && !actor.insane && living[target.team].length > 1;
           if (forecast && rules.dodge && eligible) event.targets = forecastTargets(event);
           const amount = impact(event,target,random,describe,profile);
           if (event.dodged) {
@@ -3548,6 +3584,10 @@
           if (!event.more && !actor.jammed && !actor.misfire) actor.reloadCooldown = actor.profile.cooldown;
         }
 
+        // 每轮仍按原始槽位顺序为所有存活单位取一次随机数，只复用排序用的平局数值。
+        const ties=[];
+        const initiative=(a,b)=>b.dex-a.dex || ties[b.slot]-ties[a.slot];
+
         // 一步只处理一发、一次齐射、一个持续伤害或一次跳过。没有异步状态写入。
         function next() {
           if (battle.winner) return null;
@@ -3557,8 +3597,12 @@
           if (fresh) {
             if (cursor >= battle.order.length) {
               battle.round++;
-              battle.order = units.filter(u => u.alive).map(u => ({u, tie:random()}))
-                .sort((a,b) => b.u.dex - a.u.dex || b.tie - a.tie).map(entry => entry.u);
+              const order=[];
+              for (const u of units) if (u.alive) {
+                ties[u.slot]=random();
+                order.push(u);
+              }
+              battle.order=order.sort(initiative);
               cursor = 0;
             }
             actor = battle.order[cursor++];
@@ -3575,7 +3619,7 @@
             turn(event);
           }
           if (commanded && !(event.directed && event.canChange)) throw new Error('回放指令只能用于可改选的命中行动');
-          if (!alive.red || !alive.blue) battle.winner = alive.red ? 'red' : 'blue';
+          if (!living.red.length || !living.blue.length) battle.winner = living.red.length ? 'red' : 'blue';
           if (!event.more || battle.winner) {
             actor = null;
             while (cursor < battle.order.length && !battle.order[cursor].alive) cursor++;
@@ -3624,8 +3668,13 @@
         return !!rules && (rules.redDice !== 0 || rules.blueDice !== 0 || rules.dodge || rules.majorWoundStun || rules.pulpHp);
       }
 
-      function readWeapon(w) {
-        if (!record(w) || !text(w.name, 100)) throw new Error('武器名称无效');
+      // 只复用本引擎校验后冻结的扁平副本。外部传入的对象即使已冻结也须检查。
+      const validatedWeapons=new WeakSet();
+      function readWeapon(input) {
+        if (validatedWeapons.has(input)) return input;
+        if (!record(input)) throw new Error('武器名称无效');
+        const w={...input};
+        if (!text(w.name, 100)) throw new Error('武器名称无效');
         for (const v of Object.values(w)) {
           if (v != null && !(typeof v === 'string' && v.length <= 256) && !Number.isFinite(v)) {
             throw new Error(`武器「${w.name}」字段须为短文本、数字或空值`);
@@ -3637,10 +3686,12 @@
         if (!empty(w.attacks) && !/^(?:1(?:\([123]\))?(?:or(?:全自动|2|3?连射))?|[23]|1\/(?:[2-9]|[1-9]\d|100)|全自动|3?连射|一次使用|布置|N\/A)$/i.test(normalize(w.attacks))) {
           throw new Error('武器攻击次数无效，示例 1、1(2)、1/3、全自动');
         }
-        if (DISTANCES.some(dist => !damage(damageSpec(w,dist).expr))) {
+        const near=damageSpec(w,'near');
+        if (!damage(near.expr) || (near.isRangedTier && ['mid','far'].some(dist=>!damage(damageSpec(w,dist).expr)))) {
           throw new Error(`武器「${w.name}」伤害无效，示例 1D6+DB、4D6/2D6/1D6`);
         }
-        return Object.freeze({...w});
+        validatedWeapons.add(w);
+        return Object.freeze(w);
       }
 
       function readUnit(u, i) {
@@ -3714,9 +3765,8 @@
 
       // 三档距离使用完全相同的种子序列，保留各结果的首个实例以供复盘。
       function analysis(config, seed) {
-        const results = {}, plans = {};
+        const results = {}, plans = prepareDistances(config);
         for (const dist of DISTANCES) {
-          plans[dist] = prepare({...config,distance:dist});
           results[dist] = {
             total:0, rounds:0, red:0, blue:0, draw:0, examples:{},
             units:config.units.map(() => ({survived:0,damage:0,kills:0}))
@@ -3743,7 +3793,7 @@
       }
 
 
-      return { check, dice, damage, damageSpec, ammoCapacity, prepare, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
+      return { check, dice, damage, damageSpec, ammoCapacity, prepare, prepareDistances, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
         readWeapon, readUnit, readSetup, readRules, hasCustomRules, DEFAULT_RULES, presets, analysis, MAX_UNITS, TACTICS, DISTANCES,
         timeEntropyUint32, timeRandom, timeSeed };
     })();
@@ -4159,26 +4209,40 @@
       }
       function spatial(layout) {
         const g=board(layout);
-        const bands=Object.fromEntries(Arena.DISTANCES.map(distance=>
-          [distance,Arena.prepare({...layout,distance}).profiles]));
+        const bands=Arena.prepareDistances(layout);
         const inRange = (actor,from,to)=>gap(from,to)<=actor.range && g.clear(from,to);
         const sees = (actor,other)=>inRange(actor,actor.pos,other.pos);
+        // 只有移动和疯狂能让原本没有目标的射界内出现目标。减员不会打开新的射线。
+        const blind=new WeakMap();
         function canFire(actor,units) {
-          return units.some(u=>u.alive && (actor.insane ? u!==actor : u.team!==actor.team) && sees(actor,u));
+          const wait=blind.get(actor);
+          if (wait && wait.moves===moves && wait.insane===actor.insane) return false;
+          if (units.some(u=>u.alive && (actor.insane ? u!==actor : u.team!==actor.team) && sees(actor,u))) return true;
+          blind.set(actor,{moves,insane:actor.insane});
+          return false;
         }
+        // 每次射击在当前视野内选择，移动、集火或疯狂时均以本次状态为准。
+        const live=[],ranked=[];
         function targets(actor,pool,tactic) {
-          const live=pool.filter(m=>sees(actor,m));
-          const chosen=!actor.insane && live.find(m=>m.slot===actor.focus);
-          if (chosen) return [chosen];
-          if (tactic!=='closest') return Arena.priorityTargets(live,tactic);
-          const nearest=Math.min(...live.map(u=>gap(actor.pos,u.pos)));
-          return live.filter(m=>gap(actor.pos,m.pos)===nearest);
+          let nearest=Infinity,count=0;
+          for (const u of pool) {
+            if (!sees(actor,u)) continue;
+            if (!actor.insane && u.slot===actor.focus) return [u];
+            if (tactic==='closest') {
+              const d=gap(actor.pos,u.pos);
+              if (d>nearest) continue;
+              if (d<nearest) { nearest=d; count=0; }
+            }
+            live[count++]=u;
+          }
+          live.length=count;
+          return Arena.priorityTargets(live,tactic,ranked);
         }
         function shot(e,actor,target) {
           e.distance=gap(actor.pos,target.pos);
           e.band=band(e.distance);
           e.cover=e.distance>1 && g.cover.has(target.pos) ? 2 : 0;
-          return bands[e.band][actor.slot];
+          return bands[e.band].profiles[actor.slot];
         }
         // 不可达时保持待命。有人移动、倒下或当事人的指令和理智改变后才需重新寻路。
         const blocked=new WeakMap();
@@ -4281,7 +4345,7 @@
           if (type==='stance') actor.stance=stance;
           return order;
         }
-        return {move,canFire,targets,shot,endRound,command,profiles:bands.near};
+        return {move,canFire,targets,shot,endRound,command,profiles:bands.near.profiles};
       }
 
       function frame(e,game) {

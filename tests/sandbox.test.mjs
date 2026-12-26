@@ -295,6 +295,24 @@ test('a stationary unit re-evaluates its path when a blocker moves, dies or an o
   assert.equal(orders.next().to,'B1');
 });
 
+test('idle defenders skip repeated range scans and react to an enemy moving into range',()=>{
+  const layout=setup({range:1},{range:1,stride:3});
+  const run=S.start(layout);
+  let checks=0;
+  Object.defineProperty(run.battle.units[0],'range',{get(){checks++;return 1;}});
+  for (let i=0;i<4;i++) assert.equal(run.next().kind,'wait');
+  assert.equal(checks,1);
+  run.issue({type:'move',slot:1,cell:'B5'});
+  assert.equal(run.next().kind,'wait');
+  assert.equal(run.next().to,'B5');
+  assert.equal(run.next().kind,'attack');
+  const turn=run.next();
+  assert.equal(turn.actor,0);
+  assert.equal(turn.kind,'attack');
+  assert.equal(turn.distance,1);
+  assert.deepEqual(result(S.open(copy(S.pack(layout,run))).run),result(run));
+});
+
 test('the documented save at step nine offers two reproducible outcomes',()=>{
   const file=JSON.parse(readFileSync(new URL('../docs/sandbox-1928.json',import.meta.url),'utf8'));
   const {layout,run}=S.open(file);
