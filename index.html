@@ -1067,6 +1067,444 @@
     </div>
   </dialog>
 
+  <script id="arena-engine">
+    // 单步、自动播放、胜率分析都调用同一份无 DOM 战斗规则。
+    const Arena = (() => {
+      'use strict';
+
+      const empty = v => v == null || ['', '—', '——'].includes(String(v).trim());
+      const normalize = v => String(v).normalize('NFKC').replace(/\s+/g, '').replace(/−/g, '-');
+
+      function check(skill, roll, malfunction) {
+        if (roll >= (skill < 50 ? 96 : 100)) return 'fumble';
+        if (malfunction != null && roll >= malfunction) return 'malfunction';
+        if (roll === 1) return 'critical';
+        if (roll <= Math.floor(skill / 5)) return 'extreme';
+        if (roll <= Math.floor(skill / 2)) return 'hard';
+        return roll <= skill ? 'regular' : 'miss';
+      }
+
+      function dice(raw) {
+        if (empty(raw)) return null;
+        const expr = normalize(raw).toLowerCase();
+        if (expr.length > 96 || !/^[+-]?(?:\d*d\d+|\d+)(?:[+-](?:\d*d\d+|\d+))*$/.test(expr)) return null;
+        const terms = [];
+        let min = 0, max = 0, budget = 100;
+        for (const [, op, quantity, faces] of expr.matchAll(/([+-]?)(\d*)(?:d(\d+))?(?=[+-]|$)/g)) {
+          if (!quantity && !faces) continue;
+          const sign = op === '-' ? -1 : 1;
+          const n = quantity ? Number(quantity) : 1;
+          const sides = faces ? Number(faces) : 0;
+          if (n > 1000000 || (faces && (!n || !sides || sides > 1000 || (budget -= n) < 0))) return null;
+          const high = sides ? n * sides : n;
+          min += sign === 1 ? n : -high;
+          max += sign === 1 ? high : -n;
+          terms.push({sign, n, sides});
+        }
+        return {
+          min, max,
+          roll(random, describe = true) {
+            let total = 0, detail = '';
+            for (const {sign, n, sides} of terms) {
+              let value = n;
+              if (sides) {
+                value = 0;
+                for (let i = 0; i < n; i++) value += 1 + Math.floor(random() * sides);
+              }
+              total += sign * value;
+              if (describe) detail += (sign < 0 ? '-' : detail ? '+' : '') + (sides ? `[${value}]` : value);
+            }
+            return { total, detail };
+          }
+        };
+      }
+
+      // DB 是独立加项。将半 DB 记号整体保留，避免误判成射程分档。
+      function damage(expr, db = '0') {
+        const text = normalize(expr);
+        const match = text.match(/(?:^|\+)(半DB|\[DB\]\/2|DB\/2|\[DB\]|DB)$/i);
+        const base = dice(match ? (text.slice(0, match.index) || '0') : text);
+        const bonus = match && dice(db);
+        if (!base || (match && !bonus)) return null;
+        const half = match && /半|\/2/.test(match[1]);
+        const adjusted = n => half ? Math.trunc(n / 2) : n;
+        return {
+          max: Math.max(0, base.max + (bonus ? adjusted(bonus.max) : 0)),
+          roll(random, describe = true) {
+            const result = base.roll(random, describe);
+            if (bonus) {
+              const value = adjusted(bonus.roll(random, false).total);
+              result.total += value;
+              if (describe && value) result.detail += `${value > 0 ? '+' : ''}${value}(${half ? '半DB' : 'DB'})`;
+            }
+            result.total = Math.max(0, result.total);
+            return result;
+          }
+        };
+      }
+
+      function damageSpec(weapon, distance) {
+        const raw = empty(weapon.damage) ? '' : normalize(weapon.damage);
+        const expr = empty(weapon.dmg_expr) ? '' : normalize(weapon.dmg_expr);
+        const hasBurn = (raw + expr).includes('燃烧');
+        const hasStun = (raw + expr).includes('眩晕');
+        const clean = text => text.replace(/\/\d+(?:码|英尺|米|m)$/i, '').replace(/\+?(?:燃烧|眩晕)/g, '');
+        const tiers = text => clean(text).split(/(?<!DB|\[DB\])\//i);
+        const parts = tiers(raw);
+        const options = parts.length > 1 ? parts : tiers(expr || raw);
+        if (options.length > 3 || (options.length > 1 && options.some(v => !v))) return {expr:null};
+        const index = Math.min(options.length - 1, distance === 'near' ? 0 : distance === 'mid' ? 1 : 2);
+        return {
+          expr: options[index] || (hasStun || hasBurn ? '0' : ''),
+          isRangedTier: options.length > 1,
+          hasStun, hasBurn
+        };
+      }
+
+
+      const MAX_ROUNDS = 100;
+
+      // Mulberry32。种子只驱动规则，音效、飘字和粒子使用自己的随机源。
+      function seededRandom(seed) {
+        let state = seed >>> 0;
+        return () => {
+          state = (state + 0x6D2B79F5) >>> 0;
+          let x = state;
+          x = Math.imul(x ^ (x >>> 15), x | 1);
+          x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+          return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function ammoCapacity(value) {
+        if (empty(value) || value === '自动上弹') return null;
+        if (value === '一次性' || value === '独立装弹') return 1;
+        const matches = String(value).match(/\d+/g);
+        return matches ? Math.max(1, Number(matches.at(-1))) : null;
+      }
+
+      function attackProfile(value) {
+        const s = normalize(value || '1');
+        const auto = s.includes('全自动');
+        const rapid = s.match(/^1\((\d+)\)$/);
+        const slow = s.match(/^1\/(\d+)$/);
+        const shots = auto ? 1 : /连射/.test(s) || s === '3' ? 3 : /^(?:1or)?2$/i.test(s) ? 2 :
+          rapid ? Math.max(1, Math.min(3, Number(rapid[1]))) : 1;
+        return {auto, shots, cooldown:slow ? Math.max(0, Number(slow[1]) - 1) : 0};
+      }
+
+      function weaponKind(w, special) {
+        if (special === 'cultist' || w.type === '法术') return 'magic';
+        if (/炮|榴弹|炸弹|炸药|地雷|反坦克/.test(w.name) || ['炮术', '重武器', '爆破'].includes(w.skill)) return 'cannon';
+        if (/霰弹|贝里尼 M3|SPAS/.test(w.name) || w.type === '霰弹枪') return 'shotgun';
+        if (/枪|机枪|加特林|巴雷特|马格南|格洛克|沙漠之鹰|AK|M16|M4|MP5|AUG|FAL|贝雷塔|乌兹|汤普森|加兰德|SKS/i.test(w.name) ||
+            ['手枪','步枪/霰弹枪','冲锋枪','机枪'].includes(w.skill)) return 'gunshot';
+        return 'melee';
+      }
+
+      // 只编译一次武器与属性。每次推演从满状态开始，不写入原阵容。
+      function prepare({units, distance, tactics}) {
+        const profiles = units.map((unit, i) => {
+          const w = unit.weapon;
+          const spec = damageSpec(w, distance);
+          const evaluator = damage(spec.expr, unit.db);
+          if (!evaluator) throw new Error(`${unit.name} 的伤害表达式无效`);
+          const misfires = /左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(w.name) || w.ammo === '独立装弹';
+          return {
+            ...unit, id:`u_${i + 1}`, maxAmmo:ammoCapacity(w.ammo),
+            profile:attackProfile(w.attacks), malfunction:empty(w.malfunction) ? null : Number(w.malfunction),
+            misfires, kind:weaponKind(w, unit.special), spec, evaluator
+          };
+        });
+        return { profiles, tactics:{...tactics}, distance };
+      }
+
+      function readyUnits(plan) {
+        return plan.profiles.map(p => ({
+          ...p, hp:p.maxHp, san:p.maxSan, ammo:p.maxAmmo, alive:true,
+          majorWound:false, jammed:false, misfire:false, stunned:false, suppressed:false, insane:false,
+          burnTurns:0, burnSource:null, reloadCooldown:0, totalDamageDealt:0, kills:0, checks:0, hits:0
+        }));
+      }
+
+      function createBattle(plan, seed, describe = true) {
+        const random = seededRandom(seed);
+        const d = sides => 1 + Math.floor(random() * sides);
+        const pick = items => items[Math.floor(random() * items.length)];
+        const units = readyUnits(plan);
+        const alive = { red:0, blue:0 };
+        for (const u of units) alive[u.team]++;
+        if (!alive.red || !alive.blue) throw new Error('红蓝双方至少各需一个单位');
+        const stats = { crits:0, impales:0, malfs:0, kills:0 };
+        const battle = { seed, round:0, order:[], units, stats, winner:null, next };
+        let cursor = 0, actor = null, shots = 0, shot = 0;
+
+        function chooseTarget() {
+          const pool = units.filter(u => u.alive && (actor.insane ? u !== actor : u.team !== actor.team));
+          const tactic = actor.insane ? 'random' : plan.tactics[actor.team];
+          const score = tactic === 'weakest' ? u => u.hp : tactic === 'fastest' ? u => -u.dex :
+            tactic === 'lightest' ? u => u.armor : null;
+          if (!score || pool.length === 1) return pick(pool);
+          const best = Math.min(...pool.map(score));
+          return pick(pool.filter(u => score(u) === best));
+        }
+
+        // 入参为逐发扣甲后的伤害。战绩按敌方实际损失的 HP 结算。
+        function hurt(event, target, amount, source) {
+          event.victim = target;
+          event.amount = Math.min(target.hp, amount);
+          target.hp -= event.amount;
+          const enemy = source && source.team !== target.team;
+          if (enemy) source.totalDamageDealt += event.amount;
+          if (!target.hp) {
+            target.alive = false;
+            target.burnTurns = 0;
+            target.stunned = target.suppressed = false;
+            alive[target.team]--;
+            stats.kills++;
+            if (enemy) source.kills++;
+            event.killed = true;
+          } else if (!target.majorWound && event.amount >= Math.ceil(target.maxHp / 2)) {
+            event.wounded = target.majorWound = true;
+          }
+        }
+
+        function fumble(event) {
+          let self = 0;
+          if (actor.special === 'cultist') {
+            self = d(6) + 2;
+            if (actor.san !== null) drainSan(event, d(4));
+          } else if (actor.kind === 'cannon') {
+            self = d(6) + d(6);
+          } else if (actor.kind === 'gunshot' || actor.kind === 'shotgun') {
+            self = d(6);
+            actor.jammed = true;
+          } else {
+            const allies = units.filter(u => u.alive && u.team === actor.team && u !== actor);
+            if (allies.length) {
+              const ally = pick(allies);
+              event.raw = Math.max(1, Math.floor(actor.evaluator.roll(random, false).total / 2));
+              hurt(event, ally, Math.max(0, event.raw - ally.armor), actor);
+              return;
+            }
+            self = d(4) + 1;
+          }
+          hurt(event, actor, self, actor);
+        }
+
+        function drainSan(event, amount) {
+          const loss = Math.min(actor.san, amount);
+          actor.san -= loss;
+          event.sanLoss = (event.sanLoss || 0) + loss;
+          if (!actor.san && !actor.insane) event.madness = actor.insane = true;
+        }
+
+        function attack(event) {
+          const target = event.target = chooseTarget();
+          const auto = actor.profile.auto;
+          const burst = auto ? Math.max(3, Math.min(actor.maxAmmo >= 100 ? 10 : 5, Math.floor(actor.skill / 10))) : 1;
+          event.spent = Math.min(actor.ammo ?? burst, burst);
+          if (actor.ammo !== null) actor.ammo -= event.spent;
+          event.shot = ++shot;
+          event.shots = shots;
+          event.roll = d(100);
+          event.grade = check(actor.skill, event.roll, actor.malfunction);
+          actor.checks++;
+          if (event.grade === 'fumble' || event.grade === 'malfunction') {
+            stats.malfs++;
+            if (event.grade === 'fumble') fumble(event);
+            else if (actor.misfires) actor.misfire = true;
+            else actor.jammed = true;
+            return;
+          }
+          if (event.grade === 'miss') return;
+          actor.hits++;
+          if (event.grade === 'critical') stats.crits++;
+          const boosted = event.grade === 'critical' || event.grade === 'extreme';
+          event.hits = boosted ? event.spent : Math.max(1, Math.floor(event.spent / 2));
+          const maxHits = boosted ? Math.ceil(event.hits / 2) : 0;
+          event.impales = actor.weapon.impale === '√' ? maxHits : 0;
+          stats.impales += event.impales;
+          let amount = 0;
+          event.raw = 0;
+          for (let i = 0; i < event.hits; i++) {
+            let raw = i < maxHits ? actor.evaluator.max : 0;
+            if (i >= maxHits || i < event.impales) {
+              const rolled = actor.evaluator.roll(random, describe && !auto);
+              raw += rolled.total;
+              if (!auto && describe) event.detail = rolled.detail;
+            }
+            event.raw += raw;
+            amount += Math.max(0, raw - target.armor);
+          }
+          hurt(event, target, amount, actor);
+          if (!target.alive) return;
+          if (actor.spec.hasBurn) {
+            target.burnTurns = 2;
+            target.burnSource = actor;
+            event.ignited = true;
+          }
+          if (actor.spec.hasStun && random() < (boosted ? 0.85 : 0.6)) event.stunned = target.stunned = true;
+          if (actor.special === 'shoggoth' && !target.suppressed && random() < (boosted ? 0.6 : 0.35)) {
+            event.suppressed = target.suppressed = true;
+          }
+        }
+
+        function turn(event) {
+          if (actor.stunned || actor.suppressed) {
+            event.kind = actor.suppressed ? 'suppressed' : 'stunned';
+            actor.stunned = actor.suppressed = false;
+            return;
+          }
+          if (actor.jammed) {
+            actor.jammed = false;
+            event.kind = 'unjam';
+            return;
+          }
+          if (actor.reloadCooldown || actor.ammo === 0) {
+            event.kind = 'reload';
+            if (actor.reloadCooldown) actor.reloadCooldown--;
+            if (!actor.reloadCooldown && actor.ammo === 0) actor.ammo = actor.maxAmmo;
+            return;
+          }
+          if (!shot) {
+            if (actor.misfire) {
+              event.retried = true;
+              actor.misfire = false;
+            }
+            if (actor.special === 'cultist' && actor.san !== null && !actor.insane) drainSan(event, d(4) + 2);
+            shots = Math.min(actor.profile.shots, actor.ammo ?? Infinity);
+          }
+          event.kind = 'attack';
+          attack(event);
+          event.more = shot < shots && event.grade !== 'fumble' && event.grade !== 'malfunction';
+          if (!event.more && !actor.jammed && !actor.misfire) actor.reloadCooldown = actor.profile.cooldown;
+        }
+
+        // 一步只处理一发、一次齐射、一个持续伤害或一次跳过。没有异步状态写入。
+        function next() {
+          if (battle.winner) return null;
+          const fresh = !actor;
+          if (fresh) {
+            if (cursor >= battle.order.length) {
+              battle.round++;
+              battle.order = units.filter(u => u.alive).map(u => ({u, tie:random()}))
+                .sort((a,b) => b.u.dex - a.u.dex || b.tie - a.tie).map(entry => entry.u);
+              cursor = 0;
+            }
+            actor = battle.order[cursor++];
+            shot = 0;
+          }
+          const event = {actor, round:battle.round};
+          if (fresh && actor.burnTurns) {
+            actor.burnTurns--;
+            event.kind = 'burn';
+            hurt(event, actor, d(4), actor.burnSource);
+            event.more = actor.alive;
+          } else {
+            turn(event);
+          }
+          if (!alive.red || !alive.blue) battle.winner = alive.red ? 'red' : 'blue';
+          if (!event.more || battle.winner) {
+            actor = null;
+            while (cursor < battle.order.length && !battle.order[cursor].alive) cursor++;
+            if (!battle.winner && cursor >= battle.order.length && battle.round >= MAX_ROUNDS) battle.winner = 'draw';
+          }
+          return event;
+        }
+
+        return battle;
+      }
+
+
+      const TACTICS = { random:'随机选敌', weakest:'最低生命', fastest:'最高敏捷', lightest:'最薄护甲' };
+      const DISTANCES = ['near','mid','far'];
+      const MAX_UNITS = 40;
+      const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+      const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+      const record = v => v && typeof v === 'object' && !Array.isArray(v);
+
+      function readWeapon(w) {
+        if (!record(w) || !text(w.name, 100)) throw new Error('武器名称无效');
+        for (const v of Object.values(w)) {
+          if (v != null && !(typeof v === 'string' && v.length <= 256) && !Number.isFinite(v)) {
+            throw new Error(`武器「${w.name}」字段须为短文本、数字或空值`);
+          }
+        }
+        if (!empty(w.malfunction) && !integer(Number(w.malfunction), 1, 100)) throw new Error('武器故障值应为 1–100 或 ——');
+        const capacity = ammoCapacity(w.ammo);
+        if (capacity != null && !integer(capacity, 1, 100000)) throw new Error('武器装弹量无效');
+        if (!empty(w.attacks) && !/^(?:1(?:\([123]\))?(?:or(?:全自动|2|3?连射))?|[23]|1\/(?:[2-9]|[1-9]\d|100)|全自动|3?连射|一次使用|布置|N\/A)$/i.test(normalize(w.attacks))) {
+          throw new Error('武器攻击次数无效，示例 1、1(2)、1/3、全自动');
+        }
+        if (DISTANCES.some(dist => !damage(damageSpec(w,dist).expr))) {
+          throw new Error(`武器「${w.name}」伤害无效，示例 1D6+DB、4D6/2D6/1D6`);
+        }
+        return Object.freeze({...w});
+      }
+
+      function readUnit(u, i) {
+        const error = reason => new Error(`第 ${i + 1} 个单位${reason}`);
+        if (!record(u) || !text(u.name, 40) || !text(u.icon, 32)) throw error('名称或头像无效');
+        if (!['red','blue'].includes(u.team) || !['none','cultist','shoggoth'].includes(u.special)) throw error('阵营或特性无效');
+        if (!integer(u.maxHp,1,9999) || !(u.maxSan === null || integer(u.maxSan,0,99)) ||
+            !integer(u.armor,0,999) || !integer(u.dex,1,999) || !integer(u.skill,1,99)) throw error('属性超出范围');
+        if (!text(u.db,32) || !dice(u.db)) throw error('伤害加值无效，示例 0、-1、+1D4');
+        return {
+          name:u.name.trim(), icon:u.icon, team:u.team, special:u.special, maxHp:u.maxHp, maxSan:u.maxSan,
+          armor:u.armor, dex:u.dex, skill:u.skill, db:u.db, weapon:readWeapon(u.weapon)
+        };
+      }
+
+      function readSetup(data) {
+        if (!record(data) || data.format !== 'coc7e-arena' || data.version !== 1 || !text(data.name,40)) {
+          throw new Error('阵容档案格式、名称或版本无效');
+        }
+        if (data.seed !== null && !integer(data.seed,0,0xffffffff)) throw new Error('种子应为 0–4294967295 的整数');
+        if (!Array.isArray(data.units) || !integer(data.units.length,1,MAX_UNITS)) throw new Error(`阵容需要 1–${MAX_UNITS} 个单位`);
+        if (!DISTANCES.includes(data.distance) || !record(data.tactics) ||
+            !['red','blue'].every(t => Object.keys(TACTICS).includes(data.tactics[t]))) throw new Error('阵容距离或战术无效');
+        return {
+          format:data.format, version:1, name:data.name.trim(), seed:data.seed, distance:data.distance,
+          tactics:{red:data.tactics.red, blue:data.tactics.blue}, units:data.units.map(readUnit)
+        };
+      }
+
+      // 三档距离使用完全相同的种子序列，保留各结果的首个实例以供复盘。
+      function analysis(config, seed) {
+        const results = {}, plans = {};
+        for (const dist of DISTANCES) {
+          plans[dist] = prepare({...config,distance:dist});
+          results[dist] = {
+            total:0, rounds:0, red:0, blue:0, draw:0, examples:{},
+            units:config.units.map(() => ({survived:0,damage:0,kills:0}))
+          };
+        }
+        let index = 0;
+        function next() {
+          const dist = DISTANCES[index++ % DISTANCES.length];
+          const bucket = results[dist];
+          const game = createBattle(plans[dist], (seed + bucket.total) >>> 0, false);
+          while (!game.winner) game.next();
+          bucket.examples[game.winner] ??= game.seed;
+          bucket[game.winner]++;
+          bucket.total++;
+          bucket.rounds += game.round;
+          game.units.forEach((u, i) => {
+            const row = bucket.units[i];
+            if (u.alive) row.survived++;
+            row.damage += u.totalDamageDealt;
+            row.kills += u.kills;
+          });
+        }
+        return {results, next};
+      }
+
+
+      return { check, dice, damage, damageSpec, prepare, readyUnits, createBattle, MAX_ROUNDS,
+        readWeapon, readUnit, readSetup, analysis, MAX_UNITS, TACTICS, DISTANCES };
+    })();
+  </script>
   <script>
     (() => {
       'use strict';

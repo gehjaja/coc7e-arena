@@ -1,0 +1,276 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+// Run the exact inline code shipped to browsers. No build step or second ruleset.
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const source = html.match(/<script id="arena-engine">([\s\S]*?)<\/script>/)?.[1];
+const engine = source && runInNewContext(source + '\nArena');
+const weapons = JSON.parse(html.match(/const DRIVE_NATIVE_WEAPONS = (\[.*?\]);/s)[1]);
+
+test('resolve tabletop checks and malfunction boundaries without a DOM', () => {
+  assert.ok(engine, 'Battle logic must run independently of animation and audio');
+  for (const [skill, dice, malf, grade] of [
+    [60,1,100,'critical'], [60,12,100,'extreme'], [60,13,100,'hard'],
+    [60,30,100,'hard'], [60,31,100,'regular'], [60,60,100,'regular'],
+    [60,61,100,'miss'], [60,97,98,'miss'], [60,98,98,'malfunction'],
+    [99,99,99,'malfunction'], [49,96,null,'fumble'], [50,96,null,'miss'],
+    [50,100,100,'fumble']
+  ]) assert.equal(engine.check(skill, dice, malf), grade, JSON.stringify([skill,dice,malf]));
+});
+
+test('signed dice, half DB, full-width text and invalid expressions', () => {
+  const { damage, dice } = engine;
+  assert.equal(dice('1D6-1D4').min, -3);
+  assert.equal(dice('1D6-1D4').max, 5);
+  assert.equal(damage('1D6+半DB', '+1D4').max, 8);
+  assert.equal(damage('1Ｄ６＋[DB]/2', '-3').max, 5);
+  assert.equal(damage('1D3+DB', '+2').roll(() => 0).total, 3);
+  assert.equal(damage('1D3+[DB]', '-5').roll(() => 0.9).total, 0);
+  assert.equal(damage('1D3-5+DB', '+4').max, 2);
+  for (const bad of ['d6d4', '1D0', '3D6+', '0d8', '2**4', '100D6+100D6', '1e3', '1D99999', '9007199254740992']) {
+    assert.equal(dice(bad), null, bad);
+  }
+  for (const bad of ['1D3+DB+DB', 'oops', 'DB+oops', '3D6++DB']) assert.equal(damage(bad,'0'), null, bad);
+});
+
+test('range tiers distinguish /2 in half DB and blast radii from falloff', () => {
+  const spec = (damage, dist, dmg_expr) => engine.damageSpec({damage, dmg_expr},dist);
+  assert.equal(spec('4D6/2D6/1D6', 'mid', '4D6').expr,'2D6');
+  assert.equal(spec('4D6/1D6', 'far').expr,'1D6');
+  assert.equal(spec('1D6+[DB]/2/1D3/1', 'mid').expr,'1D3');
+  assert.equal(spec('3D10/2码', 'far','3D10').expr,'3D10');
+  assert.equal(spec('2D8+眩晕','near').expr,'2D8');
+  assert.equal(spec('眩晕','near').hasStun,true);
+  assert.equal(spec('燃烧','near').expr,'0');
+  assert.equal(spec('1D6+燃烧','near','1D6').hasBurn,true);
+});
+
+test('all 104 built-in weapons retain usable damage in each range', () => {
+  assert.equal(weapons.length,104);
+  for (const w of weapons) {
+    for (const dist of ['near','mid','far']) {
+      const spec = engine.damageSpec(w, dist);
+      const attack = engine.damage(spec.expr, '0');
+      assert.ok(attack && (attack.max > 0 || spec.hasStun || spec.hasBurn), w.name + dist);
+    }
+  }
+});
+
+function fighter(team, options = {}) {
+  const {weapon, ...rest} = options;
+  return {
+    name: team, team, icon: 'SVG:INVESTIGATOR', maxHp: 40, maxSan: null,
+    skill: 90, armor: 0, dex: team === 'red' ? 85 : 50, db:'0', special:'none',
+    weapon: { name: '重击', damage: '1D6', attacks: '1', impale: '×', ...weapon }, ...rest
+  };
+}
+const makePlan = (red = {}, blue = {}, extra = [], tactics = {}) => engine.prepare({
+  units: [fighter('red',red), fighter('blue',blue), ...extra], distance:'near',
+  tactics: {red:'random', blue:'random', ...tactics}
+});
+function run(plan, seed, detailed = true) {
+  const game = engine.createBattle(plan, seed, detailed);
+  const events = [];
+  while (!game.winner && events.length < 10000) {
+    const event = game.next();
+    events.push([game.round, event.actor.name, event.target?.name, event.grade, event.roll, event.amount, event.kind]);
+  }
+  assert.ok(game.winner,'Every match must finish');
+  assert.equal(game.next(),null);
+  return {events, winner:game.winner, stats:game.stats, hp:game.units.map(u=>u.hp)};
+}
+
+test('seed zero reproduces the whole fight even with unrelated random calls and no rendering', () => {
+  const plan = makePlan({ weapon:weapons[65] }, { dex:85, special:'shoggoth', maxHp:90 });
+  const first = run(plan,0);
+  for (let i = 0; i < 500; ++i) Math.random();
+  assert.deepEqual(run(plan,0,false),first);
+  assert.notDeepEqual(run(plan,1).events,first.events);
+  assert.deepEqual(run(plan,0),first);
+});
+
+test('damage and MVP credit exclude overkill', () => {
+  const plan = makePlan({ weapon:{ damage:'100' }, skill:99 }, {armor:2,maxHp:5});
+  const game = engine.createBattle(plan,1);
+  const event = game.next();
+  assert.equal(event.amount,5);
+  assert.equal(game.units[0].totalDamageDealt,5);
+  assert.equal(game.units[1].hp,0);
+  assert.equal(game.stats.kills,1);
+  assert.equal(game.winner,'red');
+});
+
+test('a one-shot every two rounds weapon finishes reloading during its cooldown', () => {
+  const plan = makePlan({weapon:{damage:'1',ammo:'1',attacks:'1/2'}}, {maxHp:200});
+  const events = run(plan,17).events.filter(e => e[1] === 'red');
+  assert.deepEqual(events.slice(0,3).map(e => [e[0],e[6]]),[[1,'attack'],[2,'reload'],[3,'attack']]);
+});
+
+test('a burst spends available ammunition only, then reloads', () => {
+  const plan = makePlan({weapon:{damage:'1',ammo:'2',attacks:'1(3)'}});
+  const game = engine.createBattle(plan,17);
+  assert.equal(game.next().actor.ammo,1);
+  assert.equal(game.next().actor.ammo,0);
+  assert.equal(game.next().actor.team,'blue');
+  const reload = game.next();
+  assert.equal(reload.kind,'reload');
+  assert.equal(reload.actor.ammo,2);
+});
+
+test('automatic fire resolves armor per bullet, counts actual impales and honors last partial volley', () => {
+  const plan = makePlan({skill:99,weapon:{damage:'6',ammo:'7',attacks:'全自动',impale:'√'}},{armor:5,maxHp:300});
+  const starts = Array.from({length:500},(_,seed)=>engine.createBattle(plan,seed).next());
+  const regular = starts.find(e=>e.grade==='regular');
+  const crit = starts.find(e=>e.grade==='critical');
+  assert.equal(regular.hits,2);
+  assert.equal(regular.amount,2);
+  assert.equal(crit.hits,5);
+  assert.equal(crit.impales,3);
+  assert.equal(crit.amount,23);
+  const game = engine.createBattle(plan,17);
+  game.next(); game.next();
+  const volley = game.next();
+  assert.equal(volley.spent,2);
+  assert.equal(volley.actor.ammo,0);
+});
+
+test('target choices use current health, dexterity or armor, with no allies in the pool', () => {
+  const extra = [fighter('blue',{name:'weak',dex:20,armor:3,maxHp:5}),
+    fighter('blue',{name:'fast',dex:81,armor:4,maxHp:80}),fighter('red',{name:'ally',maxHp:1,dex:10})];
+  for (const [choice, target] of [['weakest','weak'],['fastest','fast'],['lightest','blue']]) {
+    const plan = makePlan({}, {}, extra, {red:choice});
+    for (let seed=0; seed<20; seed++) assert.equal(engine.createBattle(plan,seed).next().target.name,target);
+  }
+});
+
+test('equal DEX initiative actually follows the displayed queue and varies with the seed', () => {
+  const plan = makePlan({}, {dex:85});
+  const first = new Set();
+  for(let seed=0; seed<20; seed++) {
+    const game = engine.createBattle(plan,seed);
+    const a = game.next();
+    first.add(a.actor.team);
+    assert.equal(a.actor,game.order[0]);
+    assert.equal(game.next().actor,game.order[1]);
+  }
+  assert.equal(first.size,2);
+});
+
+test('a stalemate is a draw after 100 complete rounds', () => {
+  const durable = {maxHp:9999,armor:999};
+  const result = run(makePlan(durable,durable),123);
+  assert.equal(result.winner,'draw');
+  assert.equal(result.events.length,200);
+  assert.equal(result.events.at(-1)[0],100);
+});
+
+test('burn ignores armor, credits the caster and can end combat before the target attacks', () => {
+  const plan = makePlan({skill:99,weapon:{damage:'燃烧'}},{armor:50,maxHp:1});
+  const game = engine.createBattle(plan,1);
+  const attack = game.next();
+  assert.equal(attack.target.burnTurns,2);
+  const burn = game.next();
+  assert.equal(burn.kind,'burn');
+  assert.equal(burn.amount,1);
+  assert.equal(game.winner,'red');
+  assert.equal(attack.actor.totalDamageDealt,1);
+});
+
+test('curses with exhausted SAN allow friendly fire, with no enemy damage credit', () => {
+  const plan = makePlan({maxSan:1, special:'cultist',skill:99,weapon:{damage:'6'}}, {}, [fighter('red',{name:'ally',dex:20})]);
+  const event = Array.from({length:30},(_,s)=>engine.createBattle(plan,s).next())
+    .find(e=>e.target.name==='ally' && e.amount>0);
+  assert.ok(event);
+  assert.equal(event.actor.insane,true);
+  assert.equal(event.actor.san,0);
+  assert.equal(event.actor.totalDamageDealt,0);
+});
+
+test('a jam interrupts a burst and takes a full turn, a misfire allows the next turn', () => {
+  for(const [name,kind] of [['泵动霰弹枪','unjam'],['左轮手枪','attack']]) {
+    const plan = makePlan({weapon:{name,malfunction:2,attacks:'1(3)',ammo:5}});
+    const game = engine.createBattle(plan,1);
+    assert.equal(game.next().grade,'malfunction');
+    assert.equal(game.next().actor.team,'blue');
+    assert.equal(game.next().kind,kind);
+  }
+});
+
+
+function lineup() {
+  return {
+    format:'coc7e-arena', version:1, name:'测试阵容', seed:0, distance:'mid',
+    tactics:{red:'weakest', blue:'random'},
+    units:[fighter('red',{weapon:weapons[59]}), fighter('blue',{weapon:{name:'灵击',damage:'3D3+[DB]/2',ammo:5}})]
+  };
+}
+test('valid exports can reproduce custom weapons without live unit state or another library', () => {
+  const data = lineup();
+  Object.assign(data.units[0], {hp:1, alive:false, id:'override', insane:true});
+  const restored = engine.readSetup(JSON.parse(JSON.stringify(data)));
+  assert.equal(restored.seed,0);
+  assert.equal(restored.units[0].weapon.damage,'4D6/2D6/1D6');
+  assert.equal(restored.units[1].weapon.name,'灵击');
+  assert.equal('hp' in restored.units[0],false);
+  assert.equal('id' in restored.units[0],false);
+  assert.deepEqual(run(engine.prepare(restored),0),run(engine.prepare(lineup()),0));
+});
+
+test('malformed setups are rejected before replacing an existing lineup', () => {
+  for(const patch of [
+    {format:'weapons'}, {version:3}, {name:'  '}, {seed:-1}, {seed:'42'}, {seed:4294967296},
+    {distance:'__proto__'}, {units:[]}, {units:[{}]}, {tactics:{red:'x',blue:'random'}}
+  ]) assert.throws(()=>engine.readSetup({...lineup(),...patch}),/阵容|种子|单位|武器/);
+  for(const patch of [
+    {icon:{}}, {name:'   '}, {maxHp:0}, {maxSan:101}, {db:'1000D6'}, {team:'foo'}, {skill:100},
+    {dex:10.5}, {armor:-1}, {special:'constructor'}, {weapon:null}
+  ]) {
+    const data = lineup();
+    Object.assign(data.units[0],patch);
+    assert.throws(()=>engine.readSetup(data),/阵容|单位|武器/);
+  }
+});
+
+test('weapon validation accepts the original library, blocks malformed values and impossible tiers', () => {
+  for (const item of weapons) {
+    const loaded = engine.readWeapon(item);
+    assert.equal(loaded.name,item.name);
+    assert.equal(loaded.dmg_expr,item.dmg_expr);
+    assert.ok(Object.isFrozen(loaded));
+  }
+  for (const patch of [
+    {name:[]}, {impale:{}}, {damage:'1D6//2D6'}, {damage:'1d6/1d8/1d4/1d10'}, {damage:'invalid'},
+    {damage:'1D3/2DX/1'}, {ammo:'9999999999'}, {malfunction:0}, {attacks:'1/0'}, {attacks:'1(0)'}
+  ]) assert.throws(()=>engine.readWeapon({name:'weapon',damage:'1d4',...patch}), JSON.stringify(patch));
+});
+
+test('analysis and live runs agree on results, seed wraparound and example replays at every range', () => {
+  const config = lineup(), start = 4294967280;
+  const lab = engine.analysis(config,start);
+  for(let n=0; n<60; n++) lab.next();
+  for(const distance of ['near','mid','far']) {
+    const bucket = lab.results[distance], plan = engine.prepare({...config,distance});
+    assert.equal(bucket.total,20);
+    const counts = {red:0,blue:0,draw:0};
+    let rounds=0, damage=0, survival=0;
+    for (let i=0; i<20; i++) {
+      const game = engine.createBattle(plan, (start+i) >>> 0);
+      while (!game.winner) game.next();
+      counts[game.winner]++;
+      rounds += game.round;
+      damage += game.units[0].totalDamageDealt;
+      survival += Number(game.units[0].alive);
+    }
+    assert.equal(bucket.rounds,rounds);
+    assert.equal(bucket.units[0].damage,damage);
+    assert.equal(bucket.units[0].survived,survival);
+    for (const [team,count] of Object.entries(counts)) {
+      assert.equal(bucket[team],count);
+      if(count) assert.equal(run(plan,bucket.examples[team]).winner,team);
+    }
+  }
+  assert.equal(config.units[0].hp,undefined);
+  assert.equal(config.distance,'mid');
+});
