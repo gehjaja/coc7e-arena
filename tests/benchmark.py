@@ -16,6 +16,8 @@ from playwright.sync_api import sync_playwright
 
 MIB = 1024 * 1024
 SITE = "http://localhost/"
+FULL_ROSTER = Path(__file__).resolve().parents[1]/"docs/sandbox-40.json"
+STRESS_VIEWS = {"graph40": "graph", "text40": "text"}
 
 
 def frame_pid(cdp, page):
@@ -69,6 +71,48 @@ def memory_snapshot(session, renderer):
     return data
 
 
+def measure_analysis(page, cpu):
+    # Same six fighters as the small Node fixture, using the UI's default 500 games per distance.
+    page.select_option("#scenario", "default")
+    page.fill("#seed", "1928")
+    page.click("#btnAnalysis")
+    assert page.input_value("#sampleSize") == "500"
+    start = cpu()
+    rows = page.evaluate("""async () => {
+      const button = document.querySelector('#runAnalysis');
+      const results = document.querySelector('#labResults');
+      const times = [];
+      for (let n = 0; n < 6; n++) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const row = await new Promise((resolve, reject) => {
+          const watcher = new MutationObserver(() => {
+            if (results.hidden) return;
+            const ms = performance.now() - t;
+            watcher.disconnect();
+            clearTimeout(deadline);
+            resolve({ms, games: document.querySelector('#labProgress').value,
+                     rates: [...document.querySelectorAll('[data-result-distance]')].map(b=>b.getAttribute('aria-label'))});
+          });
+          const deadline = setTimeout(() => {
+            watcher.disconnect();
+            reject(new Error('Analysis did not complete'));
+          }, 10000);
+          watcher.observe(results, {attributes: true, attributeFilter: ['hidden']});
+          const t = performance.now();
+          button.click();
+        });
+        times.push(row);
+      }
+      return times;
+    }""")
+    assert len(rows) == 6
+    cpu_ms = (cpu()-start)*1000/len(rows)
+    assert len(rows[0]["rates"]) == 3 and all(rows[0]["rates"])
+    assert all(r["games"] == 1500 and r["rates"] == rows[0]["rates"] for r in rows)
+    return {"analysis_first_ms": rows[0]["ms"], "analysis_repeat_ms": statistics.median(r["ms"] for r in rows[1:]),
+            "analysis_cpu_ms_per_batch": cpu_ms, "analysis_games_per_batch": 1500}
+
+
 def trial(play, path, mode, seconds):
     browser = play.chromium.launch(executable_path=shutil.which("chromium"))
     try:
@@ -87,12 +131,19 @@ def trial(play, path, mode, seconds):
         page.route("**/*", offline)
         cdp = page.context.new_cdp_session(page)
         processes = browser.new_browser_cdp_session()
-        sandbox = mode in ("graph", "text")
-        page.goto(SITE + {"home": "", "arena": "", "graph": "#sandbox", "text": "#sandbox-text"}[mode])
+        view = STRESS_VIEWS.get(mode, mode)
+        sandbox = view in ("graph", "text")
+        page.goto(SITE + {"graph": "#sandbox", "text": "#sandbox-text"}.get(view, ""))
         if sandbox:
             page.wait_for_selector("#sandboxDialog[open]")
-            assert page.locator("#sbGraphic").is_visible() == (mode == "graph")
-            assert page.locator("#sbText").is_visible() == (mode == "text")
+            assert page.locator("#sbGraphic").is_visible() == (view == "graph")
+            assert page.locator("#sbText").is_visible() == (view == "text")
+            if mode in STRESS_VIEWS:
+                page.set_input_files("#sbFile", FULL_ROSTER)
+                page.click("#sbAcceptImport")
+                page.select_option("#sbSpeed", "8")
+                units = page.locator("#sbGrid .sb-token" if view == "graph" else "#sbRows tr")
+                assert units.count() == 40 and page.input_value("#sbSpeed") == "8"
         else:
             page.wait_for_selector(".unit-card")
         page.wait_for_function("performance.getEntriesByType('paint').some(e=>e.name==='first-contentful-paint')")
@@ -124,7 +175,10 @@ def trial(play, path, mode, seconds):
         })""")
         memory()
         metrics["idle_cpu_pct"] = sample()
-        if mode != "home":
+        if mode == "analysis":
+            metrics.update(measure_analysis(page, cpu))
+            memory("analysis_", live=True)
+        elif mode != "home":
             page.fill("#sbSeed" if sandbox else "#seed", "1928")
             page.click("#sbRun" if sandbox else "#btnStart")
             pause = page.locator("#sbRun" if sandbox else "#btnPause")
@@ -153,8 +207,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
     cli.add_argument("--compare", type=Path, help="Compare with a trusted local HTML file, alternating which build runs first")
-    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text"),
-                     default=["home", "graph", "text"], help="Include arena to play the main battle on the home page")
+    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "analysis", *STRESS_VIEWS),
+                     default=["home", "graph", "text"],
+                     help="arena plays the main battle, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
     cli.add_argument("--samples", type=int, default=3)
     cli.add_argument("--seconds", type=float, default=4.0)
     cli.add_argument("--output", type=Path)
@@ -164,6 +219,9 @@ def main():
     builds = [("current", args.page.resolve())]
     if args.compare:
         builds.insert(0, ("before", args.compare.resolve()))
+    stress = any(mode in STRESS_VIEWS for mode in args.modes)
+    if stress and args.output and args.output.resolve() == FULL_ROSTER:
+        cli.error("Choose a separate output file to preserve the 40-unit layout")
     reports = {}
     for name, path in builds:
         if args.output and path == args.output.resolve():
@@ -171,6 +229,8 @@ def main():
         reports[name] = {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                          "os": platform.system(), "interval_s": args.seconds, "viewport": "1366x768 @1x",
                          "trials": {mode: [] for mode in args.modes}}
+        if stress:
+            reports[name]["roster_sha256"] = hashlib.sha256(FULL_ROSTER.read_bytes()).hexdigest()
     with sync_playwright() as play:
         for i in range(args.samples):
             for mode in args.modes:
@@ -181,6 +241,8 @@ def main():
                     print(i+1, name, mode, metrics, flush=True)
     for name, path in builds:
         report = reports[name]
+        if stress and report["roster_sha256"] != hashlib.sha256(FULL_ROSTER.read_bytes()).hexdigest():
+            raise RuntimeError("The 40-unit layout changed during the benchmark")
         if report["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
             raise RuntimeError(f"{path} changed while the benchmark was running")
         report["median"] = {

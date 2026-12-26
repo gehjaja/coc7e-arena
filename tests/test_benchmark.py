@@ -31,6 +31,21 @@ class MeasurementTests(unittest.TestCase):
             session.send.return_value = {"processInfo": [{"id": 2}]}
             self.assertEqual(benchmark.memory_snapshot(session, 1), {"pss_MiB": 42})
 
+    def test_analysis_separates_first_batch_and_rejects_inconsistent_runs(self):
+        page = Mock()
+        page.input_value.return_value = "500"
+        rows = [{"games": 1500, "ms": ms, "rates": ["near", "mid", "far"]} for ms in [300, 80, 90, 50, 100, 75]]
+        page.evaluate.return_value = rows
+        clock = Mock(side_effect=[1, 1.6])
+        result = benchmark.measure_analysis(page, clock)
+        self.assertEqual(result["analysis_first_ms"], 300)
+        self.assertEqual(result["analysis_repeat_ms"], 80)
+        self.assertAlmostEqual(result["analysis_cpu_ms_per_batch"], 100)
+        for patch_result in [{"games": 1499}, {"rates": ["altered", "mid", "far"]}]:
+            page.evaluate.return_value = rows[:-1] + [{**rows[-1], **patch_result}]
+            with self.assertRaises(AssertionError):
+                benchmark.measure_analysis(page, lambda: 1)
+
     def test_alternating_builds_keep_separate_medians_and_file_hashes(self):
         order = []
 

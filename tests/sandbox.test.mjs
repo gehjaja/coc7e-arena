@@ -329,3 +329,15 @@ test('the documented save at step nine offers two reproducible outcomes',()=>{
   assert.equal(run.battle.round,5);
   assert.equal(run.battle.steps,33);
 });
+
+test('the 40-unit workload is a playable full roster and uses the same mixed fixture as the benchmark',()=>{
+  const file=JSON.parse(readFileSync(new URL('../docs/sandbox-40.json',import.meta.url),'utf8'));
+  const units=Array.from({length:40},(_,i)=>({...presets[i%presets.length],team:i<20?'red':'blue'}));
+  const {layout,run}=S.open(file);
+  assert.equal(run,null);
+  assert.deepEqual(copy(layout),copy(S.adopt({units,seed:1928})));
+  const game=S.start(layout);
+  assert.equal(game.finish(),'red');
+  assert.equal(game.battle.round,7);
+  assert.equal(game.battle.steps,155);
+});
