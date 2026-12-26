@@ -278,3 +278,17 @@ test('camp forecasts match initial target priorities, show ties and never sample
     assert.deepEqual(fight(camp,road,tactic),before);
   }
 });
+
+test('the downloadable camp save opens before the finale and reproduces the documented win',()=>{
+  const sample=JSON.parse(readFileSync(new URL('../docs/expedition-1928.json',import.meta.url),'utf8'));
+  const camp=E.read(sample);
+  assert.equal(camp.stage,'camp');
+  assert.equal(camp.chapter,3);
+  assert.equal(camp.seed,1928);
+  assert.equal(camp.crew,'watch');
+  assert.deepEqual(copy(E.pack(camp)),sample);
+  const end=E.act(camp,{type:'fight',...camp.plan});
+  assert.equal(end.stage,'won');
+  const total=E.report(end);
+  assert.deepEqual([total.rounds,total.damage,total.kills],[20,261,12]);
+});
