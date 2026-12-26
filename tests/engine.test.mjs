@@ -14,8 +14,8 @@ test('resolve tabletop checks and malfunction boundaries without a DOM', () => {
   for (const [skill, dice, malf, grade] of [
     [60,1,100,'critical'], [60,12,100,'extreme'], [60,13,100,'hard'],
     [60,30,100,'hard'], [60,31,100,'regular'], [60,60,100,'regular'],
-    [60,61,100,'miss'], [60,97,98,'miss'], [60,98,98,'malfunction'],
-    [99,99,99,'malfunction'], [49,96,null,'fumble'], [50,96,null,'miss'],
+    [60,61,100,'miss'], [60,97,98,'miss'], [60,98,98,'miss'], [60,99,98,'malfunction'],
+    [98,99,98,'malfunction'], [99,99,99,'regular'], [49,96,null,'fumble'], [50,96,null,'miss'],
     [50,100,100,'fumble']
   ]) assert.equal(engine.check(skill, dice, malf), grade, JSON.stringify([skill,dice,malf]));
 });

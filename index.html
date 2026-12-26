@@ -351,6 +351,8 @@
     footer { padding: 11px 0 18px; justify-content: space-between; gap: 14px; }
     #sourceCaption { overflow-wrap: anywhere; }
     #sourceCaption::before { content:''; display: inline-block; width: 6px; height: 6px; background: var(--green); border-radius: 50%; margin: 0 7px 2px 0; }
+    #sourceCaption[data-mode="fallback"]::before { background: var(--gold); }
+    #sourceCaption[data-mode="local"]::before, #sourceCaption[data-mode="paste"]::before, #sourceCaption[data-mode="online"]::before { background: var(--blue-team); }
     .text-btn { white-space: nowrap; padding: 5px; }
     #notice {
       position: fixed; z-index: 100; bottom: 22px; left: 50%; transform: translateX(-50%);
@@ -1017,7 +1019,7 @@
       <p>每轮按 DEX 从高到低行动，同敏捷随机决定先后。两方可独立选择目标策略，同优先级随机选敌。邪教徒施法消耗 1D4+2 点 SAN，归零后可能误伤友军。</p>
       <h3>检定与伤害</h3>
       <p>掷 1D100，01 为大成功，技能的 1/5 以内为极难，1/2 以内为困难，技能值以内为普通成功。大成功和极难造成满伤，可贯穿武器额外再掷一次伤害。</p>
-      <p>骰点达到武器故障值触发哑弹或卡壳。技能低于 50 时 96–100 为大失败，其他情况仅 100 为大失败。大失败优先于故障结算。</p>
+      <p>骰点大于武器故障值触发哑弹或卡壳。技能低于 50 时 96–100 为大失败，其他情况仅 100 为大失败。大失败优先于故障结算。</p>
       <h3>距离与弹药</h3>
       <p>距离只切换分档伤害，如霰弹枪的 4D6 / 2D6 / 1D6。单段武器和近战仍可行动。单段优先使用武器库的 dmg_expr 字段。全自动逐发扣甲，极难以上全部命中，向上取半数子弹享受满伤或贯穿。</p>
       <p>弹匣打空后消耗一回合装填。慢速武器在冷却期内同时装填。生命归零即阵亡，重伤、濒死作为提示，100 回合未决记为平局。</p>
@@ -1164,8 +1166,8 @@
           <br>切换数据源只影响后续选装。预置武器缺失时沿用完整内置库。
         </div>
         <div class="tools">
-          <button type="button" id="btnUseDriveNative" class="btn btn-go">恢复内置 104 件</button>
-          <button type="button" id="btnUseFallback" class="btn btn-amber">精简武器库</button>
+          <button type="button" id="btnUseDriveNative" class="btn btn-go">Drive 原生数据 (104件)</button>
+          <button type="button" id="btnUseFallback" class="btn btn-amber">兜底内置数据 (19件)</button>
           <button type="button" id="btnTryFetchDrive" class="btn plain">从云盘更新</button>
         </div>
         <div id="dataOpMsg" role="status" class="hint-ok"></div>
@@ -1211,7 +1213,7 @@
 
       function check(skill, roll, malfunction) {
         if (roll >= (skill < 50 ? 96 : 100)) return 'fumble';
-        if (malfunction != null && roll >= malfunction) return 'malfunction';
+        if (malfunction != null && roll > malfunction) return 'malfunction';
         if (roll === 1) return 'critical';
         if (roll <= Math.floor(skill / 5)) return 'extreme';
         if (roll <= Math.floor(skill / 2)) return 'hard';
@@ -2378,7 +2380,9 @@
         const description = `${label} · ${weapons.length} 件武器`;
         els.btnOpenData.title = description;
         els.dataDialogStatus.textContent = description;
+        els.sourceCaption.dataset.mode = mode;
         els.sourceCaption.textContent = description;
+        console.info(`[CoC 7e 模拟器] 当前武器数据源: ${label} (mode=${mode}, 共 ${weapons.length} 条记录)`);
         els.ufWeaponCat.replaceChildren(new Option('全部分类', '__ALL__'));
         for (const category of categories) els.ufWeaponCat.add(new Option(category, category));
         els.ufWeaponCat.add(new Option('自定义 / 天然武器 / 法术', '__CUSTOM__'));
@@ -2730,12 +2734,12 @@
           const {skill,malfunction} = event.actor;
           const hard = Math.floor(skill/2), extreme = Math.floor(skill/5);
           const fumble = skill < 50 ? 96 : 100;
-          const failure = Math.min(malfunction ?? 100,fumble);
+          const failure = Math.min(malfunction !== null ? malfunction + 1 : 101, fumble);
           const widths = {zoneRegular:skill, zoneHard:hard, zoneExtreme:extreme, zoneFailure:101-failure};
           for (const [id,width] of Object.entries(widths)) els[id].setAttribute('stroke-dasharray', width + ' 100');
           els.needle.setAttribute('transform','rotate(' + ((event.roll - 0.5) * 3.6) + ')');
           text = `骰点 ${event.roll} · ${grades[event.grade]} · 极难 ≤${extreme} · 困难 ≤${hard} · 成功 ≤${skill} · 大失败 ≥${fumble}`;
-          if (malfunction !== null) text += ` · 故障 ≥${malfunction}`;
+          if (malfunction !== null) text += ` · 故障 >${malfunction}`;
         } else if (event) text = actions[event.kind];
         els.gauge.setAttribute('visibility',event?.roll ? 'visible' : 'hidden');
         scope.setAttribute('aria-label',text);
@@ -2858,7 +2862,7 @@
           const mode = a.profile.auto ? ` · 全自动 ${e.spent} 发` : e.shots > 1 ? ` · 第 ${e.shot}/${e.shots} 发` : '';
           const label = `${actor} → ${teamTag(t)} ｜ ${a.weapon.name}${mode} ｜ ${String(e.roll).padStart(2,'0')}/${a.skill} ${grades[e.grade]}`;
           if (e.grade === 'malfunction') {
-            appendLog('fumble', `${label}，达到故障值 ${a.malfunction}，${a.misfire ? '哑弹，下回合重扣' : '卡壳，下回合排障'}。`);
+            appendLog('fumble', `${label}，超过故障值 ${a.malfunction}，${a.misfire ? '哑弹，下回合重扣' : '卡壳，下回合排障'}。`);
           } else if (e.grade === 'fumble') {
             const reason = a.special === 'cultist' ? '法术反噬' : a.jammed ? '炸膛卡壳' :
               a.kind === 'cannon' ? '炮闩炸膛' : v !== a ? '误伤友军' : '失衡摔倒';
@@ -3427,13 +3431,13 @@
       els.btnOpenData.addEventListener('click',()=>els.dataDialog.showModal());
       els.dataDialog.addEventListener('close',()=>{ sourceRequest++; els.dataOpMsg.textContent = ''; });
       els.dataTableSearch.addEventListener('input',renderDataPreviewTable);
-      els.btnUseDriveNative.addEventListener('click',()=>changeSource(()=>DRIVE_NATIVE_WEAPONS,'drive','内置武器库'));
-      els.btnUseFallback.addEventListener('click',()=>changeSource(()=>FALLBACK_WEAPONS,'fallback','精简武器库'));
+      els.btnUseDriveNative.addEventListener('click',()=>changeSource(()=>DRIVE_NATIVE_WEAPONS,'drive','Drive 原生数据'));
+      els.btnUseFallback.addEventListener('click',()=>changeSource(()=>FALLBACK_WEAPONS,'fallback','兜底内置数据'));
       els.btnTryFetchDrive.addEventListener('click',()=>changeSource(async()=>{
         const res = await fetch(`https://drive.google.com/uc?export=download&id=${DRIVE_FILE_ID}`);
         if (!res.ok) throw new Error(`云盘请求失败 HTTP ${res.status}`);
         return parseJSON(await res.text());
-      },'online','云盘更新'));
+      },'online','Drive 在线拉取'));
       els.jsonFileInput.addEventListener('change',()=>{
         const file = els.jsonFileInput.files[0];
         els.jsonFileInput.value = '';
@@ -3477,7 +3481,7 @@
       });
 
       vfx.init();
-      loadWeaponsDataset(DRIVE_NATIVE_WEAPONS, 'drive', '内置武器库');
+      loadWeaponsDataset(DRIVE_NATIVE_WEAPONS, 'drive', 'Drive 原生数据');
       loadScenario(state.scenario);
 
     })();
