@@ -1770,7 +1770,7 @@ class SandboxTests(BrowserCase):
         p.click("#sbIssue")
         p.click("#sbFinish")
         data = self.archive()
-        self.assertEqual([o["type"] for o in data["progress"]["orders"]], ["move","stance"])
+        self.assertEqual([(o["slot"],o["type"]) for o in data["progress"]["orders"]], [(0,"move"),(1,"stance")])
         result = self.text("#sbResult")
         with p.expect_download() as item:
             p.click("#sbDownloadLog")
@@ -2025,6 +2025,26 @@ class SandboxTests(BrowserCase):
             p.click("#sbDownloadLog")
         lines=report.value.path().read_text(encoding="utf-8-sig").splitlines()
         self.assertEqual(sum(line.startswith("第 ") for line in lines),1600)
+
+    def test_documented_beacon_branch_in_both_views(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.set_input_files("#sbFile",INDEX.parent/"docs"/"sandbox-1928.json")
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.text("#sbStepCount"),"9")
+        p.click("#sbFinish")
+        self.assertIn("红方获胜（全歼）",self.text("#sbResult"))
+        p.fill("#sbSeek","9")
+        p.click('[data-cell="H2"]')
+        p.click("#sbViewText")
+        self.assertEqual(p.input_value("#sbActor"),"3")
+        p.fill("#sbOrderCell","H5")
+        p.click("#sbIssue")
+        p.click("#sbViewGraph")
+        self.assertEqual(p.locator(".sb-dest").get_attribute("data-cell"),"H5")
+        p.click("#sbFinish")
+        self.assertIn("蓝方获胜（据点达标）",self.text("#sbResult"))
+        self.assertIn("4 比 6", self.text("#sbResult"))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

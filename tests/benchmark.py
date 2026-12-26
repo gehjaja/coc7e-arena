@@ -1,0 +1,149 @@
+"""Measure one Chromium renderer at a time. Requires the same Playwright setup as browser.py.
+
+The CPU percentage is relative to one core. Linux PSS is read from /proc and includes the JS heap.
+Neither measure includes separate browser, audio or GPU processes. No requests leave localhost.
+"""
+import argparse
+import json
+import platform
+import shutil
+import statistics
+import time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+MIB = 1024 * 1024
+SITE = "http://localhost/"
+
+
+def frame_pid(cdp, page):
+    # A new browser can have extra idle renderers. Only sample the page's own process.
+    found = []
+
+    def collect(data):
+        for evt in data["value"]:
+            if evt.get("name") == "TracingStartedInBrowser":
+                for frame in evt["args"]["data"].get("frames", []):
+                    if frame.get("isOutermostMainFrame") and frame["url"].startswith(SITE):
+                        found.append(frame["processId"])
+
+    cdp.on("Tracing.dataCollected", collect)
+    cdp.send("Tracing.start", {"categories": "devtools.timeline,disabled-by-default-devtools.timeline"})
+    page.evaluate("document.body.offsetHeight")
+    cdp.send("Tracing.end")
+    for _ in range(40):
+        page.wait_for_timeout(25)
+        if found:
+            return found[0]
+    raise RuntimeError("Could not identify the renderer for this Chromium version")
+
+
+def resident(pid):
+    # Linux PSS apportions shared pages instead of counting all of them for every process.
+    try:
+        lines = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
+        return next(int(x.split()[1])/1024 for x in lines if x.startswith("Pss:"))
+    except (OSError, StopIteration):
+        return None
+
+
+def trial(play, path, mode, seconds):
+    browser = play.chromium.launch(executable_path=shutil.which("chromium"))
+    try:
+        page = browser.new_page(viewport={"width": 1366, "height": 768}, device_scale_factor=1, locale="zh-CN")
+        page.set_default_timeout(12000)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        def offline(route):
+            if route.request.url == SITE:
+                route.fulfill(path=path, content_type="text/html; charset=utf-8")
+            else:
+                errors.append(route.request.url)
+                route.abort()
+
+        page.route("**/*", offline)
+        cdp = page.context.new_cdp_session(page)
+        processes = browser.new_browser_cdp_session()
+        page.goto(SITE + {"home": "", "graph": "#sandbox", "text": "#sandbox-text"}[mode])
+        if mode != "home":
+            page.wait_for_selector("#sandboxDialog[open]")
+            assert page.locator("#sbGraphic").is_visible() == (mode == "graph")
+            assert page.locator("#sbText").is_visible() == (mode == "text")
+        else:
+            page.wait_for_selector(".unit-card")
+        page.wait_for_function("performance.getEntriesByType('paint').some(e=>e.name==='first-contentful-paint')")
+        pid = frame_pid(cdp, page)
+        page.wait_for_timeout(600)
+
+        def cpu():
+            rows = processes.send("SystemInfo.getProcessInfo")["processInfo"]
+            return next(x["cpuTime"] for x in rows if x["id"] == pid)
+
+        def memory():
+            cdp.send("HeapProfiler.collectGarbage")
+            mem = cdp.send("Runtime.getHeapUsage")
+            return mem["usedSize"]/MIB, resident(pid)
+
+        def sample():
+            start, before = time.perf_counter(), cpu()
+            page.wait_for_timeout(seconds*1000)
+            return (cpu()-before)*100/(time.perf_counter()-start)
+
+        heap, pss = memory()
+        metrics = page.evaluate("""() => ({
+          load_ms:performance.getEntriesByType('navigation')[0].loadEventEnd,
+          paint_ms:performance.getEntriesByName('first-contentful-paint')[0].startTime,
+          dom_elements:document.querySelectorAll('*').length,
+          animations:document.getAnimations().filter(a=>a.playState==='running').length,
+          canvas_px:[...document.querySelectorAll("canvas")].reduce((sum,c)=>sum+c.width*c.height,0)
+        })""")
+        metrics.update(js_MiB=heap, pss_MiB=pss, idle_cpu_pct=sample())
+        if mode != "home":
+            page.fill("#sbSeed", "1928")
+            page.click("#sbRun")
+            assert page.locator("#sbRun").inner_text().strip() == "暂停"
+            metrics["play_cpu_pct"] = sample()
+            metrics["played_steps"] = int(page.locator("#sbStepCount").inner_text())
+            metrics["play_live_pss_MiB"] = resident(pid)
+            if page.locator("#sbRun").inner_text().strip() == "暂停":
+                page.click("#sbRun")
+            else:
+                print("Match finished inside the measurement interval. Use fewer seconds for playback CPU.")
+            page.wait_for_timeout(550)
+            metrics["paused_js_MiB"], metrics["paused_pss_MiB"] = memory()
+        assert not errors, errors
+        return browser.version, {k:round(v,3) for k,v in metrics.items() if v is not None}
+    finally:
+        browser.close()
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
+    cli.add_argument("--modes", nargs="+", choices=("home", "graph", "text"), default=["home", "graph", "text"])
+    cli.add_argument("--samples", type=int, default=3)
+    cli.add_argument("--seconds", type=float, default=4.0)
+    cli.add_argument("--output", type=Path)
+    args = cli.parse_args()
+    if args.samples < 1 or args.seconds < 1:
+        cli.error("Use at least one sample and one second per interval")
+    report = {"bytes": args.page.stat().st_size, "os": platform.system(), "interval_s": args.seconds,
+              "viewport": "1366x768 @1x", "trials": {mode: [] for mode in args.modes}}
+    with sync_playwright() as play:
+        for i in range(args.samples):
+            for mode in args.modes:
+                report["chromium"], metrics = trial(play, args.page.resolve(), mode, args.seconds)
+                report["trials"][mode].append(metrics)
+                print(i+1, mode, metrics, flush=True)
+    report["median"] = {
+        mode: {k: round(statistics.median(t[k] for t in rows), 3) for k in rows[0] if all(k in t for t in rows)}
+        for mode, rows in report["trials"].items()
+    }
+    print(json.dumps(report["median"], indent=2))
+    if args.output:
+        args.output.write_text(json.dumps(report, indent=2)+"\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -294,3 +294,20 @@ test('a stationary unit re-evaluates its path when a blocker moves, dies or an o
   orders.next();
   assert.equal(orders.next().to,'B1');
 });
+
+test('the documented save at step nine offers two reproducible outcomes',()=>{
+  const file=JSON.parse(readFileSync(new URL('../docs/sandbox-1928.json',import.meta.url),'utf8'));
+  const {layout,run}=S.open(file);
+  assert.deepEqual(copy(layout),copy(S.make('signal',1928)));
+  assert.equal(run.battle.steps,9);
+  assert.equal(run.battle.units[3].cell,'H2');
+  assert.equal(run.finish(),'red');
+  assert.equal(run.battle.steps,27);
+  assert.equal(run.battle.round,4);
+  run.seek(9);
+  run.issue({type:'move',slot:3,cell:'H5'});
+  assert.equal(run.finish(),'blue');
+  assert.deepEqual(copy(run.battle.score),{red:4,blue:6});
+  assert.equal(run.battle.round,5);
+  assert.equal(run.battle.steps,33);
+});
