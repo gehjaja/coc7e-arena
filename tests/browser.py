@@ -1666,6 +1666,42 @@ class FootprintTests(BrowserCase):
         p.click("#btnReset")
         self.assertEqual(p.locator(".init-token").count(),6)
 
+    def test_seeking_reuses_cards_restores_casualties_and_paints_the_log_once(self):
+        p = self.p
+        p.fill("#seed","1928")
+        result = p.evaluate("""() => {
+          const initial=[...document.querySelectorAll('.unit-card')];
+          const tokens=new Set(initQueue.children);
+          btnStep.click();
+          const snapshot=()=>initial.map(c=>[c.classList.contains('is-dead'),
+            ...['.hp-text','.ammo-readout','.tag-list','.damage-count'].map(s=>c.querySelector(s).textContent)]);
+          const first=snapshot();
+          btnFinish.click();
+          const last=snapshot(), report=logBody.textContent;
+          const watch=new MutationObserver(()=>{});
+          watch.observe(logBody,{childList:true});
+          function seek(n) {
+            reviewStep.value=n;
+            reviewStep.dispatchEvent(new Event('change'));
+            const inserted=watch.takeRecords().flatMap(r=>[...r.addedNodes]).filter(n=>n.nodeType===1);
+            return [inserted.length,logBody.childElementCount];
+          }
+          const count=seek(1);
+          const atFirst=snapshot(), stale=document.querySelectorAll('.float-text,.hit-flash,.recoil-hit,.lunge-left,.lunge-right').length;
+          const total=seek(reviewStep.max);
+          watch.disconnect();
+          return {connected:initial.every(c=>c.isConnected),tokens:[...initQueue.children].every(t=>tokens.has(t)),
+                  count,total,first,last,atFirst,atLast:snapshot(),stale,sameLog:report===logBody.textContent};
+        }""")
+        self.assertTrue(result["connected"] and result["tokens"])
+        self.assertEqual(result["stale"],0)
+        self.assertNotEqual(result["first"],result["last"])
+        self.assertEqual(result["atFirst"],result["first"])
+        self.assertEqual(result["atLast"],result["last"])
+        self.assertTrue(result["sameLog"])
+        for added, visible in [result["count"],result["total"]]:
+            self.assertEqual(added,visible)
+
     def test_rotor_and_vital_bars_animate_without_resizing_the_layout(self):
         p = self.p
         p.emulate_media(reduced_motion="no-preference")

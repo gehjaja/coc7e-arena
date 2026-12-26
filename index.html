@@ -4849,7 +4849,7 @@
             new ResizeObserver(() => this.resize()).observe(els.arenaStage);
           }
           window.addEventListener('resize', () => this.resize());
-          const respectMotion = () => { if (this.reducedMotion) this.clear(); };
+          const respectMotion = () => { if (this.reducedMotion) clearEffects(); };
           motion.addEventListener?.('change',respectMotion);
           document.addEventListener('visibilitychange',respectMotion);
         },
@@ -4912,7 +4912,7 @@
         },
 
         getAnchor(unitId, edge = 'center') {
-          const card = document.querySelector(`.unit-card[data-unit-id="${unitId}"]`);
+          const card = getCardEl(unitId);
           if (!card) return null;
           const sr = els.arenaStage.getBoundingClientRect();
           const cr = card.getBoundingClientRect();
@@ -5404,14 +5404,36 @@
         }
       }
 
-      const getCardEl = (id) => document.querySelector(`.unit-card[data-unit-id="${id}"]`);
+      const arenaCards=new Map();
+      const getCardEl = id=>arenaCards.get(id);
 
+      // 卡片可跨局复用。相同动效只留下最近的计时器，回看、隐藏或切换场景时立即清理。
+      const transientEffects=new Map();
+      function expireEffect(key,ms,remove) {
+        const current=transientEffects.get(key);
+        if (current) clearTimeout(current.timer);
+        const timer=setTimeout(()=>{
+          transientEffects.delete(key);
+          remove();
+        },ms);
+        transientEffects.set(key,{timer,remove});
+      }
+      function clearEffects() {
+        vfx.clear();
+        for (const {timer,remove} of transientEffects.values()) {
+          clearTimeout(timer);
+          remove();
+        }
+        transientEffects.clear();
+      }
       function triggerClassAnim(el, cls, ms) {
         if (!el || vfx.reducedMotion) return;
-        el.classList.remove(cls);
-        void el.offsetWidth;
+        if (el.classList.contains(cls)) {
+          el.classList.remove(cls);
+          void el.offsetWidth;
+        }
         el.classList.add(cls);
-        setTimeout(() => el.classList.remove(cls), Math.max(70, ms / state.speed));
+        expireEffect((el.dataset.unitId || 'stage')+cls, Math.max(70, ms / state.speed), ()=>el.classList.remove(cls));
       }
 
       const triggerShake = (heavy = false) => triggerClassAnim(els.arenaPanel, heavy ? 'shake-heavy' : 'shake-light', heavy ? 460 : 280);
@@ -5425,7 +5447,7 @@
         el.textContent = text;
         el.style.left = `calc(50% + ${Math.round(Math.random() * 44) - 22}px)`;
         layer.appendChild(el);
-        setTimeout(() => el.remove(), Math.max(300, 1000 / state.speed));
+        expireEffect(el,Math.max(300, 1000 / state.speed),()=>el.remove());
       }
 
       function fireAttackVfx(attacker, target, audioType, hit, isCrit, blocked, bulletCount = 1) {
@@ -5843,6 +5865,7 @@
       }
 
       function renderArena() {
+        arenaCards.clear();
         for (const team of ['red','blue']) {
           const cards = state.units.map((u,i) => u.team === team ? cardMarkup(u,i) : '').join('');
           const grid = els[team + 'Cards'];
@@ -5851,6 +5874,7 @@
           grid.classList.toggle('pair',count === 2);
           grid.classList.toggle('squad',count > 3);
           grid.innerHTML = cards || `<button class="empty-slot" data-deploy="${team}">＋ 部署${TEAMS[team]}单位（预置或新建）</button>`;
+          for (const card of grid.querySelectorAll('.unit-card')) arenaCards.set(card.dataset.unitId,card);
         }
         state.units.forEach(syncCard);
         vfx.resize();
@@ -5863,13 +5887,14 @@
         const tokens=[];
         for (const u of order) {
           if (!u.alive) continue;
-          let token=initiativeTokens.get(u);
+          const card=getCardEl(u.id);
+          let token=initiativeTokens.get(card);
           if (!token) {
             token=document.createElement('span');
             token.className='init-token '+u.team;
             token.title=`${teamTag(u)} · DEX ${u.dex}`;
             token.innerHTML=`<span class="portrait">${portraitArt(u.icon)}</span><span class="ellipsis">${escapeHtml(u.name)}</span><strong>${u.dex}</strong>`;
-            initiativeTokens.set(u,token);
+            initiativeTokens.set(card,token);
           }
           token.classList.toggle('active',active() && u===state.last?.actor);
           tokens.push(token);
@@ -6018,10 +6043,10 @@
         const stamp = round ? 'R' + String(round).padStart(2,'0') : 'SYS';
         logLines.push({type,stamp,text});
       }
-      function startLog() {
+      function startLog(filter='all') {
         logLines.length = 0;
         screenFrom = 0;
-        els.logFilter.value = 'all';
+        els.logFilter.value = filter;
         els.logBody.replaceChildren();
       }
 
@@ -6159,8 +6184,7 @@
         clearTimeout(state.timer);
         state.timer = null;
         disarmClear();
-        vfx.clear();
-        els.arenaPanel.classList.remove('shake-light','shake-heavy');
+        clearEffects();
       }
       function resetBattle(text = '战局已重置，全员恢复至入场状态。') {
         stopPlayback();
@@ -6181,7 +6205,7 @@
         updateHud();
       }
 
-      function begin(paused, seed = readSeed(), tape = null, record = null) {
+      function begin(paused, seed = readSeed(), tape = null, record = null, filter = 'all') {
         stopPlayback();
         const game = record ? Replay.start(record) : Arena.createBattle(Arena.prepare(setup()), seed, true, tape);
         state.record = record;
@@ -6191,11 +6215,14 @@
         state.paused = paused;
         state.units = game.units;
         els.victoryBanner.hidden = true;
-        startLog();
+        startLog(filter);
         appendLog('system',describeFight());
-        renderLog();
-        renderArena();
-        updateHud();
+        // 部署发生变化时 resetBattle 已重建卡片。单步、结算和回看会立即交给 advance 绘制。
+        if (!paused) {
+          renderLog();
+          state.units.forEach(syncCard);
+          updateHud();
+        }
       }
 
       function advance(fast = false, limit = Infinity) {
@@ -6203,6 +6230,7 @@
         const game = state.battle;
         const from = logLines.length;
         const previous = state.last;
+        const initial = state.paused && !previous;
         do {
           const round = game.round;
           state.last = game.next();
@@ -6212,14 +6240,15 @@
         } while (fast && !game.winner && state.step < limit);
         state.furthest = Math.max(state.step,state.furthest);
         if (game.winner) finishBattle(!fast);
-        if (fast || game.winner) state.units.forEach(syncCard);
+        if (initial || fast || game.winner) state.units.forEach(syncCard);
         else {
           const changed = new Set([previous?.actor,previous?.target,previous?.victim,state.last.actor,state.last.target,state.last.victim]);
           for (const u of changed) if (u) syncCard(u);
         }
-        updateHud(!!game.winner);
+        updateHud(initial || !!game.winner);
         showEvent(state.last,!fast);
-        renderLog(from,false);
+        if (initial) renderLog();
+        else renderLog(from,false);
         if (active() && !state.paused) scheduleStep(state.last.more ? 520 : 900);
       }
       function scheduleStep(delay) {
@@ -6252,12 +6281,9 @@
         if (!state.battle || (active() && !state.paused) || step < 1 || step > state.furthest || step === state.step) return;
         const {seed, tape} = state.battle;
         const furthest = state.furthest;
-        const filter = els.logFilter.value;
-        begin(true, seed, tape, state.record);
+        begin(true, seed, tape, state.record, els.logFilter.value);
         state.furthest = furthest;
-        els.logFilter.value = filter;
         advance(true,step);
-        renderLog();
       }
 
       function replay(seed, distance, record = null) {
@@ -9015,7 +9041,7 @@
         return next=>{
           if (!dialog.open) {
             if (active() && !state.paused) pauseOrResume();
-            if (els.vfxCanvas) vfx.clear();
+            if (els.vfxCanvas) clearEffects();
             if (!dialog.childElementCount) mount();
             document.documentElement.classList.add('sb-front');
             dialog.showModal();
