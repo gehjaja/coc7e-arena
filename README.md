@@ -1,2 +1,19 @@
-# coc7e-arena
-CoC 7e Cyber-Occult Auto-Battler Simulator — Single-file zero-dependency HTML with 104 CoC 7e weapons.
+# CoC 7e 电子斗蛐蛐模拟器
+
+单文件零依赖 HTML 网页游戏（内联 CSS 与 JS，双击 `index.html` 即可离线运行），采用赛博军事终端 + 克苏鲁复古档案视觉风格，完整无损内置 104 条 CoC 7e 武器数据。
+
+## 核心特性
+
+- **104 件 CoC 7e 原生武器库**：保留全部原始字段（`name` / `skill` / `damage` / `dmg_expr` / `range` / `impale` / `attacks` / `ammo` / `malfunction` / `era` / `price` / `year` / `type`），同时支持本地导入 JSON、粘贴 JSON 与切换兜底内置武器库，顶部状态栏与控制台实时标识当前数据源。
+- **CoC 7e 战斗规则结算**：
+  - 按 `DEX` 敏捷先攻排序；
+  - `1d100` 检定（`1` 大成功、`≤ 技能/5` 极难、`≤ 技能/2` 困难、`≤ 技能` 普通、`> 技能` 未命中）；
+  - 武器故障区分哑弹（左轮/双管/栓动，下回合重扣）与卡壳（自动/杠杆/泵动，排障 1 回合），大失败触发炸膛/法术反噬/误伤友军；
+  - 支持近距/中距/远距切换，自动解析多段 `/` 射程伤害（如霰弹枪 `4D6/2D6/1D6`）、`[DB]` / `[DB]/2` 伤害加值、贯穿（`√` 满伤+再掷，`×` 满伤）、装弹与连射/全自动弹药消耗、重伤/濒死/理智归零疯狂状态。
+- **可搜索单位编辑器 & 6 大预置单位**：内置持 AK-47 调查员、防弹背心特警、120mm 坦克炮装甲车、食尸鬼、邪教徒与修格斯，任意单位可随时编辑属性并从 104 件武器中检索换装。
+- **零依赖视听特效**：攻击位移、受击闪红、重炮震屏、伤害飘字、分级彩色战术日志，以及基于 Web Audio API 合成的枪声、炮击低音、卡壳与大成功音效。
+
+## 运行方式
+
+1. **本地运行**：直接下载仓库并双击打开 `index.html` 即可在浏览器运行。
+2. **GitHub Pages 在线运行**：合并代码到 `main` 分支后，在仓库的 `Settings → Pages` 中将 Source 设为 `Deploy from a branch`，分支选择 `main` / `/ (root)`，保存后即可通过 `https://gehjaja.github.io/coc7e-arena/` 直接访问。

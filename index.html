@@ -1,0 +1,2423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoC 7e 电子斗蛐蛐模拟器 // MISKATONIC TACTICAL TERMINAL</title>
+  <style>
+    :root {
+      --bg-void: #040807;
+      --bg-panel: #0b1411;
+      --bg-card: #0f1c18;
+      --border-dim: #1c352d;
+      --border-mid: #2a5345;
+      --neon-green: #39ff88;
+      --neon-green-dim: rgba(57, 255, 136, 0.15);
+      --amber: #ffb020;
+      --amber-dim: rgba(255, 176, 32, 0.15);
+      --impale-orange: #ff6b2b;
+      --blood: #ff3b4e;
+      --blood-dim: rgba(255, 59, 78, 0.18);
+      --crit-gold: #ffd700;
+      --fumble-magenta: #e879f9;
+      --red-accent: #ff4757;
+      --red-bg: rgba(255, 71, 87, 0.08);
+      --blue-accent: #38bdf8;
+      --blue-bg: rgba(56, 189, 248, 0.08);
+      --text-main: #d8ebe3;
+      --text-dim: #82a898;
+      --text-muted: #507063;
+      --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, 'Noto Sans Mono CJK SC', 'Courier New', monospace;
+      --speed-mult: 1;
+      --scrollbar-thumb: #2f5e4e;
+      --scrollbar-track: #070e0c;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0; padding: 0;
+      background-color: var(--bg-void);
+      color: var(--text-main);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.45;
+      min-height: 100dvh;
+      color-scheme: dark;
+    }
+
+    body {
+      background-image:
+        radial-gradient(ellipse at 50% 0%, rgba(57, 255, 136, 0.075) 0%, transparent 58%),
+        linear-gradient(rgba(57, 255, 136, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(57, 255, 136, 0.025) 1px, transparent 1px);
+      background-size: 100% 100%, 26px 26px, 26px 26px;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* 复古档案 CRT 扫描线 */
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 999;
+      background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.14) 0 1px, transparent 1px 3px);
+      opacity: 0.32;
+    }
+
+    /* 标准滚动条 + WebKit 回退 */
+    .custom-scroll {
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      scrollbar-width: thin;
+    }
+    @supports not (scrollbar-color: auto) {
+      .custom-scroll { scrollbar-width: auto; }
+      .custom-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+      .custom-scroll::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 2px; }
+      .custom-scroll::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 1500px;
+      margin: 0 auto;
+      padding: 10px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+      min-height: 100dvh;
+    }
+
+    .terminal-panel {
+      background: linear-gradient(180deg, rgba(15, 27, 23, 0.94), rgba(8, 15, 13, 0.96));
+      border: 1px solid var(--border-dim);
+      position: relative;
+      box-shadow: 0 0 0 1px rgba(57, 255, 136, 0.04) inset, 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .terminal-panel::before, .terminal-panel::after {
+      content: ""; position: absolute; width: 9px; height: 9px; pointer-events: none;
+    }
+    .terminal-panel::before { top: -1px; left: -1px; border-top: 2px solid var(--neon-green); border-left: 2px solid var(--neon-green); }
+    .terminal-panel::after { bottom: -1px; right: -1px; border-bottom: 2px solid var(--amber); border-right: 2px solid var(--amber); }
+
+    /* ================= 1. 顶部控制栏 ================= */
+    .top-bar { padding: 10px 13px; display: flex; flex-direction: column; gap: 9px; }
+    .header-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; border-bottom: 1px dashed var(--border-dim); padding-bottom: 9px;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .brand-stamp {
+      background: var(--blood-dim); color: var(--blood); border: 1px solid var(--blood);
+      padding: 2px 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+    }
+    .brand-title {
+      margin: 0; font-size: 16px; font-weight: 800; letter-spacing: 0.05em;
+      color: var(--neon-green); text-shadow: 0 0 12px rgba(57, 255, 136, 0.32);
+    }
+
+    /* 数据源状态徽章 */
+    .source-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 9px; font-size: 11px; font-weight: 700;
+      border: 1px solid var(--neon-green); background: rgba(57, 255, 136, 0.12); color: var(--neon-green);
+      cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .source-badge:hover { background: rgba(57, 255, 136, 0.24); }
+    .source-badge.fallback { border-color: var(--amber); background: rgba(255, 176, 32, 0.13); color: var(--amber); }
+    .source-badge.custom { border-color: var(--blue-accent); background: rgba(56, 189, 248, 0.14); color: #7dd3fc; }
+    .source-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 6px currentColor; }
+
+    .combat-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    button, select, input, textarea { font-family: var(--font-mono); font-size: 12px; color: var(--text-main); }
+
+    .btn {
+      background: #10201b; border: 1px solid var(--border-mid); color: var(--text-main);
+      padding: 5px 10px; cursor: pointer; font-weight: 600; letter-spacing: 0.03em;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    }
+    .btn:hover:not(:disabled) { background: #173028; border-color: var(--neon-green); color: #fff; }
+    .btn:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: rgba(57, 255, 136, 0.14); border-color: var(--neon-green); color: var(--neon-green); }
+    .btn-primary:hover:not(:disabled) { background: rgba(57, 255, 136, 0.28); }
+    .btn-amber { background: rgba(255, 176, 32, 0.13); border-color: var(--amber); color: var(--amber); }
+    .btn-amber:hover:not(:disabled) { background: rgba(255, 176, 32, 0.25); color: #fff4d2; }
+    .btn-red { background: rgba(255, 71, 87, 0.14); border-color: var(--red-accent); color: #ff7b88; }
+    .btn-red:hover:not(:disabled) { background: rgba(255, 71, 87, 0.28); color: #fff; }
+    .btn-blue { background: rgba(56, 189, 248, 0.14); border-color: var(--blue-accent); color: #7dd3fc; }
+    .btn-blue:hover:not(:disabled) { background: rgba(56, 189, 248, 0.28); color: #fff; }
+    .btn-ghost { background: transparent; border-color: var(--border-dim); color: var(--text-dim); padding: 5px 8px; }
+
+    .seg-group { display: inline-flex; border: 1px solid var(--border-mid); background: #08110e; }
+    .seg-btn {
+      border: none; background: transparent; color: var(--text-dim);
+      padding: 5px 8px; cursor: pointer; font-weight: 700; transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .seg-btn + .seg-btn { border-left: 1px solid var(--border-dim); }
+    .seg-btn.active { background: var(--amber); color: #070b09; }
+    .seg-btn.active-green { background: var(--neon-green); color: #050a08; }
+
+    .deploy-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .deploy-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; flex: 1; min-width: 260px; }
+    .field-label { color: var(--text-dim); font-size: 11px; letter-spacing: 0.05em; }
+    .terminal-select { background: #07110e; border: 1px solid var(--border-mid); padding: 5px 9px; min-width: 215px; cursor: pointer; }
+
+    .preset-scenarios { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+    .chip-btn {
+      background: rgba(17, 31, 27, 0.9); border: 1px solid var(--border-dim); color: var(--text-dim);
+      padding: 4px 8px; font-size: 11px; cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
+    }
+    .chip-btn:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+    .chip-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ================= 2. 中间可视化对决擂台 ================= */
+    .arena-panel {
+      padding: 10px 13px 12px; display: flex; flex-direction: column; gap: 9px;
+      flex: 1 1 auto; min-height: 330px; overflow: hidden;
+    }
+    .arena-hud {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; background: rgba(5, 10, 8, 0.78); border: 1px solid var(--border-dim); font-size: 12px;
+    }
+    .hud-metric { display: inline-flex; align-items: center; gap: 5px; }
+    .hud-tag { color: var(--text-muted); font-size: 11px; }
+    .hud-val { color: var(--neon-green); font-weight: 700; }
+    .hud-val.amber { color: var(--amber); }
+    .hud-val.red { color: var(--red-accent); }
+    .hud-val.blue { color: var(--blue-accent); }
+    .turn-banner { color: var(--amber); font-weight: 700; letter-spacing: 0.03em; text-align: center; flex: 1; min-width: 200px; }
+
+    .arena-grid { display: grid; grid-template-columns: 1fr 44px 1fr; gap: 9px; align-items: stretch; flex: 1; }
+    .team-column {
+      display: flex; flex-direction: column; gap: 8px; padding: 9px;
+      border: 1px solid var(--border-dim); background: rgba(6, 12, 10, 0.65); min-height: 235px;
+    }
+    .team-column.red { border-top: 2px solid var(--red-accent); background: linear-gradient(180deg, var(--red-bg), rgba(6, 12, 10, 0.72) 42%); }
+    .team-column.blue { border-top: 2px solid var(--blue-accent); background: linear-gradient(180deg, var(--blue-bg), rgba(6, 12, 10, 0.72) 42%); }
+    .team-header {
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border-dim); padding-bottom: 5px; font-size: 12px; font-weight: 700;
+    }
+    .team-header.red { color: var(--red-accent); }
+    .team-header.blue { color: var(--blue-accent); }
+    .team-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; align-content: start; flex: 1; }
+    .empty-slot { grid-column: 1 / -1; border: 1px dashed var(--border-dim); padding: 26px 10px; text-align: center; color: var(--text-muted); }
+
+    .vs-divider { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; user-select: none; }
+    .vs-line { width: 1px; flex: 1; background: linear-gradient(180deg, transparent, var(--border-mid), transparent); }
+    .vs-badge {
+      width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--amber);
+      background: #101915; color: var(--amber); font-weight: 900; font-size: 13px;
+    }
+
+    /* 单位卡片 */
+    .unit-card {
+      position: relative; background: var(--bg-card); border: 1px solid var(--border-dim);
+      padding: 8px 9px; display: flex; flex-direction: column; gap: 5px;
+      transition: border-color 0.2s ease, opacity 0.25s ease, box-shadow 0.2s ease; will-change: transform;
+    }
+    .unit-card.team-red { border-left: 3px solid var(--red-accent); }
+    .unit-card.team-blue { border-left: 3px solid var(--blue-accent); }
+    .unit-card.is-acting { border-color: var(--neon-green); box-shadow: 0 0 14px rgba(57, 255, 136, 0.28), 0 0 0 1px rgba(57, 255, 136, 0.35) inset; }
+    .unit-card.is-dead { opacity: 0.4; filter: grayscale(0.85); border-color: #2c1a1d; background: #0a0d0c; }
+    .unit-card.is-insane { border-color: var(--fumble-magenta); box-shadow: 0 0 12px rgba(232, 121, 249, 0.25); }
+
+    .unit-top { display: flex; align-items: flex-start; gap: 8px; }
+    .unit-avatar {
+      width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center;
+      background: rgba(5, 10, 8, 0.85); border: 1px solid var(--border-mid); font-size: 19px; line-height: 1;
+    }
+    .unit-avatar svg { width: 24px; height: 24px; display: block; }
+    .unit-meta { flex: 1; min-width: 0; }
+    .unit-name-row { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+    .unit-name { font-weight: 700; font-size: 13px; color: #f0faf5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .unit-card-actions { display: inline-flex; gap: 2px; flex: 0 0 auto; }
+    .icon-btn {
+      background: transparent; border: 1px solid transparent; color: var(--text-muted);
+      cursor: pointer; font-size: 12px; line-height: 1; padding: 2px 4px;
+    }
+    .icon-btn:hover:not(:disabled) { color: var(--amber); border-color: var(--border-mid); }
+    .icon-btn.del:hover:not(:disabled) { color: var(--blood); border-color: var(--blood); }
+    .icon-btn:disabled { display: none; }
+
+    .unit-weapon-line {
+      font-size: 11px; color: #b7ded0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      background: rgba(5, 11, 9, 0.72); border: 1px solid #182e26; padding: 2px 6px;
+    }
+    .weapon-name-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--neon-green); }
+    .ammo-txt { flex: 0 0 auto; color: var(--amber); font-variant-numeric: tabular-nums; font-weight: 700; }
+    .ammo-txt.empty { color: var(--blood); }
+
+    .unit-stats-line { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--text-dim); }
+    .unit-stats-line strong { color: var(--text-main); }
+
+    .bar-block { display: flex; flex-direction: column; gap: 2px; }
+    .bar-label-row { display: flex; justify-content: space-between; font-size: 11px; font-variant-numeric: tabular-nums; }
+    .bar-track { height: 7px; background: #050a08; border: 1px solid #1b3129; overflow: hidden; }
+    .bar-track.san-track { height: 5px; }
+    .bar-fill { height: 100%; width: 100%; transition: width calc(0.26s / var(--speed-mult)) ease-out, background-color 0.2s ease; }
+    .bar-fill.hp-high { background: linear-gradient(90deg, #16a34a, #39ff88); }
+    .bar-fill.hp-mid  { background: linear-gradient(90deg, #d97706, #ffb020); }
+    .bar-fill.hp-low  { background: linear-gradient(90deg, #b91c1c, #ff3b4e); }
+    .bar-fill.san     { background: linear-gradient(90deg, #7e22ce, #c084fc); }
+
+    .unit-tags { display: flex; flex-wrap: wrap; gap: 4px; min-height: 18px; }
+    .tag { font-size: 10px; padding: 1px 5px; border: 1px solid var(--border-mid); color: var(--text-dim); background: rgba(7, 15, 12, 0.85); }
+    .tag.armor { border-color: #3b82f6; color: #93c5fd; }
+    .tag.acting { border-color: var(--neon-green); background: var(--neon-green-dim); color: var(--neon-green); font-weight: 700; }
+    .tag.jam { border-color: var(--fumble-magenta); background: rgba(232, 121, 249, 0.16); color: var(--fumble-magenta); font-weight: 700; }
+    .tag.misfire { border-color: var(--amber); background: var(--amber-dim); color: var(--amber); font-weight: 700; }
+    .tag.wound { border-color: var(--impale-orange); background: rgba(255, 107, 43, 0.16); color: #ff9466; font-weight: 700; }
+    .tag.dying { border-color: var(--blood); background: var(--blood-dim); color: #ff6b7a; font-weight: 700; }
+    .tag.insane { border-color: var(--fumble-magenta); background: rgba(232, 121, 249, 0.2); color: var(--fumble-magenta); font-weight: 700; }
+    .tag.dead { border-color: var(--blood); background: var(--blood-dim); color: var(--blood); font-weight: 700; }
+    .tag.status { border-color: var(--amber); color: var(--amber); }
+
+    .victory-banner {
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+      padding: 9px 13px; border: 1px solid var(--crit-gold);
+      background: linear-gradient(90deg, rgba(255, 215, 0, 0.13), rgba(15, 27, 23, 0.95));
+      color: var(--crit-gold); font-weight: 700;
+    }
+    .victory-banner.show { display: flex; }
+
+    /* 飘字与动效 */
+    .float-layer { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 30; }
+    .float-text {
+      position: absolute; left: 50%; top: 20%; transform: translate(-50%, 0);
+      font-weight: 900; font-size: 15px; white-space: nowrap;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.96), 0 0 8px rgba(0, 0, 0, 0.85); pointer-events: none; z-index: 40;
+    }
+    .float-text.dmg { color: #ff5566; }
+    .float-text.crit { color: var(--crit-gold); font-size: 18px; }
+    .float-text.impale { color: var(--impale-orange); font-size: 17px; }
+    .float-text.miss { color: #94a3b8; font-size: 12px; }
+    .float-text.block { color: #7dd3fc; font-size: 12px; }
+    .float-text.fumble { color: var(--fumble-magenta); font-size: 15px; }
+    .float-text.status { color: var(--amber); font-size: 13px; }
+
+    .unit-card.hit-flash { border-color: var(--blood); background-color: rgba(255, 59, 78, 0.26); box-shadow: 0 0 18px rgba(255, 59, 78, 0.52); }
+    .unit-card.crit-flash { border-color: var(--crit-gold); box-shadow: 0 0 20px rgba(255, 215, 0, 0.5); }
+    .unit-card.fumble-flash { border-color: var(--fumble-magenta); box-shadow: 0 0 18px rgba(232, 121, 249, 0.5); }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .float-text { animation: floatUp calc(0.95s / var(--speed-mult)) cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+      .unit-card.lunge-right { animation: lungeRight calc(0.3s / var(--speed-mult)) ease-out; }
+      .unit-card.lunge-left { animation: lungeLeft calc(0.3s / var(--speed-mult)) ease-out; }
+      .unit-card.lunge-self { animation: lungeSelf calc(0.3s / var(--speed-mult)) ease-out; }
+      .arena-panel.shake-light { animation: shakeLight calc(0.28s / var(--speed-mult)) ease-out; }
+      .arena-panel.shake-heavy { animation: shakeHeavy calc(0.45s / var(--speed-mult)) ease-out; }
+    }
+    @keyframes floatUp {
+      0% { opacity: 0; transform: translate(-50%, 6px) scale(0.86); }
+      18% { opacity: 1; transform: translate(-50%, -8px) scale(1.06); }
+      76% { opacity: 1; transform: translate(-50%, -30px) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -44px) scale(0.94); }
+    }
+    @keyframes lungeRight { 0%, 100% { transform: translate3d(0, 0, 0); } 38% { transform: translate3d(18px, -2px, 0) scale(1.02); } }
+    @keyframes lungeLeft { 0%, 100% { transform: translate3d(0, 0, 0); } 38% { transform: translate3d(-18px, -2px, 0) scale(1.02); } }
+    @keyframes lungeSelf { 0%, 100% { transform: translate3d(0, 0, 0); } 30% { transform: translate3d(-6px, 2px, 0); } 65% { transform: translate3d(6px, -2px, 0); } }
+    @keyframes shakeLight { 0%, 100% { transform: translate3d(0, 0, 0); } 30% { transform: translate3d(-3px, 2px, 0); } 65% { transform: translate3d(3px, -2px, 0); } }
+    @keyframes shakeHeavy {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      18% { transform: translate3d(-8px, 4px, 0); }
+      38% { transform: translate3d(8px, -5px, 0); }
+      58% { transform: translate3d(-6px, -3px, 0); }
+      78% { transform: translate3d(5px, 3px, 0); }
+    }
+
+    /* ================= 3. 底部战术战报 ================= */
+    .log-panel { display: flex; flex-direction: column; height: 225px; min-height: 185px; }
+    .log-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 12px; border-bottom: 1px solid var(--border-dim); background: rgba(5, 10, 8, 0.82); font-size: 12px;
+    }
+    .log-title { color: var(--neon-green); font-weight: 700; letter-spacing: 0.05em; }
+    .log-stats { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 11px; }
+    .log-body {
+      flex: 1; overflow-y: auto; padding: 7px 11px; display: flex; flex-direction: column;
+      gap: 3px; font-size: 12px; background: rgba(3, 7, 6, 0.85);
+    }
+    .log-line { display: flex; gap: 8px; padding: 3px 6px; border-left: 2px solid transparent; word-break: break-word; }
+    .log-time { color: var(--text-muted); flex: 0 0 auto; font-variant-numeric: tabular-nums; user-select: none; }
+    .log-msg { flex: 1; }
+    .log-line.normal { color: #cbd5e1; border-left-color: #334155; }
+    .log-line.system { color: var(--neon-green); border-left-color: var(--neon-green); background: rgba(57, 255, 136, 0.05); }
+    .log-line.crit   { color: var(--crit-gold); border-left-color: var(--crit-gold); background: rgba(255, 215, 0, 0.1); font-weight: 700; }
+    .log-line.impale { color: var(--impale-orange); border-left-color: var(--impale-orange); background: rgba(255, 107, 43, 0.1); font-weight: 700; }
+    .log-line.fumble { color: var(--fumble-magenta); border-left-color: var(--fumble-magenta); background: rgba(232, 121, 249, 0.1); font-weight: 700; }
+    .log-line.blood  { color: #ff5566; border-left-color: var(--blood); background: rgba(255, 59, 78, 0.1); font-weight: 700; }
+    .log-line.amber  { color: var(--amber); border-left-color: var(--amber); background: rgba(255, 176, 32, 0.08); }
+
+    /* ================= 原生 Modal Dialog ================= */
+    dialog {
+      background: #0a1310; color: var(--text-main); border: 1px solid var(--neon-green);
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.88), 0 0 22px rgba(57, 255, 136, 0.16);
+      padding: 0; width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 28px); overflow: auto;
+    }
+    dialog[open] { display: flex; flex-direction: column; }
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { background: rgba(2, 6, 5, 0.78); backdrop-filter: blur(4px); overflow: hidden; overscroll-behavior: contain; }
+
+    .dialog-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 15px; border-bottom: 1px solid var(--border-dim); background: rgba(5, 10, 8, 0.94);
+      position: sticky; top: 0; z-index: 5;
+    }
+    .dialog-head h1 { margin: 0; font-size: 14px; color: var(--neon-green); letter-spacing: 0.05em; }
+    .dialog-body { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 11px; }
+    .form-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px 10px; }
+    .form-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .form-field.span-2 { grid-column: span 2; }
+    .form-field.full { grid-column: 1 / -1; }
+    .form-field label { font-size: 11px; color: var(--text-dim); }
+    .form-field input, .form-field select, .form-field textarea {
+      background: #050b09; border: 1px solid var(--border-mid); padding: 6px 8px; width: 100%;
+    }
+    .form-field input:user-invalid { border-color: var(--blood); }
+
+    .weapon-spec-box {
+      background: rgba(5, 11, 9, 0.9); border: 1px solid var(--border-mid);
+      padding: 8px 10px; font-size: 11px; display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 4px 10px;
+    }
+    .spec-item span { color: var(--text-muted); }
+    .spec-item strong { color: var(--text-main); }
+
+    .emoji-palette { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+    .emoji-pick { background: #07100d; border: 1px solid var(--border-dim); padding: 2px 5px; cursor: pointer; font-size: 14px; }
+    .emoji-pick:hover { border-color: var(--amber); }
+
+    .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--border-dim); }
+    .data-card { background: rgba(5, 10, 8, 0.85); border: 1px solid var(--border-dim); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .data-table-wrap { max-height: 200px; overflow: auto; border: 1px solid var(--border-dim); }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    .data-table th, .data-table td { padding: 4px 6px; border-bottom: 1px solid #13251f; text-align: left; white-space: nowrap; }
+    .data-table th { background: #08120f; color: var(--neon-green); position: sticky; top: 0; }
+    .hint-ok { color: var(--neon-green); font-size: 11px; }
+    .hint-err { color: var(--blood); font-size: 11px; }
+    .hint-dim { color: var(--text-dim); font-size: 11px; }
+
+    @media (max-width: 900px) {
+      .arena-grid { grid-template-columns: 1fr; }
+      .vs-divider { flex-direction: row; padding: 2px 0; }
+      .vs-line { height: 1px; width: auto; }
+      .form-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .form-grid { grid-template-columns: 1fr; }
+      .form-field.span-2 { grid-column: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 1. 顶部控制栏 -->
+    <header class="terminal-panel top-bar">
+      <div class="header-row">
+        <div class="brand">
+          <span class="brand-stamp">FILE // COC-7E</span>
+          <h1 class="brand-title">克苏鲁电子斗蛐蛐终端</h1>
+          <button type="button" id="sourceBadge" class="source-badge" title="点击管理数据源 / 导入或粘贴 JSON">
+            <span class="source-dot"></span>
+            <span id="sourceBadgeText">Drive 原生数据 (104件)</span>
+          </button>
+        </div>
+
+        <div class="combat-controls">
+          <span class="field-label">交战距离:</span>
+          <div class="seg-group" role="group" aria-label="交战距离">
+            <button type="button" class="seg-btn active-green" data-dist="near">近距</button>
+            <button type="button" class="seg-btn" data-dist="mid">中距</button>
+            <button type="button" class="seg-btn" data-dist="far">远距</button>
+          </div>
+
+          <button type="button" id="btnStart" class="btn btn-primary">▶ 开始</button>
+          <button type="button" id="btnPause" class="btn btn-amber" disabled>⏸ 暂停</button>
+          <button type="button" id="btnReset" class="btn">↺ 重置</button>
+
+          <div class="seg-group" role="group" aria-label="战斗倍速">
+            <button type="button" class="seg-btn active" data-speed="1">1x</button>
+            <button type="button" class="seg-btn" data-speed="2">2x</button>
+            <button type="button" class="seg-btn" data-speed="4">4x</button>
+          </div>
+
+          <button type="button" id="btnSound" class="btn btn-ghost">🔊 音效:开</button>
+          <button type="button" id="btnNewUnit" class="btn btn-amber">＋ 新建单位</button>
+          <button type="button" id="btnOpenData" class="btn btn-ghost">📂 武器库/JSON</button>
+        </div>
+      </div>
+
+      <div class="deploy-row">
+        <div class="deploy-picker">
+          <span class="field-label">预置部署:</span>
+          <select id="presetSelect" class="terminal-select" aria-label="选择预置单位"></select>
+          <button type="button" id="btnAddRed" class="btn btn-red">＋ 加入红方</button>
+          <button type="button" id="btnAddBlue" class="btn btn-blue">＋ 加入蓝方</button>
+          <button type="button" id="btnClearArena" class="btn btn-ghost">清空</button>
+        </div>
+
+        <div class="preset-scenarios">
+          <span class="field-label">快捷剧本:</span>
+          <button type="button" class="chip-btn" data-scenario="default">经典全员混战</button>
+          <button type="button" class="chip-btn" data-scenario="swat_ak_vs_shoggoth">特警+AK小队 vs 修格斯</button>
+          <button type="button" class="chip-btn" data-scenario="tank_vs_mythos">120mm装甲车 vs 神话生物</button>
+          <button type="button" class="chip-btn" data-scenario="cultist_chaos">邪教徒发疯大乱斗</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. 中间可视化对决擂台 -->
+    <main id="arenaPanel" class="terminal-panel arena-panel">
+      <div class="arena-hud">
+        <div class="hud-metric"><span class="hud-tag">ROUND</span><span id="hudRound" class="hud-val amber">00</span></div>
+        <div class="hud-metric"><span class="hud-tag">距离</span><span id="hudDist" class="hud-val">近距 (≤10码)</span></div>
+        <div class="hud-metric"><span class="hud-tag">红方</span><span id="hudRedAlive" class="hud-val red">0/0</span></div>
+        <div id="turnBanner" class="turn-banner">待命 // 请部署单位并点击「开始」</div>
+        <div class="hud-metric"><span class="hud-tag">蓝方</span><span id="hudBlueAlive" class="hud-val blue">0/0</span></div>
+        <div class="hud-metric"><span class="hud-tag">状态</span><span id="hudStatus" class="hud-val">STANDBY</span></div>
+      </div>
+
+      <div id="victoryBanner" class="victory-banner" role="status" aria-live="polite">
+        <span id="victoryText"></span>
+        <button type="button" id="btnRematch" class="btn btn-amber">↺ 原阵容再来一局</button>
+      </div>
+
+      <section class="arena-grid" aria-label="对决擂台">
+        <div class="team-column red">
+          <div class="team-header red">
+            <span>▲ 红方阵营 // ALPHA</span>
+            <span id="redCountLabel">0 单位</span>
+          </div>
+          <div id="redCards" class="team-cards"></div>
+        </div>
+
+        <div class="vs-divider" aria-hidden="true">
+          <div class="vs-line"></div>
+          <div class="vs-badge">VS</div>
+          <div class="vs-line"></div>
+        </div>
+
+        <div class="team-column blue">
+          <div class="team-header blue">
+            <span>▼ 蓝方阵营 // OMEGA</span>
+            <span id="blueCountLabel">0 单位</span>
+          </div>
+          <div id="blueCards" class="team-cards"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 3. 底部战术战报 -->
+    <section class="terminal-panel log-panel" aria-label="战术战报日志">
+      <div class="log-header">
+        <div class="log-title">&gt;_ 战术战报终端 // COMBAT TELEMETRY</div>
+        <div class="log-stats">
+          <span id="statCrits" style="color:var(--crit-gold);">大成功: 0</span>
+          <span id="statImpales" style="color:var(--impale-orange);">贯穿: 0</span>
+          <span id="statMalfs" style="color:var(--fumble-magenta);">故障/大失败: 0</span>
+          <span id="statKills" style="color:var(--blood);">阵亡: 0</span>
+          <button type="button" id="btnClearLog" class="btn btn-ghost">清屏</button>
+        </div>
+      </div>
+      <div id="logBody" class="log-body custom-scroll" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <!-- 新建 / 编辑单位 Modal Dialog -->
+  <dialog id="unitDialog" closedby="any" aria-labelledby="unitDialogTitle">
+    <div class="dialog-head">
+      <h1 id="unitDialogTitle">// 新建战斗单位</h1>
+      <button type="button" class="btn btn-ghost" data-close-dialog="unitDialog">✕ 关闭</button>
+    </div>
+
+    <form id="unitForm" class="dialog-body">
+      <input type="hidden" id="ufEditId" value="" />
+      <div class="form-grid">
+        <div class="form-field span-2">
+          <label for="ufName">单位名称 *</label>
+          <input id="ufName" type="text" required maxlength="32" placeholder="例：持霰弹枪的侦探 / 深潜者" autofocus />
+        </div>
+        <div class="form-field">
+          <label for="ufTeam">阵营 *</label>
+          <select id="ufTeam">
+            <option value="red">红方 (ALPHA)</option>
+            <option value="blue">蓝方 (OMEGA)</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="ufHp">生命值 (HP) *</label>
+          <input id="ufHp" type="number" min="1" max="9999" value="14" required />
+        </div>
+        <div class="form-field">
+          <label for="ufSan">理智值 (SAN，留空=无)</label>
+          <input id="ufSan" type="number" min="0" max="99" placeholder="无理智请留空" value="60" />
+        </div>
+        <div class="form-field">
+          <label for="ufArmor">护甲 (Armor) *</label>
+          <input id="ufArmor" type="number" min="0" max="999" value="0" required />
+        </div>
+
+        <div class="form-field">
+          <label for="ufDex">敏捷 (DEX) *</label>
+          <input id="ufDex" type="number" min="1" max="999" value="60" required />
+        </div>
+        <div class="form-field">
+          <label for="ufSkill">技能 (%) *</label>
+          <input id="ufSkill" type="number" min="1" max="99" value="65" required />
+        </div>
+        <div class="form-field">
+          <label for="ufDb">伤害加值 (DB)</label>
+          <input id="ufDb" type="text" list="dbPresets" value="0" placeholder="0 / +1D4 / -1" />
+          <datalist id="dbPresets">
+            <option value="-2"></option><option value="-1"></option><option value="0"></option>
+            <option value="+1D4"></option><option value="+1D6"></option><option value="+2D6"></option>
+            <option value="+3D6"></option><option value="+4D6"></option>
+          </datalist>
+        </div>
+
+        <div class="form-field span-2">
+          <label for="ufIcon">头像 / Emoji</label>
+          <input id="ufIcon" type="text" maxlength="6" value="🕵️" />
+          <div class="emoji-palette">
+            <button type="button" class="emoji-pick" data-emoji="🕵️">🕵️</button>
+            <button type="button" class="emoji-pick" data-emoji="👮">👮</button>
+            <button type="button" class="emoji-pick" data-emoji="🪖">🪖</button>
+            <button type="button" class="emoji-pick" data-emoji="🧟">🧟</button>
+            <button type="button" class="emoji-pick" data-emoji="🧙">🧙</button>
+            <button type="button" class="emoji-pick" data-emoji="🐙">🐙</button>
+            <button type="button" class="emoji-pick" data-emoji="🤖">🤖</button>
+            <button type="button" class="emoji-pick" data-emoji="👁️">👁️</button>
+            <button type="button" class="emoji-pick" data-emoji="🦖">🦖</button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="ufSpecial">特殊机制</label>
+          <select id="ufSpecial">
+            <option value="none">无（标准单位）</option>
+            <option value="cultist">禁忌施法（扣SAN，归零疯狂）</option>
+            <option value="shoggoth">旧日压制（35%概率压制）</option>
+          </select>
+        </div>
+
+        <!-- 从武器库搜索选择 -->
+        <div class="form-field">
+          <label for="ufWeaponCat">武器分类筛选</label>
+          <select id="ufWeaponCat"></select>
+        </div>
+        <div class="form-field span-2">
+          <label for="ufWeaponSearch">搜索 weapons_coc7.json（名称/技能/年代/伤害）</label>
+          <input id="ufWeaponSearch" type="search" placeholder="输入关键词如 AK / 霰弹 / 120mm / 左轮 / 电锯..." />
+        </div>
+
+        <div class="form-field full">
+          <label for="ufWeaponSelect">选择装备武器（含全部已加载 JSON 武器）</label>
+          <select id="ufWeaponSelect"></select>
+        </div>
+
+        <!-- 自定义武器快速覆写区（仅当选择“自定义/天然武器”时显示） -->
+        <div id="customWeaponFields" class="form-field full" style="display:none; border:1px dashed var(--border-mid); padding:8px;">
+          <div class="form-grid">
+            <div class="form-field span-2">
+              <label for="cwName">自定义武器/法术名称</label>
+              <input id="cwName" type="text" value="帕祖祖之怒 / 天然利爪" />
+            </div>
+            <div class="form-field">
+              <label for="cwExpr">伤害表达式（支持DB与/分档）</label>
+              <input id="cwExpr" type="text" value="3D6" />
+            </div>
+            <div class="form-field">
+              <label for="cwImpale">可贯穿</label>
+              <select id="cwImpale"><option value="×">×（满点）</option><option value="√">√（满伤+再掷）</option></select>
+            </div>
+            <div class="form-field">
+              <label for="cwAttacks">每轮攻击</label>
+              <input id="cwAttacks" type="text" value="1" placeholder="1 / 1(2) / 全自动" />
+            </div>
+            <div class="form-field">
+              <label for="cwAmmo">装弹量（——为无限）</label>
+              <input id="cwAmmo" type="text" value="——" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-field full">
+          <div id="ufWeaponSpec" class="weapon-spec-box"></div>
+        </div>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog="unitDialog">取消</button>
+        <button type="submit" id="ufSubmitBtn" class="btn btn-primary">✓ 确认保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 武器数据源 / JSON 导入与粘贴 Modal Dialog -->
+  <dialog id="dataDialog" closedby="any" aria-labelledby="dataDialogTitle">
+    <div class="dialog-head">
+      <h1 id="dataDialogTitle">// 武器数据源管理（weapons_coc7.json）</h1>
+      <button type="button" class="btn btn-ghost" data-close-dialog="dataDialog">✕ 关闭</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="data-card">
+        <div>当前状态：<strong id="dataDialogStatus" style="color:var(--neon-green);"></strong></div>
+        <div class="hint-dim">
+          首选云盘源：<a href="https://drive.google.com/file/d/1WmUdPSTrErJIJCjDcnvq_BE-v1evJe6e/view?usp=drivesdk" target="_blank" rel="noopener" style="color:var(--blue-accent);">Google Drive / weapons_coc7.json</a>
+          （已通过 Google Drive 插件直接读取并无损内嵌全部 104 条原始字段，所有字段冻结为只读）。
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:7px;">
+          <button type="button" id="btnUseDriveNative" class="btn btn-primary">使用 Drive 原生数据 (104件)</button>
+          <button type="button" id="btnUseFallback" class="btn btn-amber">切换兜底内置武器库</button>
+          <button type="button" id="btnTryFetchDrive" class="btn btn-ghost">尝试在线 Fetch 云盘直链</button>
+        </div>
+        <div id="dataOpMsg" class="hint-ok"></div>
+      </div>
+
+      <div class="data-card">
+        <label for="jsonFileInput"><strong>通道 A：本地导入 weapons_coc7.json 文件</strong></label>
+        <input id="jsonFileInput" type="file" accept=".json,application/json" />
+      </div>
+
+      <div class="data-card">
+        <label for="jsonPasteArea"><strong>通道 B：直接粘贴 JSON 数组文本</strong></label>
+        <textarea id="jsonPasteArea" rows="4" class="custom-scroll" placeholder='粘贴 [{"name":"...","skill":"...","damage":"...","dmg_expr":"..."}] 格式的 JSON'></textarea>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="button" id="btnParsePaste" class="btn btn-primary">解析并加载粘贴的 JSON</button>
+        </div>
+      </div>
+
+      <div class="data-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <strong>已加载武器原始字段预览（严禁改写原始值）</strong>
+          <input id="dataTableSearch" type="search" placeholder="过滤表格..." style="width:180px; background:#050b09; border:1px solid var(--border-mid); padding:4px 7px;" />
+        </div>
+        <div class="data-table-wrap custom-scroll">
+          <table class="data-table">
+            <thead>
+              <tr><th>#</th><th>name</th><th>type</th><th>skill</th><th>damage</th><th>dmg_expr</th><th>range</th><th>impale</th><th>attacks</th><th>ammo</th><th>malfunction</th><th>era</th></tr>
+            </thead>
+            <tbody id="dataTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* ================= 1. 武器数据源（Drive 原生 104 条 + 兜底内置库） ================= */
+      const DRIVE_FILE_ID = '1WmUdPSTrErJIJCjDcnvq_BE-v1evJe6e';
+
+      // 直接读取自 Google Drive 根目录 weapons_coc7.json 的全部 104 条未修改原始记录
+      const DRIVE_NATIVE_WEAPONS = [{"row":2,"name":"弓箭","skill":"弓术","damage":"1D6+半DB","range":"30码","impale":"×","attacks":"1","ammo":"1","malfunction":"97","era":"1920s,现代","price":"7/75","year":"——","type":"常规武器","dmg_expr":"1D6+[DB]/2"},{"row":3,"name":"黄铜指虎","skill":"斗殴","damage":"1D3+1+DB","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"1/10","year":"——","type":null,"dmg_expr":"1D3+1+[DB]"},{"row":4,"name":"长鞭","skill":"鞭子","damage":"1D3+半DB","range":"10英尺","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s","price":"5/50","year":"——","type":null,"dmg_expr":"1D3+[DB]/2"},{"row":5,"name":"燃烧的火把","skill":"斗殴","damage":"1D6+燃烧","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"0.05/0.5","year":"——","type":null,"dmg_expr":"1D6"},{"row":6,"name":"电锯","skill":"电锯","damage":"2D8","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"95","era":"现代","price":"——/300","year":"1926年","type":null,"dmg_expr":"2D8"},{"row":7,"name":"包皮金属棍(甩棍、大头棍、护身棒)","skill":"斗殴","damage":"1D8+DB","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"2/15","year":"1940年","type":null,"dmg_expr":"1D8+[DB]"},{"row":8,"name":"大型棍状物(棒球棍、板球棒、拨火棍等)","skill":"斗殴","damage":"1D8+DB","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"3/35","year":"——","type":null,"dmg_expr":"1D8+[DB]"},{"row":9,"name":"小型棍状物(警棍等)","skill":"斗殴","damage":"1D6+DB","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"3/35","year":"——","type":null,"dmg_expr":"1D6+[DB]"},{"row":10,"name":"弩","skill":"弓术","damage":"1D8+2","range":"50码","impale":"√","attacks":"1/2","ammo":"1","malfunction":"96","era":"1920s,现代","price":"10/100","year":"前210年","type":null,"dmg_expr":"1D8+2"},{"row":11,"name":"绞具","skill":"绞具","damage":"1D6+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"0.5/3","year":"——","type":null,"dmg_expr":"1D6+[DB]"},{"row":12,"name":"手斧/镰刀","skill":"斧","damage":"1D6+1+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"3/9","year":"——","type":null,"dmg_expr":"1D6+1+[DB]"},{"row":13,"name":"大型刀具(甘蔗刀等)","skill":"斗殴","damage":"1D8+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"4/50","year":"——","type":null,"dmg_expr":"1D8+[DB]"},{"row":14,"name":"中型刀具(切肉菜刀等)","skill":"斗殴","damage":"1D4+2+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"2/15","year":"——","type":null,"dmg_expr":"1D4+2+[DB]"},{"row":15,"name":"小型刀具(弹簧折叠刀等)","skill":"斗殴","damage":"1D4+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"2/6","year":"——","type":null,"dmg_expr":"1D4+[DB]"},{"row":16,"name":"220v通电导线","skill":"斗殴","damage":"2D8+眩晕","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"95","era":"现代","price":"——","year":"1894年","type":null,"dmg_expr":"2D8"},{"row":17,"name":"催泪瓦斯","skill":"斗殴","damage":"眩晕","range":"6英尺","impale":"×","attacks":"1","ammo":"25次","malfunction":"——","era":"1920s,现代","price":"——/10","year":"1912年","type":null,"dmg_expr":null},{"row":18,"name":"双节棍","skill":"链枷","damage":"1D8+DB","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"1/10","year":"960年","type":null,"dmg_expr":"1D8+[DB]"},{"row":19,"name":"投石","skill":"投掷","damage":"1D4+半DB","range":"STR/5码","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"——","year":"——","type":null,"dmg_expr":"1D4+[DB]/2"},{"row":20,"name":"手里剑","skill":"投掷","damage":"1D3+半DB","range":"STR/5码","impale":"√","attacks":"2","ammo":"一次性","malfunction":"100","era":"1920s,现代","price":"0.5/3","year":"——","type":null,"dmg_expr":"1D3+[DB]/2"},{"row":21,"name":"矛、骑士长枪","skill":"矛","damage":"1D8+1","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"25/150","year":"——","type":null,"dmg_expr":"1D8+1"},{"row":22,"name":"投矛","skill":"投掷","damage":"1D8+半DB","range":"STR/5码","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"罕见","price":"1/25","year":"——","type":null,"dmg_expr":"1D8+[DB]/2"},{"row":23,"name":"大型剑（马刀）","skill":"剑","damage":"1D8+1+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"30/75","year":"——","type":null,"dmg_expr":"1D8+1+[DB]"},{"row":24,"name":"中型剑（佩剑、重剑）","skill":"剑","damage":"1D6+1+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"15/100","year":"——","type":null,"dmg_expr":"1D6+1+[DB]"},{"row":25,"name":"轻型剑（花剑、剑杖）","skill":"剑","damage":"1D6+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"25/100","year":"——","type":null,"dmg_expr":"1D6+[DB]"},{"row":26,"name":"电棍、电击枪(接触)","skill":"斗殴","damage":"1D3+眩晕","range":"接触","impale":"×","attacks":"1","ammo":"——","malfunction":"97","era":"现代","price":"——/200","year":"2006年","type":null,"dmg_expr":"1D3"},{"row":27,"name":"电击枪(远程)","skill":"手枪","damage":"1D3+眩晕","range":"15英尺","impale":"×","attacks":"1","ammo":"3","malfunction":"95","era":"现代","price":"——/400","year":"1974年","type":null,"dmg_expr":"1D3"},{"row":28,"name":"战斗回力镖","skill":"投掷","damage":"1D8+半DB","range":"STR/5码","impale":"×","attacks":"1","ammo":"——","malfunction":"——","era":"罕见","price":"2/4","year":"——","type":null,"dmg_expr":"1D8+[DB]/2"},{"row":29,"name":"伐木斧","skill":"斧","damage":"1D8+2+DB","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"——","era":"1920s,现代","price":"5/10","year":"——","type":null,"dmg_expr":"1D8+2+[DB]"},{"row":30,"name":"遂发枪","skill":"手枪","damage":"1D6+1","range":"10","impale":"√","attacks":"1/4","ammo":"1","malfunction":"95","era":"罕见","price":"30/300","year":"1547年","type":"手枪","dmg_expr":"1D6+1"},{"row":31,"name":".22(5.6mm)小型自动手枪","skill":"手枪","damage":"1D6","range":"10","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"1920s,现代","price":"25/190","year":"1857年","type":null,"dmg_expr":"1D6"},{"row":32,"name":".25(6.35mm)短口手枪(单管)","skill":"手枪","damage":"1D6","range":"3","impale":"√","attacks":"1","ammo":1,"malfunction":"100","era":"1920s","price":"12/55","year":"1920年","type":null,"dmg_expr":"1D6"},{"row":33,"name":".32(7.65mm)左轮手枪","skill":"手枪","damage":"1D8","range":"15","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"1920s,现代","price":"15/200","year":"1930年","type":null,"dmg_expr":"1D8"},{"row":34,"name":".32(7.65mm)自动手枪","skill":"手枪","damage":"1D8","range":"15","impale":"√","attacks":"1(3)","ammo":"8","malfunction":"99","era":"1920s,现代","price":"20/350","year":"1930年","type":null,"dmg_expr":"1D8"},{"row":35,"name":".357 马格南左轮","skill":"手枪","damage":"1D8+1D4","range":"15","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"现代","price":"——/425","year":"1934年","type":null,"dmg_expr":"1D8+1D4"},{"row":36,"name":".38(9mm)左轮手枪","skill":"手枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"1920s,现代","price":"25/200","year":"1898年","type":null,"dmg_expr":"1D10"},{"row":37,"name":".38(9mm)自动手枪","skill":"手枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)","ammo":"8","malfunction":"99","era":"1920s,现代","price":"30/375","year":"1898年","type":null,"dmg_expr":"1D10"},{"row":38,"name":"贝瑞塔 M9","skill":"手枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)","ammo":"15","malfunction":"98","era":"现代","price":"——/500","year":"1990年","type":null,"dmg_expr":"1D10"},{"row":39,"name":"9mm 格洛克 17","skill":"手枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)","ammo":"17","malfunction":"98","era":"现代","price":"——/500","year":"1983年","type":null,"dmg_expr":"1D10"},{"row":40,"name":"9mm 鲁格 P08","skill":"手枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)","ammo":"8","malfunction":"99","era":"1920s,现代","price":"75/600","year":"1902年","type":null,"dmg_expr":"1D10"},{"row":41,"name":".41(10.4mm) 左轮手枪","skill":"手枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)","ammo":"8","malfunction":"100","era":"1920s,罕见","price":"30/——","year":"1860年","type":null,"dmg_expr":"1D10"},{"row":42,"name":".44(11.2mm) 马格南左轮手枪","skill":"手枪","damage":"1D10+1D4+2","range":"15","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"现代","price":475,"year":"1950年","type":null,"dmg_expr":"1D10+1D4+2"},{"row":43,"name":".45(11.43mm) 左轮手枪","skill":"手枪","damage":"1D10+2","range":"15","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"1920s,现代","price":"30/300","year":"1904年","type":null,"dmg_expr":"1D10+2"},{"row":44,"name":".45(11.43mm) 自动手枪","skill":"手枪","damage":"1D10+2","range":"15","impale":"√","attacks":"1(3)","ammo":"7","malfunction":"100","era":"1920s,现代","price":"40/375","year":"1904年","type":null,"dmg_expr":"1D10+2"},{"row":45,"name":"IMI 沙漠之鹰","skill":"手枪","damage":"1D10+1D6+3","range":"15","impale":"√","attacks":"1(3)","ammo":"7","malfunction":"94","era":"现代","price":650,"year":"1982年","type":null,"dmg_expr":"1D10+1D6+3"},{"row":46,"name":".58 (14.7mm)1855 年式春田步枪","skill":"步枪/霰弹枪","damage":"1D10+4","range":"60","impale":"√","attacks":"1/4","ammo":"1","malfunction":"95","era":"罕见","price":"25/350","year":"1885年","type":"步枪","dmg_expr":"1D10+4"},{"row":47,"name":".22 (5.6mm)栓式枪机步枪","skill":"步枪/霰弹枪","damage":"1D6+1","range":"30","impale":"√","attacks":"1","ammo":"6","malfunction":"99","era":"1920s,现代","price":"13/70","year":"1857年","type":null,"dmg_expr":"1D6+1"},{"row":48,"name":".30 (7.62mm)杠杆式枪机步枪","skill":"步枪/霰弹枪","damage":"2D6","range":"50","impale":"√","attacks":"1","ammo":"6","malfunction":"98","era":"1920s,现代","price":"19/150","year":"1952年","type":null,"dmg_expr":"2D6"},{"row":49,"name":".45 马提尼·亨利步枪","skill":"步枪/霰弹枪","damage":"1D8+1D6+3","range":"80","impale":"√","attacks":"1/3","ammo":"1","malfunction":"100","era":"1920s","price":"20/200","year":"1871年","type":null,"dmg_expr":"1D8+1D6+3"},{"row":50,"name":"莫兰上校的气动步枪","skill":"步枪/霰弹枪","damage":"2D6+1","range":"20","impale":"√","attacks":"1/3","ammo":"1","malfunction":"88","era":"1920s","price":"200","year":"——","type":null,"dmg_expr":"2D6+1"},{"row":51,"name":"加兰德M1、M2步枪","skill":"步枪/霰弹枪","damage":"2D6+4","range":"110","impale":"√","attacks":"1","ammo":"8","malfunction":"100","era":"二战及以后","price":"400","year":"1936年","type":null,"dmg_expr":"2D6+4"},{"row":52,"name":"SKS 半自动步枪(56 半)","skill":"步枪/霰弹枪","damage":"2D6+1","range":"90","impale":"√","attacks":"1(2)","ammo":"10","malfunction":"97","era":"现代","price":"500","year":"1945年","type":null,"dmg_expr":"2D6+1"},{"row":53,"name":".303 (7.7mm) 李·恩菲尔德","skill":"步枪/霰弹枪","damage":"2D6+4","range":"110","impale":"√","attacks":"1","ammo":"5","malfunction":"100","era":"1920s,现代","price":"50/300","year":"1895年","type":null,"dmg_expr":"2D6+4"},{"row":54,"name":".30——06 (7.62mm) 栓式枪机步枪","skill":"步枪/霰弹枪","damage":"2D6+4","range":"110","impale":"√","attacks":"1","ammo":"5","malfunction":"100","era":"1920s,现代","price":"75/175","year":"1952年","type":null,"dmg_expr":"2D6+4"},{"row":55,"name":".30——06 (7.62mm) 半自动步枪","skill":"步枪/霰弹枪","damage":"2D6+4","range":"110","impale":"√","attacks":"1","ammo":"5","malfunction":"100","era":"现代","price":"275","year":"1955年","type":null,"dmg_expr":"2D6+4"},{"row":56,"name":".444 (11.28mm) 马林步枪","skill":"步枪/霰弹枪","damage":"2D8+4","range":"110","impale":"√","attacks":"1","ammo":"5","malfunction":"98","era":"现代","price":400,"year":"1894年","type":null,"dmg_expr":"2D8+4"},{"row":57,"name":"猎象枪(双管)","skill":"步枪/霰弹枪","damage":"3D6+4","range":"100","impale":"√","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s,现代","price":"400/1000","year":"——","type":null,"dmg_expr":"3D6+4"},{"row":58,"name":"20 号霰弹枪(双管)","skill":"步枪/霰弹枪","damage":"2D6/1D6/1D3","range":"10/20/50","impale":"×","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s","price":"35/稀有","year":"霰弹枪信息请自行查阅","type":"霰弹枪","dmg_expr":"2D6"},{"row":59,"name":"16 号霰弹枪(双管)","skill":"步枪/霰弹枪","damage":"2D6+2/1D6+1/1D4","range":"10/20/50","impale":"×","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s","price":"40/稀有","year":null,"type":null,"dmg_expr":"2D6+2"},{"row":60,"name":"12 号霰弹枪(双管)","skill":"步枪/霰弹枪","damage":"4D6/2D6/1D6","range":"10/20/50","impale":"×","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s,现代","price":"40/200","year":null,"type":null,"dmg_expr":"4D6"},{"row":61,"name":"12 号霰弹枪(泵动)","skill":"步枪/霰弹枪","damage":"4D6/2D6/1D6","range":"10/20/50","impale":"×","attacks":"1","ammo":"5","malfunction":"100","era":"现代","price":"45/100","year":null,"type":null,"dmg_expr":"4D6"},{"row":62,"name":"12 号霰弹枪(半自动)","skill":"步枪/霰弹枪","damage":"4D6/2D6/1D6","range":"10/20/50","impale":"×","attacks":"1(2)","ammo":"5","malfunction":"100","era":"现代","price":"45/100","year":null,"type":null,"dmg_expr":"4D6"},{"row":63,"name":"12 号霰弹枪(双管,锯短)","skill":"步枪/霰弹枪","damage":"4D6/1D6","range":"5/10","impale":"×","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s","price":"N/A","year":null,"type":null,"dmg_expr":"4D6"},{"row":64,"name":"10 号霰弹枪(双管)","skill":"步枪/霰弹枪","damage":"4D6+2/2D6+1/1D4","range":"10/20/50","impale":"×","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s，罕见","price":"稀有","year":null,"type":null,"dmg_expr":"4D6+2"},{"row":65,"name":"12 号贝里尼 M3(折叠式枪托)","skill":"步枪/霰弹枪","damage":"4D6/2D6/1D6","range":"10/20/50","impale":"×","attacks":"1(2)","ammo":"7","malfunction":"100","era":"现代","price":"——/895","year":null,"type":null,"dmg_expr":"4D6"},{"row":66,"name":"12 号 SPAS (折叠式枪托)","skill":"步枪/霰弹枪","damage":"4D6/2D6/1D6","range":"10/20/50","impale":"×","attacks":"1","ammo":"8","malfunction":"98","era":"现代","price":"——/600","year":"1979年","type":null,"dmg_expr":"4D6"},{"row":67,"name":"AK-47 或 AKM","skill":"步枪/霰弹枪","damage":"2D6+1","range":"100","impale":"√","attacks":"1(2)or全自动","ammo":"30","malfunction":"100","era":"现代","price":"——/200","year":"1951年","type":"突击步枪","dmg_expr":"2D6+1"},{"row":68,"name":"AK-74","skill":"步枪/霰弹枪","damage":"2D6+1","range":"110","impale":"√","attacks":"1(2)or全自动","ammo":"30","malfunction":"97","era":"现代","price":"——/1000","year":"1974年","type":null,"dmg_expr":"2D6"},{"row":69,"name":"巴雷特M82","skill":"步枪/霰弹枪","damage":"2D10+1D8+6","range":"250","impale":"√","attacks":"1","ammo":"11","malfunction":"96","era":"现代","price":"——/3000","year":"1989年","type":null,"dmg_expr":"2D10+1D8+6"},{"row":70,"name":"FN FAL","skill":"步枪/霰弹枪","damage":"2D6+4","range":"110","impale":"√","attacks":"1(2)or3连射","ammo":"20","malfunction":"97","era":"现代","price":"——/1500","year":"1954年","type":null,"dmg_expr":"2D6+4"},{"row":71,"name":"加利尔突击步枪","skill":"步枪/霰弹枪","damage":"2D6","range":"110","impale":"√","attacks":"1(2)or连射","ammo":"20","malfunction":"98","era":"现代","price":"——/2000","year":"1972年","type":null,"dmg_expr":"2D6"},{"row":72,"name":"M16A2","skill":"步枪/霰弹枪","damage":"2D6","range":"110","impale":"√","attacks":"1(2)or3连射","ammo":"30","malfunction":"97","era":"现代","price":"N/A","year":"1964年","type":null,"dmg_expr":"2D6"},{"row":73,"name":"M4","skill":"步枪/霰弹枪","damage":"2D6","range":"90","impale":"√","attacks":"1or3连射","ammo":"30","malfunction":"97","era":"现代","price":"N/A","year":"1994年","type":null,"dmg_expr":"2D6"},{"row":74,"name":"斯泰尔 AUG","skill":"步枪/霰弹枪","damage":"2D6","range":"110","impale":"√","attacks":"1(2)or全自动","ammo":"30","malfunction":"99","era":"现代","price":"——/1100","year":"1978年","type":null,"dmg_expr":"2D6"},{"row":75,"name":"贝雷塔 M70/90","skill":"步枪/霰弹枪","damage":"2D6","range":"110","impale":"√","attacks":"1or全自动","ammo":"30","malfunction":"99","era":"现代","price":"——/2800","year":"——","type":null,"dmg_expr":"2D6"},{"row":76,"name":"MP18I/MP28II","skill":"冲锋枪","damage":"1D10","range":"20","impale":"√","attacks":"1(2)or全自动","ammo":"20/30/32","malfunction":"96","era":"1920s","price":"1000/20000","year":"1917年","type":"冲锋枪","dmg_expr":"1D10"},{"row":77,"name":"MP5","skill":"冲锋枪","damage":"1D10","range":"20","impale":"√","attacks":"1(2)or全自动","ammo":"15/30","malfunction":"97","era":"现代","price":"N/A","year":"1966年","type":null,"dmg_expr":"1D10"},{"row":78,"name":"MAC-11","skill":"冲锋枪","damage":"1D10","range":"15","impale":"√","attacks":"1(3)or全自动","ammo":"32","malfunction":"96","era":"现代","price":"——/750","year":"1970年","type":null,"dmg_expr":"1D10"},{"row":79,"name":"蝎式冲锋枪","skill":"冲锋枪","damage":"1D8","range":"15","impale":"√","attacks":"1(3)or全自动","ammo":"20","malfunction":"96","era":"现代","price":"N/A","year":"1961年","type":null,"dmg_expr":"1D8"},{"row":80,"name":"汤普森冲锋枪","skill":"冲锋枪","damage":"1D10+2","range":"20","impale":"√","attacks":"1or全自动","ammo":"20/30/50","malfunction":"96","era":"1920s","price":"200+/1600","year":"1938年","type":null,"dmg_expr":"1D10+2"},{"row":81,"name":"乌兹微型冲锋枪","skill":"冲锋枪","damage":"1D10","range":"20","impale":"√","attacks":"1(2)or全自动","ammo":"32","malfunction":"98","era":"现代","price":"——/1000","year":"1954年","type":null,"dmg_expr":"1D10"},{"row":82,"name":"1882 年式加特林","skill":"机枪","damage":"2D6+4","range":"100","impale":"√","attacks":"全自动","ammo":"200","malfunction":"96","era":"1920s，罕见","price":"2000/14000","year":"1882年","type":"机枪","dmg_expr":"2D6+4"},{"row":83,"name":"M1918 式勃朗宁自动步枪","skill":"机枪","damage":"2D6+4","range":"90","impale":"√","attacks":"1(2)or全自动","ammo":"20","malfunction":"100","era":"1920s","price":"800/1500","year":"1917年","type":null,"dmg_expr":"2D6+4"},{"row":84,"name":"勃朗宁 M1917A1(7.62mm)","skill":"机枪","damage":"2D6+4","range":"150","impale":"√","attacks":"全自动","ammo":"250","malfunction":"96","era":"1920s","price":"3000/30000","year":"1916年","type":null,"dmg_expr":"2D6+4"},{"row":85,"name":"布伦轻机枪","skill":"机枪","damage":"2D6+4","range":"110","impale":"√","attacks":"1or全自动","ammo":"30/100","malfunction":"96","era":"1920s","price":"3000/50000","year":"1938年","type":null,"dmg_expr":"2D6+4"},{"row":86,"name":"路易斯Ⅰ型机枪","skill":"机枪","damage":"2D6+4","range":"110","impale":"√","attacks":"全自动","ammo":"27/97","malfunction":"96","era":"1920s","price":"3000/20000","year":"1914年","type":null,"dmg_expr":"2D6+4"},{"row":87,"name":"GE M134 式 7.62mm 速射机枪","skill":"机枪","damage":"2D6+4","range":"200","impale":"√","attacks":"全自动","ammo":"4000","malfunction":"98","era":"现代","price":"N/A","year":"1963年","type":null,"dmg_expr":"2D6+4"},{"row":88,"name":"FN 米尼米(5.56mm)，弹夹/弹带","skill":"机枪","damage":"2D6","range":"110","impale":"√","attacks":"全自动","ammo":"30/200","malfunction":"99","era":"现代","price":"N/A","year":"1982年","type":null,"dmg_expr":"2D6"},{"row":89,"name":"维克斯.303 机枪","skill":"机枪","damage":"2D6+4","range":"110","impale":"√","attacks":"全自动","ammo":"250","malfunction":"99","era":"1920s","price":"N/A","year":"1912年","type":null,"dmg_expr":"2D6+4"},{"row":90,"name":"莫洛托夫燃烧瓶","skill":"投掷","damage":"2D6+燃烧","range":"STR码","impale":"√","attacks":"1/2","ammo":"一次性","malfunction":"95","era":"1920s,现代","price":"N/A","year":"1936年","type":"特殊武器","dmg_expr":"2D6"},{"row":91,"name":"信号枪(信号弹枪)","skill":"手枪","damage":"1D10+1D3+燃烧","range":"10","impale":"√","attacks":"1/2","ammo":"1","malfunction":"100","era":"1920s,现代","price":"15/75","year":"——","type":null,"dmg_expr":"1D10+1D3"},{"row":92,"name":"M79 40mm 榴弹发射器","skill":"重武器","damage":"3D10/2码","range":"20","impale":"√","attacks":"1/3","ammo":"1","malfunction":"99","era":"现代","price":"N/A","year":"1961年","type":null,"dmg_expr":"3D10"},{"row":93,"name":"炸药棒","skill":"投掷","damage":"4D10/3码","range":"STR英尺","impale":"√","attacks":"1/2","ammo":"一次性","malfunction":"99","era":"1920s,现代","price":"2/5","year":"——","type":null,"dmg_expr":"4D10"},{"row":94,"name":"雷管","skill":"电气维修","damage":"2D10/1码","range":"N/A","impale":"√","attacks":"N/A","ammo":"一次性","malfunction":"100","era":"1920s,现代","price":"20/整盒","year":"1865年","type":null,"dmg_expr":"2D10"},{"row":95,"name":"爆破筒","skill":"爆破","damage":"1D10/3码","range":"就地","impale":"√","attacks":"一次使用","ammo":"一次性","malfunction":"95","era":"1920s,现代","price":"N/A","year":"1899年","type":null,"dmg_expr":"1D10"},{"row":96,"name":"塑胶炸弹(C4) 100克","skill":"爆破","damage":"6D10/3码","range":"就地","impale":"√","attacks":"一次使用","ammo":"一次性","malfunction":"99","era":"现代","price":"N/A","year":"1956年","type":null,"dmg_expr":"6D10"},{"row":97,"name":"手榴弹","skill":"投掷","damage":"4D10/3码","range":"STR英尺","impale":"√","attacks":"1/2","ammo":"一次性","malfunction":"99","era":"1920s,现代","price":"N/A","year":"1232年","type":null,"dmg_expr":"4D10"},{"row":98,"name":"81mm迫击炮","skill":"炮术","damage":"6D10/6码","range":"500码","impale":"√","attacks":"2","ammo":"独立装弹","malfunction":"100","era":"现代","price":"N/A","year":"1904年","type":null,"dmg_expr":"6D10"},{"row":99,"name":"75mm野战火炮","skill":"炮术","damage":"10D10/2码","range":"500码","impale":"√","attacks":"1/4","ammo":"独立装弹","malfunction":"99","era":"1920s,现代","price":"1500/——","year":"1897年","type":null,"dmg_expr":"10D10"},{"row":100,"name":"120mm坦克炮(稳定)","skill":"炮术","damage":"10D10/2码","range":"2000码","impale":"√","attacks":"1","ammo":"独立装弹","malfunction":"100","era":"现代","price":"N/A","year":"1916年","type":null,"dmg_expr":"15D10"},{"row":101,"name":"5英寸舰载炮(稳定)","skill":"炮术","damage":"15D10/4码","range":"3000码","impale":"√","attacks":1,"ammo":"自动上弹","malfunction":"98","era":"现代","price":"N/A","year":"1910年","type":null,"dmg_expr":"12D10"},{"row":102,"name":"反步兵地雷","skill":"爆破","damage":"4D10/5码","range":"就地","impale":"√","attacks":"布置","ammo":"一次性","malfunction":"99","era":"1920s,现代","price":"N/A","year":"1403年","type":null,"dmg_expr":"4D10"},{"row":103,"name":"阔剑地雷","skill":"爆破","damage":"6D6/20码","range":"就地","impale":"√","attacks":"布置","ammo":"一次性","malfunction":"99","era":"现代","price":"N/A","year":"1952年","type":null,"dmg_expr":"6D6"},{"row":104,"name":"火焰喷射器","skill":"喷射器","damage":"2D6+燃烧","range":"25码","impale":"√","attacks":"1","ammo":"至少10","malfunction":"93","era":"1920s,现代","price":"N/A","year":"1901年","type":null,"dmg_expr":"2D6"},{"row":105,"name":"M72 式单发轻型反坦克炮","skill":"重武器","damage":"8d10/1码","range":"150码","impale":"√","attacks":"1","ammo":"1","malfunction":"98","era":"现代","price":"N/A","year":"1963年","type":null,"dmg_expr":"8d10"}];
+
+      // 兜底内置武器库（100% 原始字段，用于切换测试或原生数据缺失时兜底）
+      const FALLBACK_WEAPONS = [
+        {"row":2,"name":"弓箭","skill":"弓术","damage":"1D6+半DB","range":"30码","impale":"×","attacks":"1","ammo":"1","malfunction":"97","era":"1920s,现代","price":"7/75","year":"——","type":"常规武器","dmg_expr":"1D6+[DB]/2"},
+        {"row":6,"name":"电锯","skill":"电锯","damage":"2D8","range":"接触","impale":"√","attacks":"1","ammo":"——","malfunction":"95","era":"现代","price":"——/300","year":"1926年","type":null,"dmg_expr":"2D8"},
+        {"row":17,"name":"催泪瓦斯","skill":"斗殴","damage":"眩晕","range":"6英尺","impale":"×","attacks":"1","ammo":"25次","malfunction":"——","era":"1920s,现代","price":"——/10","year":"1912年","type":null,"dmg_expr":null},
+        {"row":30,"name":"遂发枪","skill":"手枪","damage":"1D6+1","range":"10","impale":"√","attacks":"1/4","ammo":"1","malfunction":"95","era":"罕见","price":"30/300","year":"1547年","type":"手枪","dmg_expr":"1D6+1"},
+        {"row":35,"name":".357 马格南左轮","skill":"手枪","damage":"1D8+1D4","range":"15","impale":"√","attacks":"1(3)","ammo":"6","malfunction":"100","era":"现代","price":"——/425","year":"1934年","type":null,"dmg_expr":"1D8+1D4"},
+        {"row":45,"name":"IMI 沙漠之鹰","skill":"手枪","damage":"1D10+1D6+3","range":"15","impale":"√","attacks":"1(3)","ammo":"7","malfunction":"94","era":"现代","price":650,"year":"1982年","type":null,"dmg_expr":"1D10+1D6+3"},
+        {"row":46,"name":".58 (14.7mm)1855 年式春田步枪","skill":"步枪/霰弹枪","damage":"1D10+4","range":"60","impale":"√","attacks":"1/4","ammo":"1","malfunction":"95","era":"罕见","price":"25/350","year":"1885年","type":"步枪","dmg_expr":"1D10+4"},
+        {"row":57,"name":"猎象枪(双管)","skill":"步枪/霰弹枪","damage":"3D6+4","range":"100","impale":"√","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s,现代","price":"400/1000","year":"——","type":null,"dmg_expr":"3D6+4"},
+        {"row":58,"name":"20 号霰弹枪(双管)","skill":"步枪/霰弹枪","damage":"2D6/1D6/1D3","range":"10/20/50","impale":"×","attacks":"1 or 2","ammo":"2","malfunction":"100","era":"1920s","price":"35/稀有","year":"霰弹枪信息请自行查阅","type":"霰弹枪","dmg_expr":"2D6"},
+        {"row":61,"name":"12 号霰弹枪(泵动)","skill":"步枪/霰弹枪","damage":"4D6/2D6/1D6","range":"10/20/50","impale":"×","attacks":"1","ammo":"5","malfunction":"100","era":"现代","price":"45/100","year":null,"type":null,"dmg_expr":"4D6"},
+        {"row":67,"name":"AK-47 或 AKM","skill":"步枪/霰弹枪","damage":"2D6+1","range":"100","impale":"√","attacks":"1(2)or全自动","ammo":"30","malfunction":"100","era":"现代","price":"——/200","year":"1951年","type":"突击步枪","dmg_expr":"2D6+1"},
+        {"row":69,"name":"巴雷特M82","skill":"步枪/霰弹枪","damage":"2D10+1D8+6","range":"250","impale":"√","attacks":"1","ammo":"11","malfunction":"96","era":"现代","price":"——/3000","year":"1989年","type":null,"dmg_expr":"2D10+1D8+6"},
+        {"row":76,"name":"MP18I/MP28II","skill":"冲锋枪","damage":"1D10","range":"20","impale":"√","attacks":"1(2)or全自动","ammo":"20/30/32","malfunction":"96","era":"1920s","price":"1000/20000","year":"1917年","type":"冲锋枪","dmg_expr":"1D10"},
+        {"row":77,"name":"MP5","skill":"冲锋枪","damage":"1D10","range":"20","impale":"√","attacks":"1(2)or全自动","ammo":"15/30","malfunction":"97","era":"现代","price":"N/A","year":"1966年","type":null,"dmg_expr":"1D10"},
+        {"row":82,"name":"1882 年式加特林","skill":"机枪","damage":"2D6+4","range":"100","impale":"√","attacks":"全自动","ammo":"200","malfunction":"96","era":"1920s，罕见","price":"2000/14000","year":"1882年","type":"机枪","dmg_expr":"2D6+4"},
+        {"row":87,"name":"GE M134 式 7.62mm 速射机枪","skill":"机枪","damage":"2D6+4","range":"200","impale":"√","attacks":"全自动","ammo":"4000","malfunction":"98","era":"现代","price":"N/A","year":"1963年","type":null,"dmg_expr":"2D6+4"},
+        {"row":90,"name":"莫洛托夫燃烧瓶","skill":"投掷","damage":"2D6+燃烧","range":"STR码","impale":"√","attacks":"1/2","ammo":"一次性","malfunction":"95","era":"1920s,现代","price":"N/A","year":"1936年","type":"特殊武器","dmg_expr":"2D6"},
+        {"row":97,"name":"手榴弹","skill":"投掷","damage":"4D10/3码","range":"STR英尺","impale":"√","attacks":"1/2","ammo":"一次性","malfunction":"99","era":"1920s,现代","price":"N/A","year":"1232年","type":null,"dmg_expr":"4D10"},
+        {"row":100,"name":"120mm坦克炮(稳定)","skill":"炮术","damage":"10D10/2码","range":"2000码","impale":"√","attacks":"1","ammo":"独立装弹","malfunction":"100","era":"现代","price":"N/A","year":"1916年","type":null,"dmg_expr":"15D10"}
+      ];
+
+      const TANK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="#39ff88" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M13 8h9" /><rect x="6" y="6" width="8" height="5" rx="1" fill="rgba(57,255,136,0.18)" />
+        <path d="M3 13h16l2 4H2z" fill="rgba(57,255,136,0.12)" />
+        <circle cx="6" cy="18.5" r="1.5" /><circle cx="11.5" cy="18.5" r="1.5" /><circle cx="17" cy="18.5" r="1.5" />
+      </svg>`;
+
+      const DIST_LABELS = { near: '近距 (≤10码)', mid: '中距 (15-50码)', far: '远距 (50码+)' };
+
+      /* ================= 2. 全局状态 ================= */
+      const state = {
+        dataSource: { mode: 'drive', label: 'Drive 原生数据', weapons: [], categoryMap: new WeakMap(), categories: [] },
+        distance: 'near',
+        units: [],
+        nextUid: 1,
+        running: false,
+        paused: false,
+        speed: 1,
+        round: 0,
+        soundEnabled: true,
+        battleRunId: 0,
+        stats: { crits: 0, impales: 0, malfs: 0, kills: 0 }
+      };
+
+      const els = {
+        arenaPanel: document.getElementById('arenaPanel'),
+        sourceBadge: document.getElementById('sourceBadge'),
+        sourceBadgeText: document.getElementById('sourceBadgeText'),
+        presetSelect: document.getElementById('presetSelect'),
+        btnStart: document.getElementById('btnStart'),
+        btnPause: document.getElementById('btnPause'),
+        btnReset: document.getElementById('btnReset'),
+        btnSound: document.getElementById('btnSound'),
+        btnNewUnit: document.getElementById('btnNewUnit'),
+        btnOpenData: document.getElementById('btnOpenData'),
+        btnAddRed: document.getElementById('btnAddRed'),
+        btnAddBlue: document.getElementById('btnAddBlue'),
+        btnClearArena: document.getElementById('btnClearArena'),
+        btnClearLog: document.getElementById('btnClearLog'),
+        btnRematch: document.getElementById('btnRematch'),
+        redCards: document.getElementById('redCards'),
+        blueCards: document.getElementById('blueCards'),
+        redCountLabel: document.getElementById('redCountLabel'),
+        blueCountLabel: document.getElementById('blueCountLabel'),
+        hudRound: document.getElementById('hudRound'),
+        hudDist: document.getElementById('hudDist'),
+        hudRedAlive: document.getElementById('hudRedAlive'),
+        hudBlueAlive: document.getElementById('hudBlueAlive'),
+        hudStatus: document.getElementById('hudStatus'),
+        turnBanner: document.getElementById('turnBanner'),
+        victoryBanner: document.getElementById('victoryBanner'),
+        victoryText: document.getElementById('victoryText'),
+        logBody: document.getElementById('logBody'),
+        statCrits: document.getElementById('statCrits'),
+        statImpales: document.getElementById('statImpales'),
+        statMalfs: document.getElementById('statMalfs'),
+        statKills: document.getElementById('statKills'),
+        unitDialog: document.getElementById('unitDialog'),
+        unitDialogTitle: document.getElementById('unitDialogTitle'),
+        unitForm: document.getElementById('unitForm'),
+        ufEditId: document.getElementById('ufEditId'),
+        ufName: document.getElementById('ufName'),
+        ufTeam: document.getElementById('ufTeam'),
+        ufHp: document.getElementById('ufHp'),
+        ufSan: document.getElementById('ufSan'),
+        ufArmor: document.getElementById('ufArmor'),
+        ufDex: document.getElementById('ufDex'),
+        ufSkill: document.getElementById('ufSkill'),
+        ufDb: document.getElementById('ufDb'),
+        ufIcon: document.getElementById('ufIcon'),
+        ufSpecial: document.getElementById('ufSpecial'),
+        ufWeaponCat: document.getElementById('ufWeaponCat'),
+        ufWeaponSearch: document.getElementById('ufWeaponSearch'),
+        ufWeaponSelect: document.getElementById('ufWeaponSelect'),
+        ufWeaponSpec: document.getElementById('ufWeaponSpec'),
+        customWeaponFields: document.getElementById('customWeaponFields'),
+        cwName: document.getElementById('cwName'),
+        cwExpr: document.getElementById('cwExpr'),
+        cwImpale: document.getElementById('cwImpale'),
+        cwAttacks: document.getElementById('cwAttacks'),
+        cwAmmo: document.getElementById('cwAmmo'),
+        dataDialog: document.getElementById('dataDialog'),
+        dataDialogStatus: document.getElementById('dataDialogStatus'),
+        dataOpMsg: document.getElementById('dataOpMsg'),
+        jsonFileInput: document.getElementById('jsonFileInput'),
+        jsonPasteArea: document.getElementById('jsonPasteArea'),
+        dataTableSearch: document.getElementById('dataTableSearch'),
+        dataTableBody: document.getElementById('dataTableBody'),
+        btnUseDriveNative: document.getElementById('btnUseDriveNative'),
+        btnUseFallback: document.getElementById('btnUseFallback'),
+        btnTryFetchDrive: document.getElementById('btnTryFetchDrive'),
+        btnParsePaste: document.getElementById('btnParsePaste')
+      };
+
+      /* ================= 3. 无损数据源加载与管理 ================= */
+      const isEmptyVal = (v) => v === null || v === undefined || String(v).trim() === '' || String(v).trim() === '——';
+      const dispVal = (v) => (isEmptyVal(v) ? '—' : String(v));
+
+      function loadWeaponsDataset(rawList, mode, label) {
+        if (!Array.isArray(rawList) || rawList.length === 0) {
+          throw new Error('JSON 必须是非空武器数组');
+        }
+        // 严格只读冻结原始对象，严禁删改或重算原有字段
+        const frozen = rawList.filter(item => item && typeof item === 'object' && !isEmptyVal(item.name)).map(item => Object.freeze(item));
+        if (!frozen.length) throw new Error('未找到包含有效 name 字段的武器条目');
+
+        // 仅在独立 WeakMap 中推断展示分类（用于处理表格合并单元格造成的 type: null）
+        const catMap = new WeakMap();
+        const catSet = new Set();
+        let currentCat = '';
+        for (const w of frozen) {
+          if (!isEmptyVal(w.type)) currentCat = String(w.type).trim();
+          const cat = currentCat || (!isEmptyVal(w.skill) ? String(w.skill) : '未分类');
+          catMap.set(w, cat);
+          catSet.add(cat);
+        }
+
+        state.dataSource = { mode, label, weapons: frozen, categoryMap: catMap, categories: [...catSet] };
+
+        const badgeClass = mode === 'drive' ? 'source-badge' : (mode === 'fallback' ? 'source-badge fallback' : 'source-badge custom');
+        els.sourceBadge.className = badgeClass;
+        els.sourceBadgeText.textContent = `${label} (${frozen.length}件)`;
+        els.dataDialogStatus.textContent = `${label} · 共 ${frozen.length} 条武器数据`;
+        els.dataDialogStatus.style.color = mode === 'drive' ? 'var(--neon-green)' : (mode === 'fallback' ? 'var(--amber)' : 'var(--blue-accent)');
+
+        console.info(`[CoC 7e 模拟器] 当前武器数据源: ${label} (mode=${mode}, 共 ${frozen.length} 条记录)`);
+        populateWeaponCategoryFilter();
+        renderDataPreviewTable();
+        populatePresetDropdown();
+      }
+
+      function findWeaponByKeyword(keywords) {
+        const list = state.dataSource.weapons;
+        for (const kw of keywords) {
+          const hit = list.find(w => String(w.name).toLowerCase().includes(kw.toLowerCase()));
+          if (hit) return hit;
+        }
+        return list[0] || null;
+      }
+
+      /* ================= 4. Web Audio API 程序化音效 ================= */
+      let audioCtx = null;
+      let noiseBuf = null;
+
+      function ensureAudio() {
+        if (!state.soundEnabled) return null;
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return null;
+          audioCtx = new Ctx();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        if (!noiseBuf) {
+          noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.6, audioCtx.sampleRate);
+          const data = noiseBuf.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        }
+        return audioCtx;
+      }
+
+      function playNoise(ctx, dur, filterType, freq, vol, delay = 0) {
+        const now = ctx.currentTime + delay;
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuf;
+        const filter = ctx.createBiquadFilter();
+        filter.type = filterType;
+        filter.frequency.setValueAtTime(freq, now);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(filter).connect(gain).connect(ctx.destination);
+        src.start(now);
+        src.stop(now + dur);
+      }
+
+      function playTone(ctx, f1, f2, dur, wave, vol, delay = 0) {
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(f1, now);
+        if (f2 !== f1) osc.frequency.exponentialRampToValueAtTime(Math.max(18, f2), now + dur);
+        gain.gain.setValueAtTime(vol, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+      }
+
+      function playSfx(type, count = 1) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        if (type === 'gunshot') {
+          const shots = Math.min(4, Math.max(1, count));
+          for (let i = 0; i < shots; i++) {
+            playNoise(ctx, 0.08, 'bandpass', 1500, 0.14, i * 0.065);
+            playTone(ctx, 260, 65, 0.07, 'sawtooth', 0.06, i * 0.065);
+          }
+        } else if (type === 'shotgun') {
+          playNoise(ctx, 0.22, 'lowpass', 950, 0.22);
+          playTone(ctx, 160, 42, 0.19, 'triangle', 0.12);
+        } else if (type === 'cannon') {
+          playTone(ctx, 115, 24, 0.45, 'sawtooth', 0.16);
+          playTone(ctx, 75, 22, 0.48, 'sine', 0.18, 0.02);
+          playNoise(ctx, 0.46, 'lowpass', 360, 0.26, 0.01);
+        } else if (type === 'jam') {
+          playTone(ctx, 980, 420, 0.055, 'square', 0.07);
+          playTone(ctx, 560, 290, 0.065, 'triangle', 0.06, 0.06);
+        } else if (type === 'reload') {
+          playTone(ctx, 640, 780, 0.04, 'triangle', 0.05);
+          playTone(ctx, 880, 520, 0.05, 'square', 0.045, 0.07);
+        } else if (type === 'crit') {
+          playTone(ctx, 523, 523, 0.09, 'triangle', 0.08, 0);
+          playTone(ctx, 659, 659, 0.09, 'triangle', 0.08, 0.07);
+          playTone(ctx, 784, 784, 0.09, 'triangle', 0.08, 0.14);
+          playTone(ctx, 1046, 1046, 0.22, 'triangle', 0.09, 0.21);
+        } else if (type === 'impale') {
+          playTone(ctx, 720, 190, 0.16, 'sawtooth', 0.08);
+          playNoise(ctx, 0.1, 'highpass', 1800, 0.09);
+        } else if (type === 'fumble') {
+          playTone(ctx, 290, 110, 0.18, 'sawtooth', 0.08);
+          playTone(ctx, 175, 58, 0.24, 'square', 0.07, 0.12);
+        } else if (type === 'melee') {
+          playNoise(ctx, 0.09, 'bandpass', 650, 0.11);
+          playTone(ctx, 190, 75, 0.1, 'triangle', 0.07);
+        } else if (type === 'miss') {
+          playTone(ctx, 320, 210, 0.06, 'sine', 0.03);
+        } else if (type === 'madness') {
+          playTone(ctx, 430, 270, 0.14, 'sawtooth', 0.06);
+          playTone(ctx, 310, 560, 0.2, 'sawtooth', 0.06, 0.11);
+        } else if (type === 'kill') {
+          playTone(ctx, 170, 44, 0.3, 'square', 0.08);
+        } else if (type === 'victory') {
+          [440, 554, 659, 880].forEach((f, idx) => playTone(ctx, f, f, idx === 3 ? 0.3 : 0.1, 'triangle', 0.07, idx * 0.1));
+        }
+      }
+
+      /* ================= 5. CoC 7e 骰子、距离、弹药、故障解析器 ================= */
+      const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+
+      function parseSimpleDice(raw) {
+        if (isEmptyVal(raw)) return null;
+        const cleaned = String(raw).replace(/[＋]/g, '+').replace(/[－]/g, '-').replace(/[Ｄｄ]/g, 'd').replace(/\s+/g, '').toLowerCase();
+        const tokens = cleaned.match(/[+-]?(?:\d*d\d+|\d+)/g);
+        if (!tokens || tokens.join('') !== cleaned) return null;
+        const terms = [];
+        for (const tok of tokens) {
+          let sign = 1, body = tok;
+          if (body.startsWith('+')) body = body.slice(1);
+          else if (body.startsWith('-')) { sign = -1; body = body.slice(1); }
+          if (body.includes('d')) {
+            const [cS, sS] = body.split('d');
+            const count = cS === '' ? 1 : parseInt(cS, 10);
+            const sides = parseInt(sS, 10);
+            if (!Number.isFinite(count) || !Number.isFinite(sides) || count < 1 || count > 100 || sides < 1 || sides > 1000) return null;
+            terms.push({ type: 'dice', sign, count, sides });
+          } else {
+            const value = parseInt(body, 10);
+            if (!Number.isFinite(value)) return null;
+            terms.push({ type: 'flat', sign, value });
+          }
+        }
+        const min = terms.reduce((a, t) => a + t.sign * (t.type === 'dice' ? t.count : t.value), 0);
+        const max = terms.reduce((a, t) => a + t.sign * (t.type === 'dice' ? t.count * t.sides : t.value), 0);
+        return {
+          expr: cleaned, min, max,
+          roll() {
+            let total = 0;
+            const parts = [];
+            for (const t of terms) {
+              const p = parts.length === 0 ? (t.sign < 0 ? '-' : '') : (t.sign < 0 ? '-' : '+');
+              if (t.type === 'dice') {
+                let s = 0; const rList = [];
+                for (let i = 0; i < t.count; i++) { const r = randInt(1, t.sides); rList.push(r); s += r; }
+                total += t.sign * s;
+                parts.push(t.count <= 4 ? `${p}[${rList.join(',')}]` : `${p}${t.count}d${t.sides}(${s})`);
+              } else {
+                total += t.sign * t.value;
+                parts.push(`${p}${t.value}`);
+              }
+            }
+            return { total, detail: parts.join('') };
+          }
+        };
+      }
+
+      // 判断 damage 是否为霰弹枪式多段距离伤害（如 4D6/2D6/1D6、4D6/1D6），排除爆炸半径（如 10D10/2码）
+      function extractMultiRangeTiers(weapon) {
+        if (!weapon || isEmptyVal(weapon.damage)) return null;
+        const raw = String(weapon.damage).trim();
+        if (!raw.includes('/')) return null;
+        const parts = raw.split('/').map(s => s.trim()).filter(Boolean);
+        if (parts.length < 2) return null;
+        if (parts.some(p => /码|英尺|米|m$/i.test(p))) return null;
+        if (parts.every(p => parseSimpleDice(p) !== null)) return parts;
+        return null;
+      }
+
+      function getActiveDamageSpec(weapon, distanceMode) {
+        const dmgText = isEmptyVal(weapon?.damage) ? '' : String(weapon.damage);
+        const hasBurn = dmgText.includes('燃烧');
+        const hasStun = dmgText.includes('眩晕');
+
+        // 1. 含 / 的多段距离伤害优先按顶部交战距离取档
+        const tiers = extractMultiRangeTiers(weapon);
+        if (tiers) {
+          const idx = distanceMode === 'near' ? 0 : (distanceMode === 'mid' ? 1 : Math.min(2, tiers.length - 1));
+          return { expr: tiers[idx], isRangedTier: true, tierLabel: ['近距档', '中距档', '远距档'][idx] || '远距档', hasBurn, hasStun, specialOnly: false };
+        }
+        // 2. 否则优先使用 dmg_expr（兼容 [DB] / [DB]/2）
+        if (!isEmptyVal(weapon?.dmg_expr)) {
+          return { expr: String(weapon.dmg_expr).trim(), isRangedTier: false, tierLabel: '', hasBurn, hasStun, specialOnly: false };
+        }
+        // 3. 如催泪瓦斯（dmg_expr: null, damage: "眩晕"）
+        if (hasStun || hasBurn) {
+          return { expr: '0', isRangedTier: false, tierLabel: '', hasBurn, hasStun, specialOnly: true };
+        }
+        // 4. 回退尝试解析 damage 去后缀
+        const cleaned = dmgText.replace(/\/\d+码/g, '').replace(/\+燃烧|\+眩晕/g, '').trim();
+        return { expr: cleaned || '1D3', isRangedTier: false, tierLabel: '', hasBurn, hasStun, specialOnly: false };
+      }
+
+      function evalDamageExpr(exprStr, dbStr = '0') {
+        const raw = String(exprStr || '0').replace(/\s+/g, '');
+        if (raw === '0') return { max: 0, roll: () => ({ total: 0, detail: '0' }) };
+
+        let hasHalfDb = false;
+        let hasFullDb = false;
+        let baseStr = raw
+          .replace(/\+?\[DB\]\/2/gi, () => { hasHalfDb = true; return ''; })
+          .replace(/\+?半DB/gi, () => { hasHalfDb = true; return ''; })
+          .replace(/\+?\[DB\]/gi, () => { hasFullDb = true; return ''; })
+          .replace(/\+?DB/gi, () => { hasFullDb = true; return ''; });
+
+        if (baseStr.startsWith('+')) baseStr = baseStr.slice(1);
+        const baseDice = baseStr ? parseSimpleDice(baseStr) : null;
+        const dbDice = parseSimpleDice(isEmptyVal(dbStr) ? '0' : String(dbStr));
+
+        const computeDbMax = () => {
+          if (!dbDice) return 0;
+          if (hasHalfDb) return Math.trunc(dbDice.max / 2);
+          if (hasFullDb) return dbDice.max;
+          return 0;
+        };
+
+        const weaponMax = baseDice ? Math.max(0, baseDice.max) : 0;
+        const max = Math.max(0, weaponMax + computeDbMax());
+
+        return {
+          max,
+          roll() {
+            const b = baseDice ? baseDice.roll() : { total: 0, detail: '0' };
+            let total = b.total;
+            let detail = b.detail;
+            if (dbDice && (hasFullDb || hasHalfDb)) {
+              const d = dbDice.roll();
+              const applied = hasHalfDb ? Math.trunc(d.total / 2) : d.total;
+              if (applied !== 0) {
+                total += applied;
+                detail += `${applied >= 0 ? '+' : ''}${applied}(${hasHalfDb ? '半DB' : 'DB'})`;
+              }
+            }
+            return { total: Math.max(0, total), detail };
+          }
+        };
+      }
+
+      function parseAmmoInfo(ammoVal) {
+        if (isEmptyVal(ammoVal)) return { maxAmmo: null, singleUse: false, label: '无限' };
+        const s = String(ammoVal).trim();
+        if (s === '自动上弹') return { maxAmmo: null, singleUse: false, label: '自动上弹' };
+        if (s === '一次性') return { maxAmmo: 1, singleUse: true, label: '一次性' };
+        if (s === '独立装弹') return { maxAmmo: 1, singleUse: false, label: '独立装弹(1)' };
+        if (s.includes('/')) {
+          const nums = s.split('/').map(n => parseInt(n, 10)).filter(n => Number.isFinite(n) && n > 0);
+          if (nums.length) {
+            const cap = nums[nums.length - 1];
+            return { maxAmmo: cap, singleUse: false, label: `${cap} (${s})` };
+          }
+        }
+        const m = s.match(/\d+/);
+        if (m) return { maxAmmo: Math.max(1, parseInt(m[0], 10)), singleUse: false, label: s };
+        return { maxAmmo: null, singleUse: false, label: s };
+      }
+
+      function parseAttackProfile(attacksVal) {
+        if (isEmptyVal(attacksVal)) return { mode: 'single', shots: 1, cooldown: 0 };
+        const s = String(attacksVal).trim();
+        if (s.includes('全自动')) return { mode: 'auto', shots: 1, cooldown: 0 };
+        if (s.includes('3连射') || s.includes('连射')) return { mode: 'burst3', shots: 3, cooldown: 0 };
+        if (/^1\s*or\s*2$/i.test(s)) return { mode: 'double', shots: 2, cooldown: 0 };
+        const frac = s.match(/^1\/(\d+)$/);
+        if (frac) return { mode: 'slow', shots: 1, cooldown: Math.max(1, parseInt(frac[1], 10) - 1) };
+        const rapid = s.match(/^1\((\d+)\)$/);
+        if (rapid) return { mode: 'rapid', shots: Math.min(3, parseInt(rapid[1], 10)), cooldown: 0 };
+        if (s === '2') return { mode: 'multi', shots: 2, cooldown: 0 };
+        return { mode: 'single', shots: 1, cooldown: 0 };
+      }
+
+      function parseMalfunctionNum(malfVal) {
+        if (isEmptyVal(malfVal)) return null;
+        const n = Number(String(malfVal).trim());
+        return Number.isFinite(n) ? n : null;
+      }
+
+      // 故障类型判定：左轮/双管/栓动为哑弹（下回合重扣）；自动/杠杆/泵动/机枪为卡壳（排障1回合）
+      function getMalfunctionKind(weapon) {
+        const name = String(weapon?.name || '');
+        const ammo = String(weapon?.ammo || '');
+        if (/左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(name) || ammo === '独立装弹') {
+          return 'misfire';
+        }
+        return 'jam';
+      }
+
+      function getWeaponAudioType(weapon) {
+        const name = String(weapon?.name || '');
+        const skill = String(weapon?.skill || '');
+        const cat = state.dataSource.categoryMap.get(weapon) || '';
+        if (/炮|榴弹|炸弹|炸药|地雷|迫击炮|手榴弹|反坦克/.test(name) || skill === '炮术' || skill === '重武器' || skill === '爆破') return 'cannon';
+        if (/霰弹/.test(name) || cat === '霰弹枪') return 'shotgun';
+        if (/枪|步枪|手枪|冲锋|机枪|加特林|巴雷特|马格南|格洛克|沙漠之鹰|AK|M16|M4|MP5|AUG|FAL|贝雷塔|乌兹|汤普森|加兰德|SKS/.test(name) || ['手枪', '步枪/霰弹枪', '冲锋枪', '机枪'].includes(skill)) return 'gunshot';
+        return 'melee';
+      }
+
+      /* ================= 6. 预置单位模板（6大要求单位） ================= */
+      function getPresetDefinitions() {
+        const wAK = findWeaponByKeyword(['AK-47', 'AKM']);
+        const wShotgun = findWeaponByKeyword(['12 号霰弹枪(泵动)', '12 号霰弹枪', 'MP5']);
+        const wTank = findWeaponByKeyword(['120mm坦克炮', '坦克炮']);
+
+        return [
+          {
+            key: 'ak_investigator',
+            name: '持AK-47调查员',
+            icon: '🕵️',
+            maxHp: 12, maxSan: 60, armor: 0, dex: 65, skill: 60, db: '0',
+            special: 'none',
+            weapon: wAK
+          },
+          {
+            key: 'swat_officer',
+            name: '防弹背心特警',
+            icon: '👮',
+            maxHp: 14, maxSan: 65, armor: 6, dex: 60, skill: 70, db: '+1D4',
+            special: 'none',
+            weapon: wShotgun
+          },
+          {
+            key: 'tank_120mm',
+            name: '120mm坦克炮装甲车',
+            icon: 'TANK_SVG',
+            maxHp: 80, maxSan: null, armor: 15, dex: 40, skill: 75, db: '0',
+            special: 'none',
+            weapon: wTank
+          },
+          {
+            key: 'ghoul',
+            name: '食尸鬼',
+            icon: '🧟',
+            maxHp: 13, maxSan: null, armor: 0, dex: 65, skill: 55, db: '+1D4',
+            special: 'none',
+            weapon: Object.freeze({ name: '食尸鬼利爪与撕咬', skill: '斗殴', damage: '1D6+DB', dmg_expr: '1D6+[DB]', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '天然武器' })
+          },
+          {
+            key: 'cultist',
+            name: '邪教徒（帕祖祖之怒）',
+            icon: '🧙',
+            maxHp: 10, maxSan: 12, armor: 0, dex: 50, skill: 50, db: '0',
+            special: 'cultist',
+            weapon: Object.freeze({ name: '帕祖祖之怒 / 石化术', skill: '克苏鲁神话', damage: '3D6', dmg_expr: '3D6', range: '30码', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '禁忌法术', price: '——', year: null, type: '法术' })
+          },
+          {
+            key: 'shoggoth',
+            name: '修格斯',
+            icon: '🐙',
+            maxHp: 60, maxSan: null, armor: 3, dex: 55, skill: 70, db: '+4D6',
+            special: 'shoggoth',
+            weapon: Object.freeze({ name: '原生质触须碾压', skill: '斗殴', damage: '4D6', dmg_expr: '4D6', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '旧日造物' })
+          }
+        ];
+      }
+
+      function createUnit(cfg, team) {
+        const same = state.units.filter(u => u.team === team && u.baseName === cfg.name).length;
+        const ammoInfo = parseAmmoInfo(cfg.weapon?.ammo);
+        return {
+          id: `u_${state.nextUid++}`,
+          team,
+          baseName: cfg.name,
+          name: same > 0 ? `${cfg.name} #${same + 1}` : cfg.name,
+          icon: cfg.icon || '⚔️',
+          maxHp: cfg.maxHp, hp: cfg.maxHp,
+          maxSan: cfg.maxSan, san: cfg.maxSan,
+          armor: cfg.armor, dex: cfg.dex, skill: cfg.skill, db: cfg.db || '0',
+          special: cfg.special || 'none',
+          weapon: cfg.weapon,
+          maxAmmo: ammoInfo.maxAmmo,
+          ammo: ammoInfo.maxAmmo,
+          singleUseAmmo: ammoInfo.singleUse,
+          alive: true, acting: false,
+          jammed: false, misfire: false, insane: false,
+          majorWound: false, stunned: false, suppressed: false,
+          burnTurns: 0, reloadCooldown: 0
+        };
+      }
+
+      function addPresetUnit(presetKey, team, silent = false) {
+        if (state.running) return;
+        const def = getPresetDefinitions().find(p => p.key === presetKey);
+        if (!def) return;
+        const u = createUnit(def, team);
+        state.units.push(u);
+        if (!silent) {
+          renderArena();
+          updateHud();
+          appendLog('system', `部署 [${team === 'red' ? '红方' : '蓝方'}] ${u.name}｜武器：${u.weapon?.name || '徒手'}（HP:${u.maxHp} 护甲:${u.armor} DEX:${u.dex} 技能:${u.skill}%）`);
+        }
+      }
+
+      function loadScenario(key) {
+        if (state.running) return;
+        state.units = [];
+        state.round = 0;
+        resetStats();
+        hideVictory();
+
+        if (key === 'default') {
+          addPresetUnit('ak_investigator', 'red', true);
+          addPresetUnit('swat_officer', 'red', true);
+          addPresetUnit('tank_120mm', 'red', true);
+          addPresetUnit('ghoul', 'blue', true);
+          addPresetUnit('cultist', 'blue', true);
+          addPresetUnit('shoggoth', 'blue', true);
+          clearLog();
+          appendLog('system', '剧本已加载：经典全员混战（AK调查员 + 防弹特警 + 120mm装甲车 vs 食尸鬼 + 邪教徒 + 修格斯）。');
+        } else if (key === 'swat_ak_vs_shoggoth') {
+          addPresetUnit('swat_officer', 'red', true);
+          addPresetUnit('swat_officer', 'red', true);
+          for (let i = 0; i < 4; i++) addPresetUnit('ak_investigator', 'red', true);
+          addPresetUnit('shoggoth', 'blue', true);
+          clearLog();
+          appendLog('system', '剧本已加载：火力压制演习（2名霰弹防弹特警 + 4名AK调查员 vs 修格斯）。');
+        } else if (key === 'tank_vs_mythos') {
+          addPresetUnit('tank_120mm', 'red', true);
+          addPresetUnit('shoggoth', 'blue', true);
+          addPresetUnit('ghoul', 'blue', true);
+          addPresetUnit('cultist', 'blue', true);
+          clearLog();
+          appendLog('system', '剧本已加载：120mm 坦克炮装甲车 单挑 神话小队！');
+        } else if (key === 'cultist_chaos') {
+          for (let i = 0; i < 3; i++) addPresetUnit('cultist', 'red', true);
+          for (let i = 0; i < 3; i++) addPresetUnit('cultist', 'blue', true);
+          clearLog();
+          appendLog('system', '剧本已加载：6名邪教徒互丢法术，理智归零后将全员发疯乱打！');
+        }
+        els.turnBanner.textContent = '待命 // 点击「开始」推演，或点卡片「✎」更换 104 件武器库装备';
+        renderArena();
+        updateHud();
+      }
+
+      /* ================= 7. UI 渲染 ================= */
+      const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+      function populatePresetDropdown() {
+        els.presetSelect.innerHTML = '';
+        for (const p of getPresetDefinitions()) {
+          const opt = document.createElement('option');
+          opt.value = p.key;
+          const ic = p.icon === 'TANK_SVG' ? '🛡️' : p.icon;
+          opt.textContent = `${ic} ${p.name} [${p.weapon?.name || '无'} | HP:${p.maxHp} 甲:${p.armor} DEX:${p.dex}]`;
+          els.presetSelect.appendChild(opt);
+        }
+      }
+
+      function isUnitDying(u) {
+        return u.alive && u.hp > 0 && (u.hp <= 2 || (u.hp / u.maxHp) <= 0.2);
+      }
+
+      function buildUnitTags(u) {
+        const tags = [];
+        if (!u.alive) {
+          tags.push('<span class="tag dead">☠ 已阵亡</span>');
+        } else {
+          if (u.acting) tags.push('<span class="tag acting">▶ 行动中</span>');
+          if (u.jammed) tags.push('<span class="tag jam">🔧 卡壳(需排障)</span>');
+          if (u.misfire) tags.push('<span class="tag misfire">⚡ 哑火</span>');
+          if (u.insane) tags.push('<span class="tag insane">🌀 疯狂乱打</span>');
+          if (u.majorWound) tags.push('<span class="tag wound">🩸 重伤</span>');
+          if (isUnitDying(u)) tags.push('<span class="tag dying">💀 濒死</span>');
+          if (u.suppressed) tags.push('<span class="tag status">⚠ 强力压制</span>');
+          if (u.stunned) tags.push('<span class="tag status">⚡ 眩晕</span>');
+          if (u.burnTurns > 0) tags.push(`<span class="tag wound">🔥 燃烧(${u.burnTurns})</span>`);
+          if (u.reloadCooldown > 0) tags.push(`<span class="tag status">⏳ 装填(${u.reloadCooldown})</span>`);
+        }
+        tags.push(`<span class="tag armor">🛡 护甲 ${u.armor}</span>`);
+        if (u.db && u.db !== '0') tags.push(`<span class="tag">DB ${escapeHtml(u.db)}</span>`);
+        return tags.join('');
+      }
+
+      function renderUnitCard(u) {
+        const card = document.createElement('article');
+        card.className = `unit-card team-${u.team}${u.alive ? '' : ' is-dead'}${u.acting ? ' is-acting' : ''}${u.insane && u.alive ? ' is-insane' : ''}`;
+        card.dataset.unitId = u.id;
+
+        const hpPct = Math.max(0, Math.min(100, (u.hp / u.maxHp) * 100));
+        const hpClass = hpPct > 55 ? 'hp-high' : (hpPct > 25 ? 'hp-mid' : 'hp-low');
+        const avatarHtml = u.icon === 'TANK_SVG' ? TANK_SVG : escapeHtml(u.icon);
+        const dmgSpec = getActiveDamageSpec(u.weapon, state.distance);
+        const ammoDisplay = u.maxAmmo === null ? '∞' : `${u.ammo}/${u.maxAmmo}`;
+
+        const sanBlock = u.maxSan !== null ? `
+          <div class="bar-block">
+            <div class="bar-label-row"><span style="color:#c084fc;">SAN</span><span class="san-text">${u.san} / ${u.maxSan}</span></div>
+            <div class="bar-track san-track"><div class="bar-fill san" style="width:${u.maxSan > 0 ? Math.max(0, (u.san / u.maxSan) * 100) : 0}%"></div></div>
+          </div>` : '';
+
+        card.innerHTML = `
+          <div class="float-layer"></div>
+          <div class="unit-top">
+            <div class="unit-avatar">${avatarHtml}</div>
+            <div class="unit-meta">
+              <div class="unit-name-row">
+                <span class="unit-name" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
+                <span class="unit-card-actions">
+                  <button type="button" class="icon-btn" data-edit="${u.id}" title="编辑单位与武器" ${state.running ? 'disabled' : ''}>✎</button>
+                  <button type="button" class="icon-btn del" data-remove="${u.id}" title="移除单位" ${state.running ? 'disabled' : ''}>✕</button>
+                </span>
+              </div>
+              <div class="unit-stats-line">
+                <span>DEX <strong>${u.dex}</strong></span>
+                <span>技 <strong>${u.skill}%</strong></span>
+                <span>伤 <strong class="dmg-expr-txt">${escapeHtml(dmgSpec.expr)}${dmgSpec.isRangedTier ? `(${dmgSpec.tierLabel[0]})` : ''}</strong></span>
+                <span>贯 <strong>${dispVal(u.weapon?.impale)}</strong></span>
+              </div>
+            </div>
+          </div>
+          <div class="unit-weapon-line">
+            <span class="weapon-name-txt" title="${escapeHtml(u.weapon?.name || '')}">🔫 ${escapeHtml(u.weapon?.name || '徒手')}</span>
+            <span class="ammo-txt${u.maxAmmo !== null && u.ammo <= 0 ? ' empty' : ''}">弹药 ${ammoDisplay}</span>
+          </div>
+          <div class="bar-block">
+            <div class="bar-label-row"><span>HP</span><span class="hp-text">${u.hp} / ${u.maxHp}</span></div>
+            <div class="bar-track"><div class="bar-fill ${hpClass}" style="width:${hpPct}%"></div></div>
+          </div>
+          ${sanBlock}
+          <div class="unit-tags">${buildUnitTags(u)}</div>`;
+        return card;
+      }
+
+      function renderArena() {
+        const red = state.units.filter(u => u.team === 'red');
+        const blue = state.units.filter(u => u.team === 'blue');
+        els.redCards.innerHTML = '';
+        els.blueCards.innerHTML = '';
+        if (!red.length) els.redCards.innerHTML = '<div class="empty-slot">红方暂无单位，请部署或新建</div>';
+        else red.forEach(u => els.redCards.appendChild(renderUnitCard(u)));
+        if (!blue.length) els.blueCards.innerHTML = '<div class="empty-slot">蓝方暂无单位，请部署或新建</div>';
+        else blue.forEach(u => els.blueCards.appendChild(renderUnitCard(u)));
+        els.redCountLabel.textContent = `${red.length} 单位`;
+        els.blueCountLabel.textContent = `${blue.length} 单位`;
+      }
+
+      function syncUnitCard(u) {
+        const card = document.querySelector(`.unit-card[data-unit-id="${u.id}"]`);
+        if (!card) return;
+        card.classList.toggle('is-dead', !u.alive);
+        card.classList.toggle('is-acting', u.acting && u.alive);
+        card.classList.toggle('is-insane', u.insane && u.alive);
+
+        const hpPct = Math.max(0, Math.min(100, (u.hp / u.maxHp) * 100));
+        const hpFill = card.querySelector('.bar-fill:not(.san)');
+        if (hpFill) {
+          hpFill.style.width = `${hpPct}%`;
+          hpFill.className = `bar-fill ${hpPct > 55 ? 'hp-high' : (hpPct > 25 ? 'hp-mid' : 'hp-low')}`;
+        }
+        const hpText = card.querySelector('.hp-text');
+        if (hpText) hpText.textContent = `${u.hp} / ${u.maxHp}`;
+
+        if (u.maxSan !== null) {
+          const sf = card.querySelector('.bar-fill.san');
+          if (sf) sf.style.width = `${u.maxSan > 0 ? Math.max(0, (u.san / u.maxSan) * 100) : 0}%`;
+          const st = card.querySelector('.san-text');
+          if (st) st.textContent = `${u.san} / ${u.maxSan}`;
+        }
+
+        const ammoEl = card.querySelector('.ammo-txt');
+        if (ammoEl) {
+          ammoEl.textContent = `弹药 ${u.maxAmmo === null ? '∞' : `${u.ammo}/${u.maxAmmo}`}`;
+          ammoEl.classList.toggle('empty', u.maxAmmo !== null && u.ammo <= 0);
+        }
+        const dmgEl = card.querySelector('.dmg-expr-txt');
+        if (dmgEl) {
+          const spec = getActiveDamageSpec(u.weapon, state.distance);
+          dmgEl.textContent = `${spec.expr}${spec.isRangedTier ? `(${spec.tierLabel[0]})` : ''}`;
+        }
+        const tagsEl = card.querySelector('.unit-tags');
+        if (tagsEl) tagsEl.innerHTML = buildUnitTags(u);
+      }
+
+      function updateHud() {
+        const rAll = state.units.filter(u => u.team === 'red');
+        const bAll = state.units.filter(u => u.team === 'blue');
+        const rAlive = rAll.filter(u => u.alive).length;
+        const bAlive = bAll.filter(u => u.alive).length;
+
+        els.hudRound.textContent = String(state.round).padStart(2, '0');
+        els.hudDist.textContent = DIST_LABELS[state.distance];
+        els.hudRedAlive.textContent = `${rAlive}/${rAll.length}`;
+        els.hudBlueAlive.textContent = `${bAlive}/${bAll.length}`;
+        els.hudStatus.textContent = state.running ? (state.paused ? 'PAUSED' : 'COMBAT') : 'STANDBY';
+        els.hudStatus.className = `hud-val ${state.running ? (state.paused ? 'amber' : 'red') : ''}`;
+
+        els.statCrits.textContent = `大成功: ${state.stats.crits}`;
+        els.statImpales.textContent = `贯穿: ${state.stats.impales}`;
+        els.statMalfs.textContent = `故障/大失败: ${state.stats.malfs}`;
+        els.statKills.textContent = `阵亡: ${state.stats.kills}`;
+
+        const locked = state.running;
+        els.btnStart.disabled = locked || rAlive === 0 || bAlive === 0;
+        els.btnPause.disabled = !locked;
+        els.btnPause.textContent = state.paused ? '▶ 继续' : '⏸ 暂停';
+        els.btnAddRed.disabled = locked;
+        els.btnAddBlue.disabled = locked;
+        els.btnClearArena.disabled = locked;
+        els.btnNewUnit.disabled = locked;
+        document.querySelectorAll('.chip-btn, .icon-btn').forEach(b => { b.disabled = locked; });
+      }
+
+      /* ================= 8. 特效与战报 ================= */
+      const getCardEl = (id) => document.querySelector(`.unit-card[data-unit-id="${id}"]`);
+
+      function triggerClassAnim(el, cls, ms) {
+        if (!el) return;
+        el.classList.remove(cls);
+        void el.offsetWidth;
+        el.classList.add(cls);
+        setTimeout(() => el.classList.remove(cls), Math.max(70, ms / state.speed));
+      }
+
+      const triggerShake = (heavy = false) => triggerClassAnim(els.arenaPanel, heavy ? 'shake-heavy' : 'shake-light', heavy ? 460 : 290);
+
+      function spawnFloatText(unitId, text, variant = 'dmg') {
+        const layer = getCardEl(unitId)?.querySelector('.float-layer');
+        if (!layer) return;
+        const el = document.createElement('div');
+        el.className = `float-text ${variant}`;
+        el.textContent = text;
+        el.style.left = `calc(50% + ${randInt(-20, 20)}px)`;
+        layer.appendChild(el);
+        setTimeout(() => el.remove(), Math.max(300, 950 / state.speed));
+      }
+
+      function appendLog(type, text) {
+        const line = document.createElement('div');
+        line.className = `log-line ${type}`;
+        const tag = state.round > 0 ? `[R${String(state.round).padStart(2, '0')}]` : '[SYS]';
+        line.innerHTML = `<span class="log-time">${tag}</span><span class="log-msg">${escapeHtml(text)}</span>`;
+        els.logBody.appendChild(line);
+        while (els.logBody.childElementCount > 450) els.logBody.firstElementChild.remove();
+        els.logBody.scrollTop = els.logBody.scrollHeight;
+      }
+
+      const clearLog = () => { els.logBody.innerHTML = ''; };
+      const resetStats = () => { state.stats = { crits: 0, impales: 0, malfs: 0, kills: 0 }; };
+      const showVictory = (t) => { els.victoryText.textContent = t; els.victoryBanner.classList.add('show'); };
+      const hideVictory = () => { els.victoryBanner.classList.remove('show'); };
+
+      /* ================= 9. CoC 7e 完整战斗引擎 ================= */
+      const sleep = (ms, runId) => new Promise((res, rej) => setTimeout(() => (runId !== state.battleRunId ? rej(new Error('ABORT')) : res()), Math.max(35, Math.round(ms / state.speed))));
+      async function waitIfPaused(runId) {
+        while (state.paused) {
+          if (runId !== state.battleRunId) throw new Error('ABORT');
+          await new Promise(r => setTimeout(r, 80));
+        }
+      }
+
+      function checkVictory() {
+        const r = state.units.filter(u => u.team === 'red' && u.alive).length;
+        const b = state.units.filter(u => u.team === 'blue' && u.alive).length;
+        if (r === 0 && b === 0) return 'draw';
+        if (r === 0) return 'blue';
+        if (b === 0) return 'red';
+        return null;
+      }
+
+      const teamTag = (u) => (u.team === 'red' ? '[红]' : '[蓝]');
+
+      function applyDamageToTarget(target, rawDmg, attacker, style = 'dmg', ignoreArmor = false) {
+        const armor = ignoreArmor ? 0 : target.armor;
+        const finalDmg = Math.max(0, rawDmg - armor);
+        const card = getCardEl(target.id);
+
+        if (finalDmg > 0) {
+          target.hp = Math.max(0, target.hp - finalDmg);
+          triggerClassAnim(card, 'hit-flash', 320);
+          const prefix = style === 'crit' ? '★ ' : (style === 'impale' ? '⚔ 贯穿 ' : '');
+          spawnFloatText(target.id, `${prefix}-${finalDmg}`, style);
+
+          // 重伤判定（单次伤害 >= 一半最大生命值）
+          if (target.hp > 0 && !target.majorWound && finalDmg >= Math.ceil(target.maxHp / 2)) {
+            target.majorWound = true;
+            appendLog('blood', `🩸 【重伤】${teamTag(target)}${target.name} 单次承受 ${finalDmg} 点巨额伤害，陷入重伤状态！`);
+          }
+          if (target.hp > 0 && isUnitDying(target)) {
+            appendLog('blood', `💀 【濒死】${teamTag(target)}${target.name} 仅剩 ${target.hp} HP，摇摇欲坠！`);
+          }
+        } else {
+          spawnFloatText(target.id, '🛡 护甲完全抵消(0)', 'block');
+        }
+
+        if (target.hp <= 0 && target.alive) {
+          target.alive = false;
+          target.acting = false;
+          target.suppressed = false;
+          target.stunned = false;
+          target.burnTurns = 0;
+          state.stats.kills++;
+          playSfx('kill');
+          appendLog('blood', `☠ 【阵亡】${teamTag(target)}${target.name} 倒下了！`);
+        }
+        syncUnitCard(target);
+        updateHud();
+        return finalDmg;
+      }
+
+      function applyPostHitEffects(attacker, target, dmgSpec, boosted = false) {
+        if (!target.alive) return;
+        if (dmgSpec.hasBurn) {
+          target.burnTurns = Math.max(target.burnTurns, 2);
+          spawnFloatText(target.id, '🔥 点燃!', 'impale');
+          appendLog('impale', `🔥 ${teamTag(target)}${target.name} 被火焰引燃，将持续灼烧 2 回合！`);
+        }
+        if (dmgSpec.hasStun && Math.random() < (boosted ? 0.85 : 0.6)) {
+          target.stunned = true;
+          spawnFloatText(target.id, '⚡ 眩晕!', 'status');
+          appendLog('amber', `⚡ ${teamTag(target)}${target.name} 遭受电击/催泪效果，陷入眩晕跳过下回合！`);
+        }
+        if (attacker.special === 'shoggoth' && !target.suppressed && Math.random() < (boosted ? 0.6 : 0.35)) {
+          target.suppressed = true;
+          spawnFloatText(target.id, '⚠ 强力压制!', 'status');
+          appendLog('amber', `⚠ 【强力压制】${teamTag(attacker)}${attacker.name} 以庞大原生质碾压 ${teamTag(target)}${target.name}，使其下回合无法行动！`);
+        }
+        syncUnitCard(target);
+      }
+
+      async function executeUnitTurn(unit, runId) {
+        await waitIfPaused(runId);
+        if (!unit.alive) return;
+
+        // 燃烧持续伤害
+        if (unit.burnTurns > 0) {
+          unit.burnTurns--;
+          const burnDmg = randInt(1, 4);
+          appendLog('impale', `🔥 ${teamTag(unit)}${unit.name} 受到持续燃烧伤害 ${burnDmg} 点！`);
+          applyDamageToTarget(unit, burnDmg, null, 'impale', true);
+          if (!unit.alive) return;
+          await sleep(280, runId);
+        }
+
+        // 眩晕 / 压制跳过
+        if (unit.stunned || unit.suppressed) {
+          const reason = unit.suppressed ? '强力压制' : '眩晕';
+          unit.stunned = false;
+          unit.suppressed = false;
+          syncUnitCard(unit);
+          spawnFloatText(unit.id, `跳过(${reason})`, 'status');
+          appendLog('amber', `⚠ ${teamTag(unit)}${unit.name} 处于【${reason}】状态，本回合无法攻击。`);
+          await sleep(520, runId);
+          return;
+        }
+
+        // 慢速装填冷却（如 1/2、1/3、1/4 武器）
+        if (unit.reloadCooldown > 0) {
+          unit.reloadCooldown--;
+          syncUnitCard(unit);
+          playSfx('reload');
+          spawnFloatText(unit.id, '⏳ 装填准备', 'status');
+          appendLog('normal', `⏳ ${teamTag(unit)}${unit.name} 正在为 ${unit.weapon.name} 装填/蓄势（剩余 ${unit.reloadCooldown} 回合）。`);
+          await sleep(460, runId);
+          return;
+        }
+
+        // 卡壳排障 1 回合
+        if (unit.jammed) {
+          unit.jammed = false;
+          syncUnitCard(unit);
+          playSfx('reload');
+          spawnFloatText(unit.id, '🔧 排障完成', 'status');
+          appendLog('amber', `🔧 ${teamTag(unit)}${unit.name} 耗费 1 回合排除 ${unit.weapon.name} 卡壳故障，下回合恢复射击。`);
+          await sleep(520, runId);
+          return;
+        }
+
+        // 哑火状态：左轮/双管/栓动下回合直接重扣扳机越过哑弹
+        if (unit.misfire) {
+          unit.misfire = false;
+          syncUnitCard(unit);
+          appendLog('amber', `⚡ ${teamTag(unit)}${unit.name} 重新扣动扳机/拉栓越过哑弹，继续瞄准射击！`);
+        }
+
+        // 弹药耗尽换弹
+        if (unit.maxAmmo !== null && unit.ammo <= 0) {
+          unit.ammo = unit.maxAmmo;
+          syncUnitCard(unit);
+          playSfx('reload');
+          spawnFloatText(unit.id, '🔄 换弹完毕', 'status');
+          appendLog('amber', `🔄 ${teamTag(unit)}${unit.name} 弹药耗尽，花费本回合为 ${unit.weapon.name} ${unit.singleUseAmmo ? '掏出新一枚' : `重新装填 (${unit.ammo}/${unit.maxAmmo})`}！`);
+          await sleep(540, runId);
+          return;
+        }
+
+        // 邪教徒禁忌施法扣 SAN
+        if (unit.special === 'cultist' && unit.maxSan !== null) {
+          const sanLoss = randInt(1, 4) + 2;
+          const prev = unit.san;
+          unit.san = Math.max(0, unit.san - sanLoss);
+          syncUnitCard(unit);
+          if (prev > 0) appendLog('amber', `👁 ${teamTag(unit)}${unit.name} 吟诵亵渎咒文，扣除 ${sanLoss} 点理智（SAN ${unit.san}/${unit.maxSan}）。`);
+          if (unit.san <= 0 && !unit.insane) {
+            unit.insane = true;
+            syncUnitCard(unit);
+            playSfx('madness');
+            spawnFloatText(unit.id, '🌀 理智归零·疯狂!', 'fumble');
+            appendLog('blood', `🌀 【理智归零】${teamTag(unit)}${unit.name} 陷入疯狂！此后无差别攻击场上任意存活单位！`);
+            await sleep(340, runId);
+          }
+        }
+
+        const atkProfile = parseAttackProfile(unit.weapon?.attacks);
+        if (atkProfile.mode === 'auto') {
+          await resolveAutoVolley(unit, runId);
+        } else {
+          let shots = atkProfile.shots;
+          if (unit.maxAmmo !== null) shots = Math.min(shots, unit.ammo);
+          for (let s = 1; s <= shots; s++) {
+            if (!unit.alive || checkVictory()) break;
+            const res = await resolveSingleShot(unit, runId, s, shots);
+            if (res === 'stop') break;
+            if (s < shots && !checkVictory()) await sleep(300, runId);
+          }
+        }
+
+        // 慢速武器冷却写入
+        if (unit.alive && atkProfile.cooldown > 0 && !unit.jammed && !unit.misfire) {
+          unit.reloadCooldown = atkProfile.cooldown;
+          syncUnitCard(unit);
+        }
+        await sleep(520, runId);
+      }
+
+      function pickTarget(attacker) {
+        const pool = attacker.insane
+          ? state.units.filter(u => u.alive && u.id !== attacker.id)
+          : state.units.filter(u => u.alive && u.team !== attacker.team);
+        if (!pool.length) return null;
+        return pool[randInt(0, pool.length - 1)];
+      }
+
+      function handleFumbleOrMalfunction(attacker, target, roll, isFumble, isMalf, shotLabel) {
+        state.stats.malfs++;
+        const card = getCardEl(attacker.id);
+        triggerClassAnim(card, 'fumble-flash', 420);
+
+        const malfNum = parseMalfunctionNum(attacker.weapon?.malfunction);
+        const audioType = getWeaponAudioType(attacker.weapon);
+        const malfKind = getMalfunctionKind(attacker.weapon);
+
+        // 大失败（技能>=50为100，技能<50为96-100）或 严重故障（roll>=99且带故障值）触发整活
+        if (isFumble) {
+          playSfx('fumble');
+          if (attacker.special === 'cultist') {
+            const selfDmg = randInt(1, 6) + 2;
+            const extraSan = randInt(1, 4);
+            if (attacker.maxSan !== null) {
+              attacker.san = Math.max(0, attacker.san - extraSan);
+              if (attacker.san <= 0) attacker.insane = true;
+            }
+            triggerShake(false);
+            spawnFloatText(attacker.id, `☠ 法术反噬 -${selfDmg}`, 'fumble');
+            appendLog('fumble', `☠ 【大失败 ${roll}/${attacker.skill}%】${teamTag(attacker)}${attacker.name} 施法失控遭反噬！自损 ${selfDmg} HP${attacker.maxSan !== null ? ` 并额外损失 ${extraSan} SAN` : ''}！`);
+            applyDamageToTarget(attacker, selfDmg, attacker, 'fumble', true);
+          } else if (audioType === 'cannon') {
+            const selfDmg = randInt(1, 6) + randInt(1, 6);
+            triggerShake(true);
+            spawnFloatText(attacker.id, `💥 膛压炸膛 -${selfDmg}`, 'fumble');
+            appendLog('fumble', `💥 【大失败/严重故障 ${roll}/${attacker.skill}%】${teamTag(attacker)}${attacker.name} 的 ${attacker.weapon.name} 炮闩锁死炸膛！内部剧震自损 ${selfDmg} 点！`);
+            applyDamageToTarget(attacker, selfDmg, attacker, 'fumble', true);
+          } else if (audioType === 'gunshot' || audioType === 'shotgun') {
+            const selfDmg = randInt(1, 6);
+            attacker.jammed = true;
+            triggerShake(false);
+            spawnFloatText(attacker.id, `💥 炸膛卡壳 -${selfDmg}`, 'fumble');
+            appendLog('fumble', `💥 【大失败 ${roll}/${attacker.skill}%】${teamTag(attacker)}${attacker.name}${shotLabel} 枪械炸膛卡壳！自损 ${selfDmg} HP，且下回合需排障！`);
+            applyDamageToTarget(attacker, selfDmg, attacker, 'fumble', true);
+          } else {
+            // 近战/神话生物：优先误伤随机友军
+            const allies = state.units.filter(u => u.alive && u.team === attacker.team && u.id !== attacker.id);
+            if (allies.length) {
+              const ally = allies[randInt(0, allies.length - 1)];
+              const dmgSpec = getActiveDamageSpec(attacker.weapon, state.distance);
+              const half = Math.max(1, Math.floor(evalDamageExpr(dmgSpec.expr, attacker.db).roll().total / 2));
+              spawnFloatText(attacker.id, '💢 误伤友军!', 'fumble');
+              appendLog('fumble', `💢 【大失败 ${roll}/${attacker.skill}%】${teamTag(attacker)}${attacker.name} 招式完全失控，误伤己方 ${teamTag(ally)}${ally.name}！（原始伤害 ${half}，护甲 ${ally.armor}）`);
+              applyDamageToTarget(ally, half, attacker, 'fumble', false);
+            } else {
+              const selfDmg = randInt(1, 4) + 1;
+              spawnFloatText(attacker.id, `💢 失衡自损 -${selfDmg}`, 'fumble');
+              appendLog('fumble', `💢 【大失败 ${roll}/${attacker.skill}%】${teamTag(attacker)}${attacker.name} 扑空重摔自损 ${selfDmg} HP！`);
+              applyDamageToTarget(attacker, selfDmg, attacker, 'fumble', true);
+            }
+          }
+          return 'stop';
+        }
+
+        // 普通武器故障（出目 > malfunction）
+        if (isMalf) {
+          playSfx('jam');
+          if (malfKind === 'misfire') {
+            attacker.misfire = true;
+            syncUnitCard(attacker);
+            spawnFloatText(attacker.id, '⚡ 哑弹!', 'fumble');
+            appendLog('fumble', `⚡ 【武器哑火 ${roll} > 故障值${malfNum}】${teamTag(attacker)}${attacker.name}${shotLabel} 的 ${attacker.weapon.name} 击发哑弹！下回合可重新扣动扳机继续射击。`);
+          } else {
+            attacker.jammed = true;
+            syncUnitCard(attacker);
+            spawnFloatText(attacker.id, '🔧 卡壳!', 'fumble');
+            appendLog('fumble', `🔧 【武器卡壳 ${roll} > 故障值${malfNum}】${teamTag(attacker)}${attacker.name}${shotLabel} 的 ${attacker.weapon.name} 抛壳卡滞！下回合需排障 1 回合。`);
+          }
+          return 'stop';
+        }
+        return 'continue';
+      }
+
+      async function resolveSingleShot(attacker, runId, shotIdx, totalShots) {
+        await waitIfPaused(runId);
+        const target = pickTarget(attacker);
+        if (!target) return 'stop';
+
+        // 消耗弹药
+        if (attacker.maxAmmo !== null) {
+          if (attacker.ammo <= 0) return 'stop';
+          attacker.ammo = Math.max(0, attacker.ammo - 1);
+          syncUnitCard(attacker);
+        }
+
+        const shotLabel = totalShots > 1 ? ` (第${shotIdx}/${totalShots}发)` : '';
+        const card = getCardEl(attacker.id);
+        triggerClassAnim(card, target.team === attacker.team ? 'lunge-self' : (attacker.team === 'red' ? 'lunge-right' : 'lunge-left'), 310);
+
+        const roll = randInt(1, 100);
+        const extremeTh = Math.max(1, Math.floor(attacker.skill / 5));
+        const hardTh = Math.max(1, Math.floor(attacker.skill / 2));
+        const malfNum = parseMalfunctionNum(attacker.weapon?.malfunction);
+        const isFumble = attacker.skill >= 50 ? (roll === 100) : (roll >= 96);
+        const isMalf = malfNum !== null && (roll > malfNum || (malfNum === 100 && roll === 100));
+
+        if (isFumble || isMalf) {
+          return handleFumbleOrMalfunction(attacker, target, roll, isFumble, isMalf, shotLabel);
+        }
+
+        const audioType = getWeaponAudioType(attacker.weapon);
+        const dmgSpec = getActiveDamageSpec(attacker.weapon, state.distance);
+        const evaluator = evalDamageExpr(dmgSpec.expr, attacker.db);
+        const canImpale = attacker.weapon?.impale === '√';
+        const ff = target.team === attacker.team ? '【疯狂误伤】' : '';
+        const distTag = dmgSpec.isRangedTier ? `[${dmgSpec.tierLabel}:${dmgSpec.expr}]` : `[${dmgSpec.expr}]`;
+
+        if (roll === 1) {
+          // 大成功
+          state.stats.crits++;
+          playSfx('crit');
+          if (audioType === 'cannon') playSfx('cannon');
+          triggerClassAnim(card, 'crit-flash', 420);
+          triggerShake(true);
+
+          if (dmgSpec.specialOnly) {
+            appendLog('crit', `★ 【大成功 01/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 精准命中 ${teamTag(target)}${target.name}！`);
+            applyPostHitEffects(attacker, target, dmgSpec, true);
+            return 'ok';
+          }
+          if (canImpale) {
+            state.stats.impales++;
+            const bonus = evaluator.roll();
+            const rawDmg = evaluator.max + bonus.total;
+            const dealt = Math.max(0, rawDmg - target.armor);
+            appendLog('crit', `★ 【大成功·贯穿 01/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 使用 ${attacker.weapon.name}${distTag} 贯穿 ${teamTag(target)}${target.name}！满伤 ${evaluator.max} + 再掷 ${bonus.detail}(${bonus.total}) = ${rawDmg}，扣护甲 ${target.armor} → 实伤 ${dealt}！`);
+            applyDamageToTarget(target, rawDmg, attacker, 'crit', false);
+          } else {
+            const rawDmg = evaluator.max;
+            const dealt = Math.max(0, rawDmg - target.armor);
+            appendLog('crit', `★ 【大成功 01/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 使用 ${attacker.weapon.name}${distTag} 重创 ${teamTag(target)}${target.name}！满点伤害 ${rawDmg}，扣护甲 ${target.armor} → 实伤 ${dealt}！`);
+            applyDamageToTarget(target, rawDmg, attacker, 'crit', false);
+          }
+          applyPostHitEffects(attacker, target, dmgSpec, true);
+
+        } else if (roll <= extremeTh) {
+          // 极难成功
+          playSfx(canImpale ? 'impale' : audioType);
+          if (audioType === 'cannon') playSfx('cannon');
+          triggerShake(audioType === 'cannon' || canImpale);
+
+          if (dmgSpec.specialOnly) {
+            appendLog('impale', `🔥 【极难成功 ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 命中 ${teamTag(target)}${target.name}！`);
+            applyPostHitEffects(attacker, target, dmgSpec, true);
+            return 'ok';
+          }
+          if (canImpale) {
+            state.stats.impales++;
+            const bonus = evaluator.roll();
+            const rawDmg = evaluator.max + bonus.total;
+            const dealt = Math.max(0, rawDmg - target.armor);
+            appendLog('impale', `⚔ 【极难·贯穿 ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 贯穿 ${teamTag(target)}${target.name}！${distTag} 满伤 ${evaluator.max} + 再掷 ${bonus.detail}(${bonus.total}) = ${rawDmg}，扣护甲 ${target.armor} → 实伤 ${dealt}！`);
+            applyDamageToTarget(target, rawDmg, attacker, 'impale', false);
+          } else {
+            const rawDmg = evaluator.max;
+            const dealt = Math.max(0, rawDmg - target.armor);
+            appendLog('impale', `🔥 【极难成功 ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 命中 ${teamTag(target)}${target.name}！${distTag} 满点伤害 ${rawDmg}，扣护甲 ${target.armor} → 实伤 ${dealt}！`);
+            applyDamageToTarget(target, rawDmg, attacker, 'impale', false);
+          }
+          applyPostHitEffects(attacker, target, dmgSpec, true);
+
+        } else if (roll <= attacker.skill) {
+          // 困难 / 普通成功
+          const grade = roll <= hardTh ? '困难成功' : '普通命中';
+          playSfx(audioType);
+          if (audioType === 'cannon' || audioType === 'shotgun') triggerShake(audioType === 'cannon');
+
+          if (dmgSpec.specialOnly) {
+            appendLog('normal', `▸ 【${grade} ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 命中 ${teamTag(target)}${target.name}（特殊效果武器）。`);
+            applyPostHitEffects(attacker, target, dmgSpec, false);
+            return 'ok';
+          }
+          const res = evaluator.roll();
+          const dealt = Math.max(0, res.total - target.armor);
+          appendLog(dealt >= 25 ? 'blood' : 'normal', `▸ 【${grade} ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 攻击 ${teamTag(target)}${target.name}，${distTag} 掷骰 ${res.detail}=${res.total}，护甲 ${target.armor} → 实伤 ${dealt}。`);
+          applyDamageToTarget(target, res.total, attacker, 'dmg', false);
+          applyPostHitEffects(attacker, target, dmgSpec, false);
+
+        } else {
+          playSfx('miss');
+          spawnFloatText(target.id, 'MISS', 'miss');
+          appendLog('normal', `· 【未命中 ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name}${shotLabel} 使用 ${attacker.weapon.name} 攻击 ${teamTag(target)}${target.name} 落空。`);
+        }
+        return 'ok';
+      }
+
+      // 全自动连射（按 CoC 7e 规则成组消耗弹药并结算多发命中）
+      async function resolveAutoVolley(attacker, runId) {
+        await waitIfPaused(runId);
+        const target = pickTarget(attacker);
+        if (!target) return;
+
+        const baseVolley = Math.max(3, Math.min(attacker.maxAmmo >= 100 ? 10 : 5, Math.floor(attacker.skill / 10) || 3));
+        const bulletsSpent = attacker.maxAmmo === null ? baseVolley : Math.min(attacker.ammo, baseVolley);
+        if (bulletsSpent <= 0) return;
+
+        if (attacker.maxAmmo !== null) {
+          attacker.ammo = Math.max(0, attacker.ammo - bulletsSpent);
+          syncUnitCard(attacker);
+        }
+
+        const card = getCardEl(attacker.id);
+        triggerClassAnim(card, target.team === attacker.team ? 'lunge-self' : (attacker.team === 'red' ? 'lunge-right' : 'lunge-left'), 320);
+
+        const roll = randInt(1, 100);
+        const extremeTh = Math.max(1, Math.floor(attacker.skill / 5));
+        const hardTh = Math.max(1, Math.floor(attacker.skill / 2));
+        const malfNum = parseMalfunctionNum(attacker.weapon?.malfunction);
+        const isFumble = attacker.skill >= 50 ? (roll === 100) : (roll >= 96);
+        const isMalf = malfNum !== null && (roll > malfNum || (malfNum === 100 && roll === 100));
+
+        if (isFumble || isMalf) {
+          handleFumbleOrMalfunction(attacker, target, roll, isFumble, isMalf, ` (全自动×${bulletsSpent}发)`);
+          return;
+        }
+
+        const dmgSpec = getActiveDamageSpec(attacker.weapon, state.distance);
+        const evaluator = evalDamageExpr(dmgSpec.expr, attacker.db);
+        const canImpale = attacker.weapon?.impale === '√';
+        const ff = target.team === attacker.team ? '【疯狂误伤】' : '';
+
+        if (roll > attacker.skill) {
+          playSfx('gunshot', Math.min(3, bulletsSpent));
+          spawnFloatText(target.id, `全自动 MISS (×${bulletsSpent})`, 'miss');
+          appendLog('normal', `· 【全自动未命中 ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name} 倾泻 ${bulletsSpent} 发弹药，未能命中 ${teamTag(target)}${target.name}。`);
+          return;
+        }
+
+        playSfx('gunshot', Math.min(4, bulletsSpent));
+        const isCrit = roll === 1;
+        const isExtreme = roll <= extremeTh;
+        const isHard = roll <= hardTh;
+
+        // CoC 7e 全自动连射：普通/困难命中一半弹药（至少1发），极难/大成功全部命中且前一半贯穿/满伤
+        const hitsCount = (isCrit || isExtreme) ? bulletsSpent : Math.max(1, Math.floor(bulletsSpent / 2));
+        const impaleHits = (isCrit || isExtreme) ? Math.max(1, Math.ceil(hitsCount / 2)) : 0;
+
+        if (isCrit) { state.stats.crits++; playSfx('crit'); triggerClassAnim(card, 'crit-flash', 420); triggerShake(true); }
+        else if (isExtreme) { if (canImpale) state.stats.impales++; triggerShake(true); }
+
+        let totalDealt = 0;
+        let totalRaw = 0;
+        for (let i = 0; i < hitsCount; i++) {
+          let raw = 0;
+          if (i < impaleHits) {
+            raw = canImpale ? (evaluator.max + evaluator.roll().total) : evaluator.max;
+          } else {
+            raw = evaluator.roll().total;
+          }
+          totalRaw += raw;
+          totalDealt += Math.max(0, raw - target.armor);
+        }
+
+        const gradeText = isCrit ? '大成功·全自动贯穿' : (isExtreme ? '极难·全自动贯穿' : (isHard ? '困难全自动' : '全自动扫射'));
+        const logCls = isCrit ? 'crit' : (isExtreme ? 'impale' : (totalDealt >= 25 ? 'blood' : 'normal'));
+        appendLog(logCls, `🔥 【${gradeText} ${roll}/${attacker.skill}%】${ff}${teamTag(attacker)}${attacker.name} 使用 ${attacker.weapon.name} 倾泻 ${bulletsSpent} 发命中 ${hitsCount} 发${impaleHits > 0 ? `（含 ${impaleHits} 发${canImpale ? '贯穿' : '满伤'}）` : ''}！总原始伤害 ${totalRaw}，每发扣甲 ${target.armor} → 合计实伤 ${totalDealt}！`);
+
+        // 统一将合计实伤结算到目标（传 ignoreArmor=true 因为每发护甲已逐发扣除）
+        applyDamageToTarget(target, totalDealt, attacker, isCrit ? 'crit' : (isExtreme ? 'impale' : 'dmg'), true);
+        applyPostHitEffects(attacker, target, dmgSpec, isCrit || isExtreme);
+      }
+
+      async function startBattle() {
+        if (state.running) return;
+        if (checkVictory()) { appendLog('amber', '无法启动：红蓝双方至少各需 1 名存活单位。'); return; }
+        state.running = true;
+        state.paused = false;
+        const runId = ++state.battleRunId;
+        hideVictory();
+        updateHud();
+        appendLog('system', `================ 战斗推演开始 // 交战距离：${DIST_LABELS[state.distance]} ================`);
+
+        try {
+          while (!checkVictory()) {
+            await waitIfPaused(runId);
+            state.round++;
+            updateHud();
+
+            const order = state.units
+              .filter(u => u.alive)
+              .map(u => ({ u, tie: Math.random() }))
+              .sort((a, b) => (b.u.dex - a.u.dex) || (b.tie - a.tie))
+              .map(x => x.u);
+
+            appendLog('system', `--- 第 ${state.round} 回合（先攻按 DEX 从高到低） ---`);
+
+            for (const unit of order) {
+              await waitIfPaused(runId);
+              if (!unit.alive || checkVictory()) continue;
+              unit.acting = true;
+              syncUnitCard(unit);
+              els.turnBanner.textContent = `R${state.round} // 行动：${teamTag(unit)}${unit.name} (DEX ${unit.dex} · ${unit.weapon?.name || '徒手'})`;
+
+              await executeUnitTurn(unit, runId);
+
+              unit.acting = false;
+              syncUnitCard(unit);
+              if (checkVictory()) break;
+            }
+            if (!checkVictory()) await sleep(240, runId);
+          }
+
+          const winner = checkVictory();
+          state.running = false;
+          state.paused = false;
+          state.units.forEach(u => { u.acting = false; syncUnitCard(u); });
+          playSfx('victory');
+
+          let summary = '';
+          if (winner === 'red') {
+            summary = `🏆 红方阵营 (ALPHA) 获胜！历时 ${state.round} 回合，剩余 ${state.units.filter(u => u.team === 'red' && u.alive).length} 单位。`;
+            appendLog('crit', summary);
+          } else if (winner === 'blue') {
+            summary = `🏆 蓝方阵营 (OMEGA) 获胜！历时 ${state.round} 回合，剩余 ${state.units.filter(u => u.team === 'blue' && u.alive).length} 单位。`;
+            appendLog('crit', summary);
+          } else {
+            summary = `💀 双方同归于尽！历时 ${state.round} 回合，无一人生还。`;
+            appendLog('blood', summary);
+          }
+          els.turnBanner.textContent = summary;
+          showVictory(summary);
+          updateHud();
+        } catch (err) {
+          if (err?.message === 'ABORT') return;
+          console.error(err);
+          state.running = false;
+          updateHud();
+        }
+      }
+
+      function resetBattle() {
+        state.battleRunId++;
+        state.running = false;
+        state.paused = false;
+        state.round = 0;
+        resetStats();
+        hideVictory();
+        state.units.forEach(u => {
+          u.hp = u.maxHp; u.san = u.maxSan; u.ammo = u.maxAmmo;
+          u.alive = true; u.acting = false; u.jammed = false; u.misfire = false;
+          u.insane = false; u.majorWound = false; u.stunned = false;
+          u.suppressed = false; u.burnTurns = 0; u.reloadCooldown = 0;
+        });
+        renderArena();
+        updateHud();
+        els.turnBanner.textContent = '战局已重置 // 全员 HP、SAN、弹药与状态已恢复';
+        appendLog('system', '↺ 战局已重置。');
+      }
+
+      /* ================= 10. 单位新建/编辑弹窗 & 104武器搜索 ================= */
+      function populateWeaponCategoryFilter() {
+        els.ufWeaponCat.innerHTML = '<option value="__ALL__">全部分类</option>';
+        for (const cat of state.dataSource.categories) {
+          const opt = document.createElement('option');
+          opt.value = cat;
+          opt.textContent = cat;
+          els.ufWeaponCat.appendChild(opt);
+        }
+        const customOpt = document.createElement('option');
+        customOpt.value = '__CUSTOM__';
+        customOpt.textContent = '自定义 / 天然武器 / 法术';
+        els.ufWeaponCat.appendChild(customOpt);
+      }
+
+      function refreshWeaponSelectOptions(preferWeaponName = null) {
+        const cat = els.ufWeaponCat.value;
+        const kw = els.ufWeaponSearch.value.trim().toLowerCase();
+        els.ufWeaponSelect.innerHTML = '';
+
+        const customOpt = document.createElement('option');
+        customOpt.value = '__CUSTOM__';
+        customOpt.textContent = '✨ 自定义 / 天然武器 / 法术（手动填写）';
+        els.ufWeaponSelect.appendChild(customOpt);
+
+        if (cat !== '__CUSTOM__') {
+          state.dataSource.weapons.forEach((w, idx) => {
+            const wCat = state.dataSource.categoryMap.get(w) || '未分类';
+            if (cat !== '__ALL__' && wCat !== cat) return;
+            if (kw) {
+              const hay = `${w.name} ${w.skill || ''} ${w.damage || ''} ${w.dmg_expr || ''} ${w.era || ''} ${wCat}`.toLowerCase();
+              if (!hay.includes(kw)) return;
+            }
+            const opt = document.createElement('option');
+            opt.value = String(idx);
+            opt.textContent = `[${wCat}] ${w.name}｜伤:${dispVal(w.damage)}｜弹:${dispVal(w.ammo)}｜攻:${dispVal(w.attacks)}｜故:${dispVal(w.malfunction)}`;
+            els.ufWeaponSelect.appendChild(opt);
+          });
+        }
+
+        if (preferWeaponName) {
+          const matchIdx = state.dataSource.weapons.findIndex(w => w.name === preferWeaponName);
+          if (matchIdx >= 0 && els.ufWeaponSelect.querySelector(`option[value="${matchIdx}"]`)) {
+            els.ufWeaponSelect.value = String(matchIdx);
+          } else {
+            els.ufWeaponSelect.value = '__CUSTOM__';
+          }
+        } else if (els.ufWeaponSelect.options.length > 1) {
+          els.ufWeaponSelect.selectedIndex = 1;
+        }
+        renderSelectedWeaponSpec();
+      }
+
+      function renderSelectedWeaponSpec() {
+        const val = els.ufWeaponSelect.value;
+        const isCustom = val === '__CUSTOM__';
+        els.customWeaponFields.style.display = isCustom ? 'block' : 'none';
+        if (isCustom) {
+          els.ufWeaponSpec.innerHTML = `<div class="spec-item" style="grid-column:1/-1;"><span>模式：</span><strong>自定义 / 天然武器 / 法术（可在上方自由填写名称、伤害、贯穿、射速与弹药）</strong></div>`;
+          return;
+        }
+        const w = state.dataSource.weapons[Number(val)];
+        if (!w) return;
+        const activeDmg = getActiveDamageSpec(w, state.distance);
+        const fields = [
+          ['name', w.name], ['type(原值)', w.type], ['skill', w.skill],
+          ['damage', w.damage], ['dmg_expr', w.dmg_expr], ['当前距离档', activeDmg.expr],
+          ['range', w.range], ['impale', w.impale], ['attacks', w.attacks],
+          ['ammo', w.ammo], ['malfunction', w.malfunction], ['era', w.era],
+          ['year', w.year], ['price', w.price]
+        ];
+        els.ufWeaponSpec.innerHTML = fields.map(([k, v]) => `<div class="spec-item"><span>${k}: </span><strong>${escapeHtml(dispVal(v))}</strong></div>`).join('');
+      }
+
+      function openUnitModal(editUnitId = null) {
+        if (state.running) return;
+        els.ufWeaponCat.value = '__ALL__';
+        els.ufWeaponSearch.value = '';
+
+        if (editUnitId) {
+          const u = state.units.find(x => x.id === editUnitId);
+          if (!u) return;
+          els.unitDialogTitle.textContent = `// 编辑单位：${u.name}`;
+          els.ufEditId.value = u.id;
+          els.ufName.value = u.name;
+          els.ufTeam.value = u.team;
+          els.ufHp.value = u.maxHp;
+          els.ufSan.value = u.maxSan === null ? '' : u.maxSan;
+          els.ufArmor.value = u.armor;
+          els.ufDex.value = u.dex;
+          els.ufSkill.value = u.skill;
+          els.ufDb.value = u.db || '0';
+          els.ufIcon.value = u.icon === 'TANK_SVG' ? '🛡️' : u.icon;
+          els.ufSpecial.value = u.special || 'none';
+
+          refreshWeaponSelectOptions(u.weapon?.name);
+          if (els.ufWeaponSelect.value === '__CUSTOM__' && u.weapon) {
+            els.cwName.value = u.weapon.name || '自定义武器';
+            els.cwExpr.value = u.weapon.dmg_expr || u.weapon.damage || '1D6';
+            els.cwImpale.value = u.weapon.impale === '√' ? '√' : '×';
+            els.cwAttacks.value = dispVal(u.weapon.attacks) === '—' ? '1' : String(u.weapon.attacks);
+            els.cwAmmo.value = dispVal(u.weapon.ammo) === '—' ? '——' : String(u.weapon.ammo);
+          }
+        } else {
+          els.unitDialogTitle.textContent = '// 新建战斗单位（支持 104 武器库搜索）';
+          els.ufEditId.value = '';
+          els.ufName.value = '';
+          els.ufTeam.value = 'red';
+          els.ufHp.value = 14;
+          els.ufSan.value = 60;
+          els.ufArmor.value = 0;
+          els.ufDex.value = 60;
+          els.ufSkill.value = 65;
+          els.ufDb.value = '0';
+          els.ufIcon.value = '🕵️';
+          els.ufSpecial.value = 'none';
+          refreshWeaponSelectOptions('AK-47 或 AKM');
+        }
+        els.unitDialog.showModal();
+      }
+
+      /* ================= 11. 数据源弹窗预览表 ================= */
+      function renderDataPreviewTable() {
+        const kw = els.dataTableSearch.value.trim().toLowerCase();
+        const rows = state.dataSource.weapons.filter(w => {
+          if (!kw) return true;
+          return `${w.name} ${w.skill || ''} ${w.type || ''} ${w.damage || ''} ${w.era || ''}`.toLowerCase().includes(kw);
+        });
+        els.dataTableBody.innerHTML = rows.map((w, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${escapeHtml(dispVal(w.name))}</strong></td>
+            <td>${escapeHtml(dispVal(w.type))}</td>
+            <td>${escapeHtml(dispVal(w.skill))}</td>
+            <td>${escapeHtml(dispVal(w.damage))}</td>
+            <td>${escapeHtml(dispVal(w.dmg_expr))}</td>
+            <td>${escapeHtml(dispVal(w.range))}</td>
+            <td>${escapeHtml(dispVal(w.impale))}</td>
+            <td>${escapeHtml(dispVal(w.attacks))}</td>
+            <td>${escapeHtml(dispVal(w.ammo))}</td>
+            <td>${escapeHtml(dispVal(w.malfunction))}</td>
+            <td>${escapeHtml(dispVal(w.era))}</td>
+          </tr>`).join('');
+      }
+
+      /* ================= 12. 全部交互事件绑定 ================= */
+      els.btnStart.addEventListener('click', startBattle);
+      els.btnPause.addEventListener('click', () => {
+        if (!state.running) return;
+        state.paused = !state.paused;
+        els.turnBanner.textContent = state.paused ? '⏸ 推演已暂停' : `▶ 第 ${state.round} 回合恢复推演`;
+        updateHud();
+      });
+      els.btnReset.addEventListener('click', resetBattle);
+      els.btnRematch.addEventListener('click', () => { resetBattle(); startBattle(); });
+      els.btnAddRed.addEventListener('click', () => addPresetUnit(els.presetSelect.value, 'red'));
+      els.btnAddBlue.addEventListener('click', () => addPresetUnit(els.presetSelect.value, 'blue'));
+      els.btnClearArena.addEventListener('click', () => {
+        if (state.running) return;
+        state.units = []; state.round = 0; resetStats(); hideVictory();
+        renderArena(); updateHud();
+        els.turnBanner.textContent = '战场已清空';
+      });
+      els.btnClearLog.addEventListener('click', clearLog);
+      els.btnSound.addEventListener('click', () => {
+        state.soundEnabled = !state.soundEnabled;
+        els.btnSound.textContent = state.soundEnabled ? '🔊 音效:开' : '🔇 音效:关';
+      });
+      els.btnNewUnit.addEventListener('click', () => openUnitModal(null));
+      els.sourceBadge.addEventListener('click', () => els.dataDialog.showModal());
+      els.btnOpenData.addEventListener('click', () => els.dataDialog.showModal());
+
+      // 交战距离切换（实时刷新卡片上霰弹枪多段伤害显示）
+      document.querySelectorAll('[data-dist]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.distance = btn.dataset.dist;
+          document.querySelectorAll('[data-dist]').forEach(b => b.classList.toggle('active-green', b === btn));
+          state.units.forEach(syncUnitCard);
+          updateHud();
+          appendLog('system', `交战距离切换为：${DIST_LABELS[state.distance]}（含 / 多段武器已自动切档）。`);
+        });
+      });
+
+      // 倍速切换
+      document.querySelectorAll('[data-speed]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.speed = Number(btn.dataset.speed) || 1;
+          document.documentElement.style.setProperty('--speed-mult', String(state.speed));
+          document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('active', b === btn));
+        });
+      });
+
+      // 快捷剧本
+      document.querySelectorAll('[data-scenario]').forEach(btn => {
+        btn.addEventListener('click', () => loadScenario(btn.dataset.scenario));
+      });
+
+      // 卡片编辑/删除委托
+      [els.redCards, els.blueCards].forEach(c => {
+        c.addEventListener('click', (e) => {
+          const editBtn = e.target.closest('[data-edit]');
+          if (editBtn) { openUnitModal(editBtn.dataset.edit); return; }
+          const delBtn = e.target.closest('[data-remove]');
+          if (delBtn && !state.running) {
+            state.units = state.units.filter(u => u.id !== delBtn.dataset.remove);
+            renderArena(); updateHud();
+          }
+        });
+      });
+
+      // 弹窗关闭 & Light-dismiss 回退
+      document.querySelectorAll('[data-close-dialog]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const d = document.getElementById(btn.dataset.closeDialog);
+          if (d) { d.close(); d.returnValue = ''; }
+        });
+      });
+      [els.unitDialog, els.dataDialog].forEach(d => {
+        d.addEventListener('close', () => { d.returnValue = ''; });
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+          const outside = (e) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+          let downOut = false;
+          d.addEventListener('pointerdown', (e) => { downOut = outside(e); });
+          d.addEventListener('pointerup', (e) => { if (downOut && outside(e)) { d.close(); d.returnValue = ''; } });
+        }
+      });
+
+      document.querySelectorAll('.emoji-pick').forEach(btn => {
+        btn.addEventListener('click', () => { els.ufIcon.value = btn.dataset.emoji; });
+      });
+
+      els.ufWeaponCat.addEventListener('change', () => refreshWeaponSelectOptions(null));
+      els.ufWeaponSearch.addEventListener('input', () => refreshWeaponSelectOptions(null));
+      els.ufWeaponSelect.addEventListener('change', renderSelectedWeaponSpec);
+
+      // 提交新建/编辑单位
+      els.unitForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!els.unitForm.reportValidity()) return;
+
+        const editId = els.ufEditId.value;
+        const name = els.ufName.value.trim();
+        const team = els.ufTeam.value === 'blue' ? 'blue' : 'red';
+        const maxHp = Math.max(1, parseInt(els.ufHp.value, 10) || 10);
+        const rawSan = els.ufSan.value.trim();
+        const maxSan = rawSan === '' ? null : Math.max(0, parseInt(rawSan, 10) || 0);
+        const armor = Math.max(0, parseInt(els.ufArmor.value, 10) || 0);
+        const dex = Math.max(1, parseInt(els.ufDex.value, 10) || 50);
+        const skill = Math.min(99, Math.max(1, parseInt(els.ufSkill.value, 10) || 50));
+        const db = els.ufDb.value.trim() || '0';
+        const icon = els.ufIcon.value.trim() || '⚔️';
+        const special = els.ufSpecial.value;
+
+        let weapon;
+        if (els.ufWeaponSelect.value === '__CUSTOM__') {
+          const expr = els.cwExpr.value.trim() || '1D6';
+          weapon = Object.freeze({
+            name: els.cwName.value.trim() || '自定义武器',
+            skill: '自定义',
+            damage: expr,
+            dmg_expr: expr,
+            range: '——',
+            impale: els.cwImpale.value === '√' ? '√' : '×',
+            attacks: els.cwAttacks.value.trim() || '1',
+            ammo: els.cwAmmo.value.trim() || '——',
+            malfunction: '——',
+            era: '自定义', price: '——', year: null, type: '自定义'
+          });
+        } else {
+          weapon = state.dataSource.weapons[Number(els.ufWeaponSelect.value)];
+        }
+        if (!weapon) return;
+
+        if (editId) {
+          const u = state.units.find(x => x.id === editId);
+          if (u) {
+            const ammoInfo = parseAmmoInfo(weapon.ammo);
+            u.name = name; u.baseName = name; u.team = team; u.icon = icon;
+            u.maxHp = maxHp; u.hp = maxHp; u.maxSan = maxSan; u.san = maxSan;
+            u.armor = armor; u.dex = dex; u.skill = skill; u.db = db; u.special = special;
+            u.weapon = weapon; u.maxAmmo = ammoInfo.maxAmmo; u.ammo = ammoInfo.maxAmmo; u.singleUseAmmo = ammoInfo.singleUse;
+            appendLog('system', `已更新单位：${teamTag(u)}${u.name}｜武器：${weapon.name}`);
+          }
+        } else {
+          const u = createUnit({ name, icon, maxHp, maxSan, armor, dex, skill, db, special, weapon }, team);
+          state.units.push(u);
+          appendLog('system', `新增单位：${teamTag(u)}${u.name}｜武器：${weapon.name}`);
+        }
+        renderArena();
+        updateHud();
+        els.unitDialog.close();
+      });
+
+      // 数据源管理操作
+      els.dataTableSearch.addEventListener('input', renderDataPreviewTable);
+
+      els.btnUseDriveNative.addEventListener('click', () => {
+        if (DRIVE_NATIVE_WEAPONS.length) {
+          loadWeaponsDataset(DRIVE_NATIVE_WEAPONS, 'drive', 'Drive 原生数据');
+          els.dataOpMsg.className = 'hint-ok';
+          els.dataOpMsg.textContent = `✓ 已恢复 Google Drive 原生 weapons_coc7.json（${DRIVE_NATIVE_WEAPONS.length} 条记录）。`;
+        } else {
+          els.dataOpMsg.className = 'hint-err';
+          els.dataOpMsg.textContent = '原生数组为空，请使用本地导入或兜底武器库。';
+        }
+      });
+
+      els.btnUseFallback.addEventListener('click', () => {
+        loadWeaponsDataset(FALLBACK_WEAPONS, 'fallback', '兜底内置数据');
+        els.dataOpMsg.className = 'hint-ok';
+        els.dataOpMsg.textContent = `✓ 已切换至兜底内置武器库（${FALLBACK_WEAPONS.length} 条记录）。`;
+      });
+
+      els.btnTryFetchDrive.addEventListener('click', async () => {
+        els.dataOpMsg.className = 'hint-dim';
+        els.dataOpMsg.textContent = '正在尝试请求 Google Drive 直链...';
+        try {
+          const res = await fetch(`https://drive.google.com/uc?export=download&id=${DRIVE_FILE_ID}`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const parsed = await res.json();
+          loadWeaponsDataset(parsed, 'drive', 'Drive 在线拉取');
+          els.dataOpMsg.className = 'hint-ok';
+          els.dataOpMsg.textContent = `✓ 在线拉取成功！共加载 ${parsed.length} 条武器。`;
+        } catch (err) {
+          els.dataOpMsg.className = 'hint-err';
+          els.dataOpMsg.textContent = `在线直链被浏览器 CORS/权限拦截（${err.message}）；当前已安全保持「${state.dataSource.label}」，亦可通过下方导入/粘贴本地 JSON。`;
+        }
+      });
+
+      els.jsonFileInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          loadWeaponsDataset(parsed, 'local', `本地 JSON: ${file.name}`);
+          els.dataOpMsg.className = 'hint-ok';
+          els.dataOpMsg.textContent = `✓ 成功导入 ${file.name}（共 ${state.dataSource.weapons.length} 条武器，所有原始字段均未修改）。`;
+        } catch (err) {
+          els.dataOpMsg.className = 'hint-err';
+          els.dataOpMsg.textContent = `导入失败：${err.message}`;
+        }
+      });
+
+      els.btnParsePaste.addEventListener('click', () => {
+        try {
+          const parsed = JSON.parse(els.jsonPasteArea.value.trim());
+          loadWeaponsDataset(parsed, 'paste', '粘贴 JSON 数据');
+          els.dataOpMsg.className = 'hint-ok';
+          els.dataOpMsg.textContent = `✓ 成功解析粘贴的 JSON（共 ${state.dataSource.weapons.length} 条武器）。`;
+        } catch (err) {
+          els.dataOpMsg.className = 'hint-err';
+          els.dataOpMsg.textContent = `JSON 解析失败：${err.message}`;
+        }
+      });
+
+      /* ================= 13. 启动初始化 ================= */
+      if (Array.isArray(DRIVE_NATIVE_WEAPONS) && DRIVE_NATIVE_WEAPONS.length > 0) {
+        loadWeaponsDataset(DRIVE_NATIVE_WEAPONS, 'drive', 'Drive 原生数据');
+      } else {
+        loadWeaponsDataset(FALLBACK_WEAPONS, 'fallback', '兜底内置数据');
+      }
+      loadScenario('default');
+    })();
+  </script>
+</body>
+</html>
