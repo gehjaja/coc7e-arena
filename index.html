@@ -999,6 +999,67 @@
     @media (max-width: 359px) {
       .target-option small { font-size: 9px; }
     }
+
+    /* 扩展立绘、部署筛选、CoC 7e 规则选项与快捷开局 */
+    .portrait-svg { width: 100%; height: 100%; display: block; object-fit: cover; }
+    .deploy-filter { justify-self: start; flex-wrap: wrap; }
+    .deploy-options { max-height: 54vh; overflow: auto; padding-right: 2px; }
+    #optionsBadge {
+      font: 700 11px var(--mono); color: #191510; background: var(--gold);
+      border-radius: 99px; min-width: 17px; height: 17px; padding: 0 5px;
+      display: inline-grid; place-items: center; line-height: 1;
+    }
+    #optionsBadge[hidden] { display: none; }
+    .footer-tools { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .options-section { display: grid; gap: 10px; }
+    .options-section + .options-section { padding-top: 12px; border-top: 1px solid var(--line); }
+    .options-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .quick-grid .btn { justify-content: flex-start; padding-inline: 12px; }
+    .rule-row, .rule-toggle {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #12151b;
+    }
+    .rule-row strong, .rule-toggle strong { display: block; font-size: 13px; color: var(--team, var(--text)); }
+    .rule-row small, .rule-toggle small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; line-height: 1.5; }
+    .rule-row .seg { flex-shrink: 0; }
+    .rule-row .seg button { padding: 0 9px; font-size: 12px; }
+    .rule-toggle { cursor: pointer; position: relative; }
+    .rule-toggle:hover { border-color: #51493c; }
+    .rule-toggle input[type="checkbox"] {
+      flex-shrink: 0; width: 20px; height: 20px; margin: 0; cursor: pointer;
+      accent-color: var(--gold); color-scheme: dark;
+    }
+    .rule-toggle input[type="checkbox"]:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    .switch-mark { display: none; }
+    @supports not (accent-color: auto) {
+      .rule-toggle input[type="checkbox"] {
+        position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px;
+      }
+      .switch-mark {
+        display: inline-grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px;
+        border: 1px solid var(--line-mid); border-radius: 4px; background: var(--inset);
+      }
+      .rule-toggle input[type="checkbox"]:checked + .switch-mark {
+        background: var(--gold); border-color: var(--gold); color: #191510;
+      }
+      .rule-toggle input[type="checkbox"]:checked + .switch-mark::after { content: "✓"; font: 700 13px var(--mono); }
+      .rule-toggle input[type="checkbox"]:focus-visible + .switch-mark { outline: 2px solid var(--gold); outline-offset: 3px; }
+    }
+    @media (max-width: 640px) {
+      .command .tools { gap: 4px; }
+      .command .btn { padding: 4px 5px; font-size: 11px; }
+      .quick-grid { grid-template-columns: 1fr; }
+      .rule-row { flex-direction: column; align-items: stretch; }
+      .rule-row .seg { justify-content: space-between; }
+      .rule-row .seg button { flex: 1; padding: 0 4px; }
+      .footer-tools { gap: 8px; }
+    }
+    @media (max-width: 379px) {
+      .command .tools { gap: 3px; }
+      .command .btn { padding: 4px 3px; font-size: 10.5px; }
+      #optionsBadge { min-width: 14px; height: 14px; font-size: 9px; padding: 0 3px; }
+    }
   </style>
 </head>
 <body>
@@ -1031,6 +1092,9 @@
       <symbol id="i-clear" viewBox="0 0 24 24"><path d="M3 6h18M5 6l1 15h12l1-15M9 6V3h6v3m-5 4v7m4-7v7"/></symbol>
       <symbol id="i-log" viewBox="0 0 24 24"><path d="M3 6l6 6-6 6m9 0h9"/></symbol>
       <symbol id="i-ammo" viewBox="0 0 24 24"><path d="M4 21V8l3-5 3 5v13zM14 21V8l3-5 3 5v13zM4 17h6m4 0h6"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.2" fill="#181b21"/><circle cx="15" cy="12" r="2.2" fill="#181b21"/><circle cx="10" cy="18" r="2.2" fill="#181b21"/></symbol>
+      <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h4l10 10h4M18 14l3 3-3 3M3 17h4l3-3m4-4 3-3h4m-3-3 3 3-3 3"/></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h13m-4-4 4 4-4 4M17 17H4m4-4-4 4 4 4"/></symbol>
     </defs>
   </svg>
 
@@ -1067,6 +1131,12 @@
           <option value="tank_vs_mythos">装甲车对抗神话小队</option>
           <option value="cultist_chaos">邪教徒大乱斗</option>
           <option value="duel">迷雾巷战</option>
+          <option value="innsmouth_raid">印斯茅斯突袭</option>
+          <option value="heavy_firepower">重火力清除神话</option>
+          <option value="chicago_1920s">1920s 芝加哥火并</option>
+          <option value="flamer_purge">烈焰净化祭坛</option>
+          <option value="sky_horrors">星际骇兽突袭</option>
+          <option value="bullet_hell">加特林弹幕 vs 尸潮</option>
           <option value="custom">自定义阵容</option>
         </select>
       </label>
@@ -1087,6 +1157,7 @@
       </div>
       <div class="tools">
         <button id="btnNewUnit" class="btn"><svg class="ic"><use href="#i-plus"/></svg>新建单位</button>
+        <button id="btnOptions" class="btn" title="CoC 7e 规则开关与快捷整活开局"><svg class="ic"><use href="#i-sliders"/></svg>选项<small id="optionsBadge" hidden></small></button>
         <button id="btnAnalysis" class="btn accent"><svg class="ic"><use href="#i-chart"/></svg>胜率分析</button>
       </div>
     </section>
@@ -1226,7 +1297,11 @@
     </section>
     <footer>
       <span id="sourceCaption"></span>
-      <button id="btnClearArena" class="text-btn">清空阵容</button>
+      <div class="footer-tools">
+        <button id="btnFooterRandom" class="text-btn" title="随机生成 3v3 整活混战">随机 3v3</button>
+        <button id="btnFooterMirror" class="text-btn" title="镜像复制当前红方阵容到双方">镜像对战</button>
+        <button id="btnClearArena" class="text-btn">清空阵容</button>
+      </div>
     </footer>
   </main>
   <div id="notice" role="status" hidden></div>
@@ -1359,11 +1434,94 @@
       <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
-      <div class="deploy-options" id="deployOptions"></div>
+      <div class="seg deploy-filter" id="deployFilter" role="group" aria-label="筛选单位阵营分类">
+        <button type="button" data-deploy-group="all" aria-pressed="true">全部预置 (14)</button>
+        <button type="button" data-deploy-group="human" aria-pressed="false">人类与重火力 (8)</button>
+        <button type="button" data-deploy-group="mythos" aria-pressed="false">神话与邪教 (6)</button>
+      </div>
+      <div class="deploy-options custom-scroll" id="deployOptions"></div>
       <div class="dialog-actions">
         <span id="deployMsg" class="hint-dim" role="status"></span>
         <button id="newForTeam" class="btn">新建单位</button>
         <button class="btn btn-go" data-close-dialog>完成</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="optionsDialog" aria-labelledby="optionsTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="optionsTitle">战局选项与快捷开局</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <section class="options-section">
+        <h3>快捷整活开局</h3>
+        <div class="quick-grid">
+          <button type="button" id="btnQuickBrawl3" class="btn"><svg class="ic"><use href="#i-shuffle"/></svg>随机大乱斗 3v3</button>
+          <button type="button" id="btnQuickBrawl5" class="btn"><svg class="ic"><use href="#i-shuffle"/></svg>随机大混战 5v5</button>
+          <button type="button" id="btnQuickMirror" class="btn accent"><svg class="ic"><use href="#i-swap"/></svg>镜像对决（复制红方）</button>
+          <button type="button" id="btnQuickSwap" class="btn"><svg class="ic"><use href="#i-swap"/></svg>互换红蓝阵营</button>
+        </div>
+      </section>
+      <section class="options-section">
+        <div class="options-head">
+          <h3>CoC 7e 进阶规则</h3>
+          <button type="button" id="btnResetRules" class="text-btn">恢复默认规则</button>
+        </div>
+        <div class="rule-row">
+          <div>
+            <strong class="red">红方奖惩骰</strong>
+            <small>掷多枚十位骰：奖励取最小，惩罚取最大</small>
+          </div>
+          <div class="seg" role="group" aria-label="红方奖惩骰">
+            <button type="button" data-red-dice="-2" aria-pressed="false">−2罚</button>
+            <button type="button" data-red-dice="-1" aria-pressed="false">−1罚</button>
+            <button type="button" data-red-dice="0" aria-pressed="true">标准</button>
+            <button type="button" data-red-dice="1" aria-pressed="false">+1奖</button>
+            <button type="button" data-red-dice="2" aria-pressed="false">+2奖</button>
+          </div>
+        </div>
+        <div class="rule-row">
+          <div>
+            <strong class="blue">蓝方奖惩骰</strong>
+            <small>与 CoC 7e 奖惩骰规则一致，00 视为 100</small>
+          </div>
+          <div class="seg" role="group" aria-label="蓝方奖惩骰">
+            <button type="button" data-blue-dice="-2" aria-pressed="false">−2罚</button>
+            <button type="button" data-blue-dice="-1" aria-pressed="false">−1罚</button>
+            <button type="button" data-blue-dice="0" aria-pressed="true">标准</button>
+            <button type="button" data-blue-dice="1" aria-pressed="false">+1奖</button>
+            <button type="button" data-blue-dice="2" aria-pressed="false">+2奖</button>
+          </div>
+        </div>
+        <label class="rule-toggle" for="ruleDodge">
+          <div>
+            <strong>闪避对抗（DEX / 2）</strong>
+            <small>受击方未受眩晕或压制时检定闪避，成功等级 ≥ 攻击等级即闪过本击</small>
+          </div>
+          <input id="ruleDodge" type="checkbox" switch />
+          <span class="switch-mark" aria-hidden="true"></span>
+        </label>
+        <label class="rule-toggle" for="ruleWoundStun">
+          <div>
+            <strong>重伤休克检定（CON 50%）</strong>
+            <small>单次受伤 ≥ 半血触发重伤时额外检定 50% 体质，失败则下回合眩晕</small>
+          </div>
+          <input id="ruleWoundStun" type="checkbox" switch />
+          <span class="switch-mark" aria-hidden="true"></span>
+        </label>
+        <label class="rule-toggle" for="rulePulpHp">
+          <div>
+            <strong>低俗克苏鲁（Pulp 双倍生命）</strong>
+            <small>全员初始与上限 HP 翻倍，拉长高火力对轰回合，适合重武器整活</small>
+          </div>
+          <input id="rulePulpHp" type="checkbox" switch />
+          <span class="switch-mark" aria-hidden="true"></span>
+        </label>
+        <p class="hint-dim">进阶规则会随「阵容档案」「战局回放」和「胜率分析」一起保存与生效；恢复默认后与标准模式完全兼容。</p>
+      </section>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-go" data-close-dialog>完成</button>
       </div>
     </div>
   </dialog>
@@ -1460,6 +1618,8 @@
       <p>「逆转挑战」每关只能改选一次红方的命中。让红方获胜，并留意是否需要保护特定单位。可以反复尝试，也能查看提示。只有主动载入回放才会替换场上的阵容。</p>
       <h3>胜率分析</h3>
       <p>分析按双方的自动选敌策略模拟，不采用回放中的改选指令。设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
+      <h3>进阶规则与快捷开局</h3>
+      <p>点击工具栏「选项」可启用 CoC 7e 进阶规则：红蓝双方可独立设置 −2 至 +2 奖惩骰（多掷十位骰，奖励取最小、惩罚取最大，00 视为 100）；「闪避对抗」允许未受控目标以 DEX/2 闪避，成功等级 ≥ 攻击等级即闪过本击；「重伤休克」在触发重伤时额外检定 50% 体质，失败则下回合眩晕；「低俗克苏鲁双倍生命」使全员 HP 翻倍。所有进阶选项均随档案、回放与胜率分析保存与复算。</p>
     </div>
   </dialog>
 
@@ -1838,7 +1998,9 @@
       }
 
       // 只编译一次武器与属性。每次推演从满状态开始，不写入原阵容。
-      function prepare({units, distance, tactics}) {
+      function prepare({units, distance, tactics, rules}) {
+        const opts = readRules(rules);
+        const hpScale = opts.pulpHp ? 2 : 1;
         const profiles = units.map((unit, i) => {
           const w = unit.weapon;
           const spec = damageSpec(w, distance);
@@ -1846,12 +2008,12 @@
           if (!evaluator) throw new Error(`${unit.name} 的伤害表达式无效`);
           const misfires = /左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(w.name) || w.ammo === '独立装弹';
           return {
-            ...unit, slot:i, id:`u_${i + 1}`, maxAmmo:ammoCapacity(w.ammo),
+            ...unit, maxHp:unit.maxHp * hpScale, slot:i, id:`u_${i + 1}`, maxAmmo:ammoCapacity(w.ammo),
             profile:attackProfile(w.attacks), malfunction:empty(w.malfunction) ? null : Number(w.malfunction),
             misfires, kind:weaponKind(w, unit.special), spec, evaluator
           };
         });
-        return { profiles, tactics:{...tactics}, distance };
+        return { profiles, tactics:{...tactics}, distance, rules:opts };
       }
 
       function readyUnits(plan) {
@@ -1864,8 +2026,10 @@
 
       // 实战和改选预览均按每发的原伤单独扣甲。
       const afterArmor = (raw, armor) => Math.max(0,raw-armor);
+      const GRADE_RANK = { fumble:0, malfunction:0, miss:0, regular:1, hard:2, extreme:3, critical:4 };
       function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false} = {}) {
         const seeded = seed != null;
+        const rules = plan.rules ? readRules(plan.rules) : {...DEFAULT_RULES};
         const recorded = seeded ? null : (Array.isArray(tape) ? tape.slice() : []);
         let tapeCursor = 0, orderCursor = 0;
         const random = seeded ? seededRandom(seed) : () => {
@@ -1878,6 +2042,17 @@
         };
         const d = sides => 1 + Math.floor(random() * sides);
         const pick = items => items[Math.floor(random() * items.length)];
+        function rollPercent(mod) {
+          if (!mod) return { roll:d(100), dice:null };
+          const unitsDigit = Math.floor(random() * 10);
+          const count = 1 + Math.abs(mod);
+          const candidates = [];
+          for (let i = 0; i < count; i++) {
+            const tens = Math.floor(random() * 10);
+            candidates.push(tens === 0 && unitsDigit === 0 ? 100 : tens * 10 + unitsDigit);
+          }
+          return { roll: mod > 0 ? Math.min(...candidates) : Math.max(...candidates), dice:candidates };
+        }
         const units = readyUnits(plan);
         const alive = { red:0, blue:0 };
         for (const u of units) alive[u.team]++;
@@ -1890,11 +2065,20 @@
         };
         let cursor = 0, actor = null, shots = 0, shot = 0;
 
+        function firepower(u) {
+          const mult = u.profile.auto ? Math.max(3, Math.min(u.maxAmmo >= 100 ? 10 : 5, Math.floor(u.skill / 10))) : u.profile.shots;
+          return u.evaluator.max * mult;
+        }
         function chooseTarget() {
           const pool = units.filter(u => u.alive && (actor.insane ? u !== actor : u.team !== actor.team));
           const tactic = actor.insane ? 'random' : plan.tactics[actor.team];
-          const score = tactic === 'weakest' ? u => u.hp : tactic === 'fastest' ? u => -u.dex :
-            tactic === 'lightest' ? u => u.armor : null;
+          const score = tactic === 'weakest' ? u => u.hp
+            : tactic === 'strongest' ? u => -u.hp
+            : tactic === 'fastest' ? u => -u.dex
+            : tactic === 'deadliest' ? u => -firepower(u)
+            : tactic === 'lightest' ? u => u.armor
+            : tactic === 'heaviest' ? u => -u.armor
+            : null;
           if (!score || pool.length === 1) return pick(pool);
           const best = Math.min(...pool.map(score));
           return pick(pool.filter(u => score(u) === best));
@@ -1917,6 +2101,9 @@
             event.killed = true;
           } else if (!target.majorWound && event.amount >= Math.ceil(target.maxHp / 2)) {
             event.wounded = target.majorWound = true;
+            if (rules.majorWoundStun && d(100) > 50) {
+              event.woundStunned = target.stunned = true;
+            }
           }
         }
 
@@ -1970,7 +2157,10 @@
           if (actor.ammo !== null) actor.ammo -= event.spent;
           event.shot = ++shot;
           event.shots = shots;
-          event.roll = d(100);
+          const diceMod = actor.team === 'red' ? rules.redDice : rules.blueDice;
+          const percent = rollPercent(diceMod);
+          event.roll = percent.roll;
+          if (percent.dice) { event.rollDice = percent.dice; event.diceMod = diceMod; }
           event.grade = check(actor.skill, event.roll, actor.malfunction);
           actor.checks++;
           if (event.grade === 'fumble' || event.grade === 'malfunction') {
@@ -1981,6 +2171,19 @@
             return;
           }
           if (event.grade === 'miss') return;
+          if (rules.dodge && !target.stunned && !target.suppressed) {
+            const dodgeSkill = Math.max(1, Math.min(95, Math.floor(target.dex / 2)));
+            const dodgeRoll = d(100);
+            const dodgeGrade = check(dodgeSkill, dodgeRoll, null);
+            const dRank = GRADE_RANK[dodgeGrade];
+            if (dRank >= 1 && dRank >= GRADE_RANK[event.grade]) {
+              event.dodged = true;
+              event.dodgeRoll = dodgeRoll;
+              event.dodgeSkill = dodgeSkill;
+              event.dodgeGrade = dodgeGrade;
+              return;
+            }
+          }
           event.canChange = !actor.insane && alive[target.team] > 1;
           actor.hits++;
           if (event.grade === 'critical') stats.crits++;
@@ -2090,12 +2293,34 @@
       }
 
 
-      const TACTICS = { random:'随机选敌', weakest:'最低生命', fastest:'最高敏捷', lightest:'最薄护甲' };
+      const TACTICS = {
+        random:'随机选敌', weakest:'最低生命', strongest:'最高生命',
+        fastest:'最高敏捷', deadliest:'最高火力', lightest:'最薄护甲', heaviest:'最厚护甲'
+      };
       const DISTANCES = ['near','mid','far'];
       const MAX_UNITS = 40;
+      const DEFAULT_RULES = Object.freeze({ redDice:0, blueDice:0, dodge:false, majorWoundStun:false, pulpHp:false });
       const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
       const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
       const record = v => v && typeof v === 'object' && !Array.isArray(v);
+
+      function readRules(raw) {
+        if (raw == null) return {...DEFAULT_RULES};
+        if (!record(raw)) throw new Error('战局规则配置无效');
+        const redDice = raw.redDice ?? 0;
+        const blueDice = raw.blueDice ?? 0;
+        const dodge = raw.dodge ?? false;
+        const majorWoundStun = raw.majorWoundStun ?? false;
+        const pulpHp = raw.pulpHp ?? false;
+        if (!integer(redDice,-2,2) || !integer(blueDice,-2,2) ||
+            typeof dodge !== 'boolean' || typeof majorWoundStun !== 'boolean' || typeof pulpHp !== 'boolean') {
+          throw new Error('战局规则参数无效');
+        }
+        return { redDice, blueDice, dodge, majorWoundStun, pulpHp };
+      }
+      function hasCustomRules(rules) {
+        return !!rules && (rules.redDice !== 0 || rules.blueDice !== 0 || rules.dodge || rules.majorWoundStun || rules.pulpHp);
+      }
 
       function readWeapon(w) {
         if (!record(w) || !text(w.name, 100)) throw new Error('武器名称无效');
@@ -2137,10 +2362,13 @@
         if (!Array.isArray(data.units) || !integer(data.units.length,1,MAX_UNITS)) throw new Error(`阵容需要 1–${MAX_UNITS} 个单位`);
         if (!DISTANCES.includes(data.distance) || !record(data.tactics) ||
             !['red','blue'].every(t => Object.keys(TACTICS).includes(data.tactics[t]))) throw new Error('阵容距离或战术无效');
-        return {
+        const rules = readRules(data.rules);
+        const out = {
           format:data.format, version:1, name:data.name.trim(), seed:data.seed, distance:data.distance,
           tactics:{red:data.tactics.red, blue:data.tactics.blue}, units:data.units.map(readUnit)
         };
+        if (hasCustomRules(rules)) out.rules = rules;
+        return out;
       }
 
       // 按传入顺序查找装备。自选阵容可使用当前武器库，挑战只传固定的内置库。
@@ -2157,13 +2385,26 @@
         const wAK = findWeapon('AK-47', 'AKM');
         const wShotgun = findWeapon('12 号霰弹枪(泵动)', '12 号霰弹枪', 'MP5');
         const wTank = findWeapon('120mm坦克炮', '坦克炮');
+        const wBarrett = findWeapon('巴雷特M82', '巴雷特');
+        const wMinigun = findWeapon('GE M134', '加特林', 'M134');
+        const wFlamer = findWeapon('火焰喷射器', '莫洛托夫燃烧瓶');
+        const wTommy = findWeapon('汤普森冲锋枪', 'MP18I', 'MP5');
+        const wGrenade = findWeapon('手榴弹', 'M79', '炸药棒');
         return [
-          { key: 'ak_investigator', name: '持AK-47调查员', icon: 'SVG:INVESTIGATOR', maxHp: 12, maxSan: 60, armor: 0, dex: 65, skill: 60, db: '0', special: 'none', weapon: wAK },
-          { key: 'swat_officer', name: '防弹背心特警', icon: 'SVG:SWAT', maxHp: 14, maxSan: 65, armor: 6, dex: 60, skill: 70, db: '+1D4', special: 'none', weapon: wShotgun },
-          { key: 'tank_120mm', name: '120mm坦克炮装甲车', icon: 'SVG:TANK', maxHp: 80, maxSan: null, armor: 15, dex: 40, skill: 75, db: '0', special: 'none', weapon: wTank },
-          { key: 'ghoul', name: '食尸鬼', icon: 'SVG:GHOUL', maxHp: 13, maxSan: null, armor: 0, dex: 65, skill: 55, db: '+1D4', special: 'none', weapon: Object.freeze({ name: '食尸鬼利爪与撕咬', skill: '斗殴', damage: '1D6+DB', dmg_expr: '1D6+[DB]', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '天然武器' }) },
-          { key: 'cultist', name: '邪教徒（帕祖祖之怒）', icon: 'SVG:CULTIST', maxHp: 10, maxSan: 12, armor: 0, dex: 50, skill: 50, db: '0', special: 'cultist', weapon: Object.freeze({ name: '帕祖祖之怒 / 石化术', skill: '克苏鲁神话', damage: '3D6', dmg_expr: '3D6', range: '30码', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '禁忌法术', price: '——', year: null, type: '法术' }) },
-          { key: 'shoggoth', name: '修格斯', icon: 'SVG:SHOGGOTH', maxHp: 60, maxSan: null, armor: 3, dex: 55, skill: 70, db: '+4D6', special: 'shoggoth', weapon: Object.freeze({ name: '原生质触须碾压', skill: '斗殴', damage: '4D6', dmg_expr: '4D6', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '旧日造物' }) }
+          { key: 'ak_investigator', group: 'human', name: '持AK-47调查员', icon: 'SVG:INVESTIGATOR', maxHp: 12, maxSan: 60, armor: 0, dex: 65, skill: 60, db: '0', special: 'none', weapon: wAK },
+          { key: 'swat_officer', group: 'human', name: '防弹背心特警', icon: 'SVG:SWAT', maxHp: 14, maxSan: 65, armor: 6, dex: 60, skill: 70, db: '+1D4', special: 'none', weapon: wShotgun },
+          { key: 'tank_120mm', group: 'human', name: '120mm坦克炮装甲车', icon: 'SVG:TANK', maxHp: 80, maxSan: null, armor: 15, dex: 40, skill: 75, db: '0', special: 'none', weapon: wTank },
+          { key: 'ghoul', group: 'mythos', name: '食尸鬼', icon: 'SVG:GHOUL', maxHp: 13, maxSan: null, armor: 0, dex: 65, skill: 55, db: '+1D4', special: 'none', weapon: Object.freeze({ name: '食尸鬼利爪与撕咬', skill: '斗殴', damage: '1D6+DB', dmg_expr: '1D6+[DB]', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '天然武器' }) },
+          { key: 'cultist', group: 'mythos', name: '邪教徒（帕祖祖之怒）', icon: 'SVG:CULTIST', maxHp: 10, maxSan: 12, armor: 0, dex: 50, skill: 50, db: '0', special: 'cultist', weapon: Object.freeze({ name: '帕祖祖之怒 / 石化术', skill: '克苏鲁神话', damage: '3D6', dmg_expr: '3D6', range: '30码', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '禁忌法术', price: '——', year: null, type: '法术' }) },
+          { key: 'shoggoth', group: 'mythos', name: '修格斯', icon: 'SVG:SHOGGOTH', maxHp: 60, maxSan: null, armor: 3, dex: 55, skill: 70, db: '+4D6', special: 'shoggoth', weapon: Object.freeze({ name: '原生质触须碾压', skill: '斗殴', damage: '4D6', dmg_expr: '4D6', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '旧日造物' }) },
+          { key: 'sniper_m82', group: 'human', name: '巴雷特狙击手', icon: 'SVG:SNIPER', maxHp: 11, maxSan: 65, armor: 2, dex: 70, skill: 75, db: '0', special: 'none', weapon: wBarrett },
+          { key: 'minigun_m134', group: 'human', name: 'M134速射机枪手', icon: 'SVG:MINIGUN', maxHp: 16, maxSan: 55, armor: 8, dex: 45, skill: 60, db: '+1D4', special: 'none', weapon: wMinigun },
+          { key: 'flamethrower', group: 'human', name: '火焰喷射兵', icon: 'SVG:FLAMER', maxHp: 14, maxSan: 55, armor: 4, dex: 55, skill: 60, db: '0', special: 'none', weapon: wFlamer },
+          { key: 'mobster_tommy', group: 'human', name: '1920s芝加哥黑帮', icon: 'SVG:MOBSTER', maxHp: 13, maxSan: 50, armor: 1, dex: 72, skill: 65, db: '+1D4', special: 'none', weapon: wTommy },
+          { key: 'demolitionist', group: 'human', name: '爆破专家', icon: 'SVG:DEMO', maxHp: 12, maxSan: 55, armor: 3, dex: 58, skill: 65, db: '0', special: 'none', weapon: wGrenade },
+          { key: 'deep_one', group: 'mythos', name: '深潜者战士', icon: 'SVG:DEEPONE', maxHp: 16, maxSan: null, armor: 1, dex: 55, skill: 50, db: '+1D4', special: 'none', weapon: Object.freeze({ name: '深潜者利爪与鱼叉', skill: '斗殴', damage: '1D8+DB', dmg_expr: '1D8+[DB]', range: '接触', impale: '√', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '天然武器' }) },
+          { key: 'byakhee', group: 'mythos', name: '拜亚基', icon: 'SVG:BYAKHEE', maxHp: 20, maxSan: null, armor: 2, dex: 78, skill: 60, db: '+1D6', special: 'none', weapon: Object.freeze({ name: '拜亚基双爪撕裂', skill: '斗殴', damage: '1D6+DB', dmg_expr: '1D6+[DB]', range: '接触', impale: '×', attacks: '2', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '天然武器' }) },
+          { key: 'mi_go', group: 'mythos', name: '米·戈', icon: 'SVG:MIGO', maxHp: 18, maxSan: null, armor: 2, dex: 72, skill: 60, db: '0', special: 'none', weapon: Object.freeze({ name: '米·戈电击钳', skill: '斗殴', damage: '1D6+2+眩晕', dmg_expr: '1D6+2', range: '接触', impale: '×', attacks: '1', ammo: '——', malfunction: '——', era: '神话', price: '——', year: null, type: '旧日造物' }) }
         ];
       }
 
@@ -2199,7 +2440,7 @@
 
 
       return { check, dice, damage, damageSpec, prepare, readyUnits, createBattle, afterArmor, MAX_ROUNDS,
-        readWeapon, readUnit, readSetup, presets, analysis, MAX_UNITS, TACTICS, DISTANCES,
+        readWeapon, readUnit, readSetup, readRules, hasCustomRules, DEFAULT_RULES, presets, analysis, MAX_UNITS, TACTICS, DISTANCES,
         timeEntropyUint32, timeRandom, timeSeed };
     })();
   </script>
@@ -2280,7 +2521,9 @@
             step:game.steps, round:e.round, kind:e.kind, actor:e.actor.slot,
             target:e.target?.slot, victim:e.victim?.slot, originalTarget:e.originalTarget,
             directed:!!e.directed, canChange:!!e.canChange, killed:!!e.killed, wounded:!!e.wounded,
-            grade:e.grade, roll:e.roll, raw:e.raw, volley:e.volley, amount:e.amount, remaining:e.victim?.hp,
+            grade:e.grade, roll:e.roll, rollDice:e.rollDice, diceMod:e.diceMod,
+            dodged:!!e.dodged, dodgeRoll:e.dodgeRoll, dodgeSkill:e.dodgeSkill, dodgeGrade:e.dodgeGrade,
+            woundStunned:!!e.woundStunned, raw:e.raw, volley:e.volley, amount:e.amount, remaining:e.victim?.hp,
             madness:!!e.madness, stunned:!!e.stunned, suppressed:!!e.suppressed, ignited:!!e.ignited,
             red:health.red, blue:health.blue
           });
@@ -2291,7 +2534,8 @@
         const frame = frames[step-1];
         if (!frame?.canChange) return [];
         const units = record.setup.units;
-        const hp = units.map(u=>u.maxHp);
+        const hpScale = record.setup.rules?.pulpHp ? 2 : 1;
+        const hp = units.map(u=>u.maxHp * hpScale);
         for (let i=0; i<step-1; i++) {
           const f = frames[i];
           if (f.victim != null) hp[f.victim] = f.remaining;
@@ -2419,7 +2663,7 @@
       const els = Object.fromEntries(Array.from(document.querySelectorAll('[id]'), el => [el.id, el]));
       const state = {
         dataSource: null, scenario:'harbor', name:'旧港防线', distance:'near',
-        tactics:{ red:'random', blue:'random' }, roster:[], units:[],
+        tactics:{ red:'random', blue:'random' }, rules:{...Arena.DEFAULT_RULES}, roster:[], units:[],
         battle:null, record:null, last:null, step:0, furthest:0, timer:null, paused:false, speed:1, soundEnabled:true
       };
       const DIST_META = {
@@ -2436,7 +2680,13 @@
         swat_ak_vs_shoggoth:[['swat_officer','swat_officer',...Array(4).fill('ak_investigator')], ['shoggoth']],
         tank_vs_mythos:[['tank_120mm'], ['shoggoth','ghoul','cultist']],
         cultist_chaos:[Array(3).fill('cultist'), Array(3).fill('cultist')],
-        duel:[['ak_investigator','ghoul'], ['swat_officer','cultist']]
+        duel:[['ak_investigator','ghoul'], ['swat_officer','cultist']],
+        innsmouth_raid:[['swat_officer','mobster_tommy','flamethrower'], ['deep_one','deep_one','deep_one','cultist']],
+        heavy_firepower:[['sniper_m82','minigun_m134','demolitionist'], ['shoggoth','byakhee','mi_go']],
+        chicago_1920s:[['mobster_tommy','mobster_tommy','ak_investigator'], ['cultist','cultist','byakhee','ghoul']],
+        flamer_purge:[['flamethrower','flamethrower','swat_officer'], ['shoggoth','cultist','cultist']],
+        sky_horrors:[['sniper_m82','ak_investigator','swat_officer'], ['byakhee','byakhee','mi_go']],
+        bullet_hell:[['minigun_m134','flamethrower'], ['ghoul','ghoul','ghoul','ghoul','deep_one','deep_one']]
       };
       const TEAMS = {red:'红方', blue:'蓝方', draw:'平局'};
       const active = () => !!state.battle && !state.battle.winner;
@@ -2447,6 +2697,19 @@
       const icon = name => `<svg class="ic" aria-hidden="true"><use href="#i-${name}"/></svg>`;
       const teamTag = u => `[${u.team === 'red' ? '红' : '蓝'}]${u.name}`;
       const randomSeed = () => Arena.timeSeed();
+      function diceModLabel(v) {
+        return v === 0 ? '标准 1D100' : v > 0 ? `+${v} 奖励骰` : `${Math.abs(v)} 惩罚骰`;
+      }
+      function activeRuleTags(rules) {
+        const r = Arena.readRules(rules);
+        const tags = [];
+        if (r.redDice) tags.push(`红${r.redDice > 0 ? '+' + r.redDice + '奖' : r.redDice + '罚'}`);
+        if (r.blueDice) tags.push(`蓝${r.blueDice > 0 ? '+' + r.blueDice + '奖' : r.blueDice + '罚'}`);
+        if (r.dodge) tags.push('闪避');
+        if (r.majorWoundStun) tags.push('重伤休克');
+        if (r.pulpHp) tags.push('Pulp×2HP');
+        return tags;
+      }
       const message = (el, content, error = false) => {
         el.textContent = content;
         el.className = error ? 'hint-err' : 'hint-ok';
@@ -2467,11 +2730,13 @@
       }
 
       function setup(name = state.name) {
-        return {
+        const config = {
           format:'coc7e-arena', version:1, name,
           units:state.roster, distance:state.distance, tactics:{...state.tactics},
           seed:state.battle?.seed ?? readSeed()
         };
+        if (Arena.hasCustomRules(state.rules)) config.rules = {...state.rules};
+        return config;
       }
 
       function applySetup(config, scenario = 'custom') {
@@ -2480,6 +2745,7 @@
         state.scenario = scenario;
         state.roster = config.units;
         state.tactics = {...config.tactics};
+        state.rules = Arena.readRules(config.rules);
         state.distance = config.distance;
         els.seed.value = config.seed ?? '';
         els.seed.setCustomValidity('');
@@ -2497,7 +2763,7 @@
       function loadScenario(key) {
         if (active()) return;
         if (key === 'custom') {
-          applySetup({name:'自定义阵容', units:[], tactics:{...state.tactics}, distance:state.distance, seed:readSeed()}, 'custom');
+          applySetup({name:'自定义阵容', units:[], tactics:{...state.tactics}, distance:state.distance, seed:readSeed(), rules:state.rules}, 'custom');
           notify('已进入自定义阵容：点击双方「＋ 部署」或「新建单位」自由编队，也可在「阵容档案」载入已存阵容');
           return;
         }
@@ -2513,7 +2779,7 @@
           }
         });
         const name = els.scenario.querySelector(`option[value="${key}"]`).textContent;
-        applySetup({name, units, tactics:{red:'random', blue:'random'}, distance:state.distance, seed:readSeed()}, key);
+        applySetup({name, units, tactics:{red:'random', blue:'random'}, distance:state.distance, seed:readSeed(), rules:state.rules}, key);
       }
 
       function rosterChanged(text) {
@@ -3139,24 +3405,46 @@
       }
 
       const portraits = ['SVG:INVESTIGATOR','SVG:SWAT','SVG:TANK','SVG:GHOUL','SVG:CULTIST','SVG:SHOGGOTH'];
+      const CUSTOM_PORTRAITS = {
+        'SVG:SNIPER': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#141820"/><circle cx="40" cy="40" r="30" fill="#1d2430" stroke="#c89e57" stroke-opacity=".45" stroke-width="1.5"/><circle cx="40" cy="40" r="18" fill="none" stroke="#ff6e54" stroke-width="1.5"/><path d="M40 6v20m0 28v20M6 40h20m28 0h20" stroke="#e4c385" stroke-width="1.6"/><circle cx="40" cy="40" r="3.5" fill="#ff6e54"/><path d="M12 63h56v5H12zm11-5h28l5 5H18z" fill="#0c0f14" stroke="#8a7a5c" stroke-width="1"/></svg>',
+        'SVG:MINIGUN': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#1b1512"/><circle cx="40" cy="40" r="27" fill="#291d16" stroke="#c89e57" stroke-width="2"/><circle cx="40" cy="25" r="5" fill="#101216" stroke="#e9c17c" stroke-width="1.8"/><circle cx="53" cy="32.5" r="5" fill="#101216" stroke="#e9c17c" stroke-width="1.8"/><circle cx="53" cy="47.5" r="5" fill="#101216" stroke="#e9c17c" stroke-width="1.8"/><circle cx="40" cy="55" r="5" fill="#101216" stroke="#e9c17c" stroke-width="1.8"/><circle cx="27" cy="47.5" r="5" fill="#101216" stroke="#e9c17c" stroke-width="1.8"/><circle cx="27" cy="32.5" r="5" fill="#101216" stroke="#e9c17c" stroke-width="1.8"/><circle cx="40" cy="40" r="4.5" fill="#ff9d42"/></svg>',
+        'SVG:FLAMER': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#1f120d"/><circle cx="40" cy="46" r="28" fill="#3a170c"/><path d="M40 11c12 14 21 24 21 37a21 21 0 1 1-42 0c0-10 6-18 11-26 1 6 4 9 7 9-1-8 0-14 3-20z" fill="#e8622a"/><path d="M40 27c8 9 12 16 12 24a12 12 0 1 1-24 0c0-7 5-14 12-24z" fill="#f7b955"/><circle cx="40" cy="53" r="6" fill="#fff0c2"/></svg>',
+        'SVG:MOBSTER': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#17161a"/><ellipse cx="40" cy="36" rx="31" ry="7" fill="#0d0e12" stroke="#c89e57" stroke-width="1.4"/><path d="M21 34l6-17c6 3 20 3 26 0l6 17z" fill="#232229" stroke="#8a7a5c" stroke-width="1.3"/><rect x="24" y="29" width="32" height="4" fill="#c89e57"/><path d="M18 57h36l12-4v7l-12 2H18z" fill="#2c2d34" stroke="#b99c6b" stroke-width="1.2"/><circle cx="38" cy="61" r="9" fill="#14161c" stroke="#c89e57" stroke-width="1.8"/><circle cx="33" cy="44" r="2.2" fill="#f5d08a"/><circle cx="47" cy="44" r="2.2" fill="#f5d08a"/></svg>',
+        'SVG:DEMO': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#1c1512"/><path d="M40 12l5 8 9-2-3 9 7 6-9 3 1 9-10-4-10 4 1-9-9-3 7-6-3-9 9 2z" fill="#e58732" fill-opacity=".28"/><rect x="24" y="34" width="32" height="32" rx="10" fill="#2a2f36" stroke="#c89e57" stroke-width="1.8"/><path d="M32 34v32m16-32v32M24 46h32M24 56h32" stroke="#14171c" stroke-width="1.6"/><path d="M35 24h10v10H35z" fill="#8b7349"/><path d="M45 27c8-2 12-7 13-13" fill="none" stroke="#ffd27a" stroke-width="2.2" stroke-linecap="round"/><circle cx="58" cy="14" r="4" fill="#ff6b4a"/></svg>',
+        'SVG:DEEPONE': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#0d1b20"/><path d="M40 14c16 0 24 14 22 32-2 14-10 22-22 22S20 60 18 46c-2-18 6-32 22-32z" fill="#17383e" stroke="#4da3a9" stroke-width="1.5"/><circle cx="29" cy="38" r="6.5" fill="#7be8d1"/><circle cx="51" cy="38" r="6.5" fill="#7be8d1"/><circle cx="29" cy="38" r="2.6" fill="#0a161a"/><circle cx="51" cy="38" r="2.6" fill="#0a161a"/><path d="M26 54q14 6 28 0M22 48l5 2m26 0l5-2m-35 5l4 1m26 0l4-1" stroke="#6bc5bd" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>',
+        'SVG:BYAKHEE': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#14111f"/><path d="M40 34L8 16l8 24-6 14 22-6 8 18 8-18 22 6-6-14 8-24z" fill="#2b2144" stroke="#9e82e8" stroke-width="1.4"/><path d="M32 28l8-12 8 12-8 16z" fill="#161124" stroke="#d5b8ff" stroke-width="1.3"/><circle cx="36" cy="31" r="2.4" fill="#ff738f"/><circle cx="44" cy="31" r="2.4" fill="#ff738f"/><circle cx="17" cy="15" r="1.4" fill="#e9dcff"/><circle cx="65" cy="60" r="1.4" fill="#e9dcff"/><circle cx="60" cy="16" r="1.2" fill="#e9dcff"/></svg>',
+        'SVG:MIGO': '<svg class="portrait-svg" viewBox="0 0 80 80" aria-hidden="true"><rect width="80" height="80" fill="#1a121e"/><path d="M40 16c10 0 16 8 15 18-1 9-7 15-15 15s-14-6-15-15c-1-10 5-18 15-18z" fill="#512c4b" stroke="#d88bc6" stroke-width="1.5"/><path d="M28 24L13 13m39 11l15-11M26 42L12 52m42-10l14 10M30 48l-8 18m28-18l8 18" stroke="#c07bb3" stroke-width="2" stroke-linecap="round"/><path d="M18 35l9-5-4 8 8-3M62 35l-9-5 4 8-8-3" fill="none" stroke="#6ee7ff" stroke-width="1.6" stroke-linecap="round"/><circle cx="34" cy="31" r="2.2" fill="#7beeff"/><circle cx="46" cy="31" r="2.2" fill="#7beeff"/><circle cx="40" cy="37" r="2" fill="#7beeff"/></svg>'
+      };
       function portraitArt(key) {
+        if (Object.hasOwn(CUSTOM_PORTRAITS, key)) return CUSTOM_PORTRAITS[key];
         const index = portraits.indexOf(key);
         if (index === -1) return escapeHtml(key || '◇');
         return `<span class="portrait-art" style="background-position:${index % 3 * 50}% ${index >= 3 ? 100 : 0}%"></span>`;
       }
 
       let deployTeam = 'red';
-      function openDeployment(team) {
-        if (active()) return;
-        deployTeam = team;
-        els.deployTitle.textContent = `部署${TEAMS[team]}单位`;
-        els.deployMsg.textContent = '点击卡片可连续部署';
-        els.deployOptions.innerHTML = getPresetDefinitions().map((p,i) => `
-          <button class="deploy-option" data-preset="${i}">
+      let deployGroup = 'all';
+      function renderDeployOptions() {
+        els.deployFilter.querySelectorAll('[data-deploy-group]').forEach(b =>
+          b.setAttribute('aria-pressed', String(b.dataset.deployGroup === deployGroup))
+        );
+        const list = getPresetDefinitions();
+        els.deployOptions.innerHTML = list.map((p,i) => {
+          if (deployGroup !== 'all' && p.group !== deployGroup) return '';
+          return `<button class="deploy-option" data-preset="${i}">
             <span class="portrait">${portraitArt(p.icon)}</span>
             <span class="ellipsis"><strong class="ellipsis">${p.name}</strong><small class="ellipsis">${escapeHtml(p.weapon.name)}</small>
             <small>HP ${p.maxHp} · DEX ${p.dex} · 技能 ${p.skill}%</small></span>${icon('plus')}
-          </button>`).join('');
+          </button>`;
+        }).join('');
+      }
+      function openDeployment(team) {
+        if (active()) return;
+        deployTeam = team;
+        deployGroup = 'all';
+        els.deployTitle.textContent = `部署${TEAMS[team]}单位`;
+        els.deployMsg.textContent = '点击卡片可连续部署';
+        renderDeployOptions();
         els.deployDialog.showModal();
       }
 
@@ -3492,8 +3780,12 @@
         els.btnFinish.disabled = !ready || !!game?.winner;
         els.btnAnalysis.disabled = locked || !ready;
         els.btnClearArena.disabled = locked || !state.roster.length;
+        const activeRules = activeRuleTags(state.rules);
+        els.optionsBadge.textContent = String(activeRules.length);
+        els.optionsBadge.hidden = !activeRules.length;
         const galleryBtns = new Set([els.btnHistory, els.btnChallenges]);
-        for (const el of [els.btnNewUnit, els.btnArchive, els.btnOpenData, els.btnAddRed, els.btnAddBlue, els.btnHistory, els.btnChallenges,
+        for (const el of [els.btnNewUnit, els.btnOptions, els.btnArchive, els.btnOpenData, els.btnAddRed, els.btnAddBlue,
+            els.btnHistory, els.btnChallenges, els.btnFooterRandom, els.btnFooterMirror,
             els.redTactic, els.blueTactic, els.scenario, els.seed, els.rollSeed, ...document.querySelectorAll('[data-dist],.tool-btn')]) {
           if (el.dataset.baseTitle === undefined) el.dataset.baseTitle = el.title || '';
           el.disabled = locked;
@@ -3513,7 +3805,8 @@
           els.diceVerdict.textContent = '等待检定';
           els.duelPair.title = '';
           els.duelPair.textContent = ready ? '推演就绪' : '等待部署';
-          els.duelWeapon.textContent = ready ? `${distance.label}交战 · ${distance.range}` : '双方至少各需一个单位';
+          const ruleHint = activeRules.length ? ` · ${activeRules.join(' / ')}` : '';
+          els.duelWeapon.textContent = ready ? `${distance.label}交战 · ${distance.range}${ruleHint}` : '双方至少各需一个单位';
         }
         renderInitiative();
       }
@@ -3574,8 +3867,9 @@
         else {
           if (e.retried) appendLog('amber', `${actor} 重扣扳机，越过哑弹。`);
           const mode = a.profile.auto ? ` · 全自动 ${e.spent} 发` : e.shots > 1 ? ` · 第 ${e.shot}/${e.shots} 发` : '';
+          const modText = e.rollDice ? `（${e.diceMod > 0 ? '奖励骰' : '惩罚骰'} [${e.rollDice.join('/')}]）` : '';
           if (e.directed) appendLog('amber',`${actor} 改选目标，从 ${teamTag(state.units[e.originalTarget])} 转向 ${teamTag(t)}。`);
-          const label = `${actor} → ${teamTag(t)} ｜ ${a.weapon.name}${mode} ｜ ${String(e.roll).padStart(2,'0')}/${a.skill} ${grades[e.grade]}`;
+          const label = `${actor} → ${teamTag(t)} ｜ ${a.weapon.name}${mode} ｜ ${String(e.roll).padStart(2,'0')}/${a.skill} ${grades[e.grade]}${modText}`;
           if (e.grade === 'malfunction') {
             appendLog('fumble', `${label}，超过故障值 ${a.malfunction}，${a.misfire ? '哑弹，下回合重扣' : '卡壳，下回合排障'}。`);
           } else if (e.grade === 'fumble') {
@@ -3583,7 +3877,9 @@
               a.kind === 'cannon' ? '炮闩炸膛' : v !== a ? '误伤友军' : '失衡摔倒';
             appendLog('fumble', `${label}，${reason}，${teamTag(v)} 损失 ${e.amount} HP。`);
           } else if (e.grade === 'miss') appendLog('normal',label);
-          else {
+          else if (e.dodged) {
+            appendLog('amber', `${label}，但被 ${teamTag(t)} 闪避（${String(e.dodgeRoll).padStart(2,'0')}/${e.dodgeSkill} ${grades[e.dodgeGrade]}）！`);
+          } else {
             const style = eventStyle(e);
             const hits = e.volley ? `，命中 ${e.hits} 发` : '';
             const detail = e.impales ? `，贯穿 ×${e.impales}` : ['crit','impale'].includes(style) ?
@@ -3598,16 +3894,16 @@
           if (e.ignited) appendLog('amber', `${teamTag(t)} 被点燃，持续 2 回合。`);
           if (e.stunned || e.suppressed) appendLog('amber', `${teamTag(t)} 陷入${e.stunned ? '眩晕' : '压制'}，下回合无法行动。`);
         }
-        if (e.wounded) appendLog('blood', `${teamTag(v)} 受到重伤，剩余 ${v.hp} HP。`);
+        if (e.wounded) appendLog('blood', `${teamTag(v)} 受到重伤，剩余 ${v.hp} HP${e.woundStunned ? '，重伤休克眩晕 1 回合' : ''}。`);
         if (e.killed) appendLog('blood', `${teamTag(v)} 阵亡。`);
       }
 
       function showEvent(e, animate) {
         const {actor:a,target:t,victim:v} = e;
-        const style = eventStyle(e);
+        const style = e.dodged ? 'miss' : eventStyle(e);
         els.diceReadout.textContent = e.roll ? String(e.roll).padStart(2,'0') : '--';
         els.diceReadout.parentElement.className = 'dice-block ' + style;
-        els.diceVerdict.textContent = grades[e.grade] || actions[e.kind];
+        els.diceVerdict.textContent = e.dodged ? '目标闪避' : (grades[e.grade] || actions[e.kind]);
         els.duelPair.textContent = t ? `${a.name} → ${t.name}` : a.name;
         els.duelWeapon.textContent = t ? `${a.weapon.name} · 技能 ${a.skill}%` : `${a.weapon.name} · ${actions[e.kind]}`;
         els.duelPair.title = els.duelPair.textContent;
@@ -3621,8 +3917,8 @@
           if (!v) spawnFloatText(a.id,a.jammed ? '卡壳' : '哑弹','fumble');
           else if (a !== v) vfx.spawnMeleeSlash(a.id,v.id,false,false);
         } else if (t) {
-          const hit = e.grade !== 'miss';
-          const boosted = ['crit','impale'].includes(style);
+          const hit = e.grade !== 'miss' && !e.dodged;
+          const boosted = hit && ['crit','impale'].includes(style);
           const dir = a.team === t.team ? 'self' : a.team === 'red' ? 'right' : 'left';
           triggerClassAnim(card,'lunge-' + dir,290);
           vfx.spawnTargetLock(a.id,t.id,t.team === a.team ? '#e056c2' : '#f5b038');
@@ -3632,8 +3928,8 @@
             playSfx(style);
             triggerClassAnim(card,'crit-flash',420);
           }
-          if (a.kind === 'cannon' || boosted || a.kind === 'shotgun') triggerShake(a.kind === 'cannon' || style === 'crit');
-          if (!hit) spawnFloatText(t.id,'未命中','miss');
+          if (hit && (a.kind === 'cannon' || boosted || a.kind === 'shotgun')) triggerShake(a.kind === 'cannon' || style === 'crit');
+          if (!hit) spawnFloatText(t.id,e.dodged ? '闪避' : '未命中',e.dodged ? 'block' : 'miss');
         } else if (e.kind !== 'burn') {
           if (e.kind === 'reload' || e.kind === 'unjam') playSfx('reload');
           spawnFloatText(a.id,actions[e.kind],'status');
@@ -3651,7 +3947,9 @@
 
 
       function describeFight() {
-        return `${state.name} · ${DIST_META[state.distance].label} · 红方${Arena.TACTICS[state.tactics.red]} / 蓝方${Arena.TACTICS[state.tactics.blue]} · 种子 ${state.battle.seed ?? '实时随机'}`;
+        const ruleTag = activeRuleTags(state.rules).join(' · ');
+        const extra = ruleTag ? ` · 规则 ${ruleTag}` : '';
+        return `${state.name} · ${DIST_META[state.distance].label} · 红方${Arena.TACTICS[state.tactics.red]} / 蓝方${Arena.TACTICS[state.tactics.blue]}${extra} · 种子 ${state.battle.seed ?? '实时随机'}`;
       }
       function finishBattle(animate) {
         const {winner,round} = state.battle;
@@ -3685,12 +3983,15 @@
       }
       function resetBattle(text = '战局已重置，全员状态恢复至满值。') {
         stopPlayback();
-        const scene = {duel:1, swat_ak_vs_shoggoth:1, cultist_chaos:2, tank_vs_mythos:2};
+        const scene = {
+          duel:1, swat_ak_vs_shoggoth:1, heavy_firepower:1, chicago_1920s:1,
+          cultist_chaos:2, tank_vs_mythos:2, flamer_purge:2, sky_horrors:2
+        };
         els.mastRow.dataset.scene = missions.find(m=>m.name===state.name)?.scene ?? scene[state.scenario] ?? 0;
         state.battle = state.record = state.last = null;
         state.step = state.furthest = 0;
         state.paused = false;
-        state.units = Arena.readyUnits(Arena.prepare({units:state.roster, distance:state.distance, tactics:state.tactics}));
+        state.units = Arena.readyUnits(Arena.prepare({units:state.roster, distance:state.distance, tactics:state.tactics, rules:state.rules}));
         els.victoryBanner.hidden = true;
         startLog();
         appendLog('system', text);
@@ -4283,6 +4584,7 @@
       }
       function frameLabel(f) {
         if (f.killed) return '阵亡';
+        if (f.dodged) return '闪避';
         if (f.directed) return '改选';
         if (f.madness) return '疯狂';
         if (f.grade === 'critical') return '大成功';
@@ -4296,7 +4598,7 @@
         film.filtered = frames.filter(f=>{
           if (filter === 'choice') return changeable(f);
           if (filter === 'death') return f.killed;
-          if (filter === 'highlight') return f.killed || f.wounded || f.directed || f.madness ||
+          if (filter === 'highlight') return f.killed || f.wounded || f.dodged || f.directed || f.madness ||
             ['fumble','malfunction','extreme','critical'].includes(f.grade);
           return true;
         });
@@ -4340,14 +4642,19 @@
         const victim = units[f.victim], target = units[f.target];
         const title = actor.name + (target ? ' → '+target.name : ' · '+actions[f.kind]);
         const details = [];
-        if (f.roll) details.push(`${actor.weapon.name} · ${f.roll}/${actor.skill} ${grades[f.grade]}`);
+        if (f.roll) {
+          const diceTag = f.rollDice ? ` (${f.diceMod > 0 ? '奖励骰' : '惩罚骰'} ${f.rollDice.join('/')})` : '';
+          details.push(`${actor.weapon.name} · ${f.roll}/${actor.skill} ${grades[f.grade]}${diceTag}`);
+        }
         if (f.directed) details.push('改选前指向 '+units[f.originalTarget].name);
+        if (f.dodged && target) details.push(`被 ${target.name} 闪避（${f.dodgeRoll}/${f.dodgeSkill} ${grades[f.dodgeGrade]}）`);
         if (f.volley) details.push(`各发原伤 [${f.volley.join('、')}]`);
         else if (f.raw != null) details.push('原伤 '+f.raw);
         if (victim) details.push(`${victim.name} 损失 ${f.amount} HP${f.killed ? '，阵亡' : '，剩余 '+f.remaining}`);
         if (f.madness) details.push('陷入疯狂');
         if (f.ignited) details.push('点燃');
         if (f.stunned) details.push('眩晕');
+        if (f.woundStunned) details.push('重伤休克');
         if (f.suppressed) details.push('压制');
         return `<span class="portrait">${portraitArt(actor.icon)}</span>
           <div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(details.join(' · ') || actor.weapon.name)}</p></div>`;
@@ -4614,6 +4921,12 @@
 
       els.btnAddRed.addEventListener('click',()=>openDeployment('red'));
       els.btnAddBlue.addEventListener('click',()=>openDeployment('blue'));
+      els.deployFilter.addEventListener('click',e=>{
+        const b = e.target.closest('[data-deploy-group]');
+        if (!b || b.dataset.deployGroup === deployGroup) return;
+        deployGroup = b.dataset.deployGroup;
+        renderDeployOptions();
+      });
       els.deployOptions.addEventListener('click',e=>{
         const b = e.target.closest('[data-preset]');
         if (b) deployPreset(Number(b.dataset.preset));
@@ -4622,6 +4935,100 @@
         els.deployDialog.close();
         openUnitModal(-1,deployTeam);
       });
+
+      function syncOptionsUI() {
+        document.querySelectorAll('[data-red-dice]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.redDice) === state.rules.redDice)));
+        document.querySelectorAll('[data-blue-dice]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.blueDice) === state.rules.blueDice)));
+        els.ruleDodge.checked = state.rules.dodge;
+        els.ruleWoundStun.checked = state.rules.majorWoundStun;
+        els.rulePulpHp.checked = state.rules.pulpHp;
+        els.btnResetRules.disabled = !Arena.hasCustomRules(state.rules);
+        els.btnQuickSwap.disabled = !state.roster.length;
+      }
+      function openOptions() {
+        if (active()) return;
+        syncOptionsUI();
+        els.optionsDialog.showModal();
+      }
+      function updateRules(patch, note) {
+        if (active()) return;
+        state.rules = Arena.readRules({...state.rules, ...patch});
+        syncOptionsUI();
+        resetBattle(note);
+      }
+      function quickRandomBrawl(perSide) {
+        if (active()) return;
+        const presets = getPresetDefinitions();
+        const units = [];
+        for (const team of ['red','blue']) {
+          for (let i = 0; i < perSide; i++) {
+            const p = presets[Math.floor(Arena.timeRandom() * presets.length)];
+            units.push(Arena.readUnit({...p, name:uniqueName(p.name,team,units), team}, units.length));
+          }
+        }
+        applySetup({
+          name:`随机大乱斗 ${perSide}v${perSide}`, units,
+          tactics:{...state.tactics}, distance:state.distance, seed:readSeed(), rules:state.rules
+        }, 'custom');
+        if (els.optionsDialog.open) els.optionsDialog.close();
+        notify(`已生成 ${perSide}v${perSide} 随机大乱斗阵容`);
+      }
+      function quickMirror() {
+        if (active()) return;
+        const cap = Math.floor(Arena.MAX_UNITS / 2);
+        let source = state.roster.filter(u => u.team === 'red').slice(0, cap);
+        if (!source.length) source = state.roster.filter(u => u.team === 'blue').slice(0, cap);
+        if (!source.length) {
+          const presets = getPresetDefinitions();
+          for (let i = 0; i < 3; i++) {
+            const p = presets[Math.floor(Arena.timeRandom() * presets.length)];
+            source.push(Arena.readUnit({...p, name:uniqueName(p.name,'red',source), team:'red'}, source.length));
+          }
+        }
+        const units = [];
+        for (const team of ['red','blue']) {
+          for (const u of source) {
+            units.push(Arena.readUnit({...u, name:uniqueName(u.name,team,units), team}, units.length));
+          }
+        }
+        applySetup({
+          name:'镜像对决', units,
+          tactics:{...state.tactics}, distance:state.distance, seed:readSeed(), rules:state.rules
+        }, 'custom');
+        if (els.optionsDialog.open) els.optionsDialog.close();
+        notify(`已生成 ${source.length}v${source.length} 镜像对决阵容`);
+      }
+      function quickSwap() {
+        if (active() || !state.roster.length) return;
+        state.roster = state.roster.map((u,i) => Arena.readUnit({...u, team:u.team === 'red' ? 'blue' : 'red'}, i));
+        state.tactics = { red:state.tactics.blue, blue:state.tactics.red };
+        state.rules = Arena.readRules({...state.rules, redDice:state.rules.blueDice, blueDice:state.rules.redDice});
+        syncOptionsUI();
+        rosterChanged('已互换红蓝阵营、策略与奖惩骰。');
+        if (els.optionsDialog.open) els.optionsDialog.close();
+        notify('已互换红蓝双方阵营');
+      }
+
+      els.btnOptions.addEventListener('click', openOptions);
+      document.querySelectorAll('[data-red-dice]').forEach(b => b.addEventListener('click', () => {
+        const val = Number(b.dataset.redDice);
+        if (val !== state.rules.redDice) updateRules({redDice:val}, `红方检定调整为${diceModLabel(val)}。`);
+      }));
+      document.querySelectorAll('[data-blue-dice]').forEach(b => b.addEventListener('click', () => {
+        const val = Number(b.dataset.blueDice);
+        if (val !== state.rules.blueDice) updateRules({blueDice:val}, `蓝方检定调整为${diceModLabel(val)}。`);
+      }));
+      els.ruleDodge.addEventListener('change', () => updateRules({dodge:els.ruleDodge.checked}, `CoC 7e 闪避对抗已${els.ruleDodge.checked ? '开启' : '关闭'}。`));
+      els.ruleWoundStun.addEventListener('change', () => updateRules({majorWoundStun:els.ruleWoundStun.checked}, `重伤休克检定已${els.ruleWoundStun.checked ? '开启' : '关闭'}。`));
+      els.rulePulpHp.addEventListener('change', () => updateRules({pulpHp:els.rulePulpHp.checked}, `低俗克苏鲁双倍生命已${els.rulePulpHp.checked ? '开启' : '关闭'}。`));
+      els.btnResetRules.addEventListener('click', () => updateRules({...Arena.DEFAULT_RULES}, '已恢复标准 CoC 7e 规则。'));
+      els.btnQuickBrawl3.addEventListener('click', () => quickRandomBrawl(3));
+      els.btnQuickBrawl5.addEventListener('click', () => quickRandomBrawl(5));
+      els.btnQuickMirror.addEventListener('click', quickMirror);
+      els.btnQuickSwap.addEventListener('click', quickSwap);
+      els.btnFooterRandom.addEventListener('click', () => quickRandomBrawl(3));
+      els.btnFooterMirror.addEventListener('click', quickMirror);
+
       els.btnClearArena.addEventListener('click',() => {
         if (active()) return;
         if (!clearArmTimer) {
@@ -4653,10 +5060,16 @@
       els.customWeaponFields.addEventListener('input',renderSelectedWeaponSpec);
       els.unitForm.addEventListener('submit',submitUnit);
       els.unitForm.addEventListener('input',()=>{ els.unitError.textContent = ''; });
-      els.palette.innerHTML = [...portraits,'🤖','👁️','🦖'].map((key,i) => {
-        const label = ['调查员','特警','装甲车','食尸鬼','邪教徒','修格斯'][i] || key;
-        return `<button type="button" class="emoji-pick portrait" title="${label}" aria-label="${label}" data-emoji="${key}">${portraitArt(key)}</button>`;
-      }).join('');
+      const paletteEntries = [
+        ['SVG:INVESTIGATOR','调查员'],['SVG:SWAT','特警'],['SVG:TANK','装甲车'],
+        ['SVG:GHOUL','食尸鬼'],['SVG:CULTIST','邪教徒'],['SVG:SHOGGOTH','修格斯'],
+        ['SVG:SNIPER','狙击手'],['SVG:MINIGUN','机枪手'],['SVG:FLAMER','喷火兵'],
+        ['SVG:MOBSTER','黑帮'],['SVG:DEMO','爆破手'],['SVG:DEEPONE','深潜者'],
+        ['SVG:BYAKHEE','拜亚基'],['SVG:MIGO','米·戈'],['🤖','机器人'],['👁️','古神之眼'],['🦖','巨兽']
+      ];
+      els.palette.innerHTML = paletteEntries.map(([key,label]) =>
+        `<button type="button" class="emoji-pick portrait" title="${label}" aria-label="${label}" data-emoji="${key}">${portraitArt(key)}</button>`
+      ).join('');
       els.palette.addEventListener('click',event=>{
         const option = event.target.closest('[data-emoji]');
         if (option) {

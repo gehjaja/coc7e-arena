@@ -401,3 +401,94 @@ test('time-coupled RNG delivers uniform 1D100 rolls and supports exact tape repl
   }
   assert.ok(signatures.size >= 5, `expected varied real-time battles, got ${signatures.size}`);
 });
+
+test('14 built-in presets and 3 new target tactics work across all distances', () => {
+  const light = JSON.parse(html.match(/const FALLBACK_WEAPONS = (\[.*?\]);/s)[1]);
+  const fullPresets = engine.presets(weapons, light);
+  const fallbackPresets = engine.presets(light);
+  assert.equal(fullPresets.length, 14);
+  assert.equal(fallbackPresets.length, 14);
+  assert.equal(new Set(fullPresets.map(p => p.key)).size, 14);
+  for (const p of fullPresets) {
+    for (const distance of engine.DISTANCES) {
+      const unit = engine.readUnit({...p, team:'red'}, 0);
+      const plan = engine.prepare({ units:[unit, fighter('blue', {maxHp:30})], distance, tactics:{red:'random', blue:'random'} });
+      const res = run(plan, 11, false);
+      assert.ok(['red','blue','draw'].includes(res.winner), p.key + distance);
+    }
+  }
+
+  const extra = [
+    fighter('blue', {name:'boss', maxHp:90, armor:1, dex:30, weapon:{damage:'1D4', attacks:'1'}}),
+    fighter('blue', {name:'tank', maxHp:40, armor:12, dex:20, weapon:{damage:'1D4', attacks:'1'}}),
+    fighter('blue', {name:'cannon', maxHp:15, armor:0, dex:40, weapon:{damage:'10D10', attacks:'1'}})
+  ];
+  for (const [tactic, target] of [['strongest','boss'], ['heaviest','tank'], ['deadliest','cannon']]) {
+    const plan = makePlan({}, {maxHp:35, armor:2, dex:35, weapon:{damage:'1D4', attacks:'1'}}, extra, {red:tactic});
+    for (let s = 0; s < 15; s++) assert.equal(engine.createBattle(plan, s).next().target.name, target, tactic);
+  }
+});
+
+test('CoC 7e optional rules: bonus/penalty dice, dodge contest, major wound shock, and Pulp 2x HP', () => {
+  // Bonus vs penalty dice statistically shifts hit rate and records tens candidates
+  const baseUnit = {skill:50, weapon:{damage:'1', attacks:'1'}};
+  let bonusHits = 0, penaltyHits = 0;
+  for (let s = 0; s < 400; s++) {
+    const gB = engine.createBattle(engine.prepare({units:[fighter('red', baseUnit), fighter('blue', {maxHp:50})], distance:'near', tactics:{red:'random', blue:'random'}, rules:{redDice:2}}), s);
+    const eB = gB.next();
+    assert.equal(eB.rollDice.length, 3);
+    assert.equal(eB.roll, Math.min(...eB.rollDice));
+    if (!['miss','fumble','malfunction'].includes(eB.grade)) bonusHits++;
+
+    const gP = engine.createBattle(engine.prepare({units:[fighter('red', baseUnit), fighter('blue', {maxHp:50})], distance:'near', tactics:{red:'random', blue:'random'}, rules:{redDice:-2}}), s);
+    const eP = gP.next();
+    assert.equal(eP.rollDice.length, 3);
+    assert.equal(eP.roll, Math.max(...eP.rollDice));
+    if (!['miss','fumble','malfunction'].includes(eP.grade)) penaltyHits++;
+  }
+  assert.ok(bonusHits > penaltyHits + 120, `bonusHits=${bonusHits}, penaltyHits=${penaltyHits}`);
+
+  // Dodge contest lets agile defenders avoid hits
+  const dodgePlan = engine.prepare({
+    units:[fighter('red', {skill:80, dex:90, weapon:{damage:'10', attacks:'1'}}), fighter('blue', {dex:160, maxHp:50})],
+    distance:'near', tactics:{red:'random', blue:'random'}, rules:{dodge:true}
+  });
+  let dodgedCount = 0;
+  for (let s = 0; s < 80; s++) {
+    const g = engine.createBattle(dodgePlan, s);
+    const e = g.next();
+    if (e.dodged) {
+      dodgedCount++;
+      assert.equal(e.amount, undefined);
+      assert.equal(g.units[1].hp, 50);
+      assert.equal(e.canChange, undefined);
+    }
+  }
+  assert.ok(dodgedCount >= 10, `expected dodges, got ${dodgedCount}`);
+
+  // Major wound shock stuns on CON check failure
+  const shockPlan = engine.prepare({
+    units:[fighter('red', {skill:95, dex:90, weapon:{damage:'12', attacks:'1'}}), fighter('blue', {dex:40, maxHp:20})],
+    distance:'near', tactics:{red:'random', blue:'random'}, rules:{majorWoundStun:true}
+  });
+  let shockCount = 0;
+  for (let s = 0; s < 80; s++) {
+    const g = engine.createBattle(shockPlan, s);
+    const e = g.next();
+    if (e.woundStunned) {
+      shockCount++;
+      assert.equal(g.next().kind, 'stunned');
+    }
+  }
+  assert.ok(shockCount >= 10, `expected major wound stuns, got ${shockCount}`);
+
+  // Pulp 2x HP doubles unit HP without mutating source setup, and readSetup validates rules
+  const pulpSetup = engine.readSetup({...lineup(), rules:{pulpHp:true, redDice:1, dodge:true}});
+  assert.deepEqual(JSON.parse(JSON.stringify(pulpSetup.rules)), {redDice:1, blueDice:0, dodge:true, majorWoundStun:false, pulpHp:true});
+  const pulpGame = engine.createBattle(engine.prepare(pulpSetup), 5);
+  assert.equal(pulpGame.units[0].maxHp, pulpSetup.units[0].maxHp * 2);
+  assert.equal(engine.readSetup({...lineup(), rules:{redDice:0, blueDice:0, dodge:false, majorWoundStun:false, pulpHp:false}}).rules, undefined);
+  for (const badRules of [{redDice:3}, {blueDice:-3}, {dodge:'yes'}, {pulpHp:1}, 'bad']) {
+    assert.throws(() => engine.readSetup({...lineup(), rules:badRules}), /规则/);
+  }
+});
