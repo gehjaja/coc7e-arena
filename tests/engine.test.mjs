@@ -39,6 +39,8 @@ test('range tiers distinguish /2 in half DB and blast radii from falloff', () =>
   const spec = (damage, dist, dmg_expr) => engine.damageSpec({damage, dmg_expr},dist);
   assert.equal(spec('4D6/2D6/1D6', 'mid', '4D6').expr,'2D6');
   assert.equal(spec('4D6/1D6', 'far').expr,'1D6');
+  assert.equal(spec('2D6+DB/1D6/1D3','near').expr,'2D6+DB');
+  assert.equal(spec('2D6+[DB]/2D6/1D3','mid').expr,'2D6');
   assert.equal(spec('1D6+[DB]/2/1D3/1', 'mid').expr,'1D3');
   assert.equal(spec('3D10/2码', 'far','3D10').expr,'3D10');
   assert.equal(spec('2D8+眩晕','near').expr,'2D8');
@@ -273,4 +275,68 @@ test('analysis and live runs agree on results, seed wraparound and example repla
   }
   assert.equal(config.units[0].hp,undefined);
   assert.equal(config.distance,'mid');
+});
+
+test('every weapon can complete and replay at all distances without mutating its plan', () => {
+  const light = JSON.parse(html.match(/const FALLBACK_WEAPONS = (\[.*?\]);/s)[1]);
+  assert.equal(light.length, 19);
+  for (const [i, weapon] of [...weapons, ...light].entries()) {
+    for (const distance of engine.DISTANCES) {
+      const label = `${weapon.name} (${distance})`;
+      const setup = engine.readSetup({
+        ...lineup(), distance,
+        units: [fighter('red', {weapon, db:'+1D4', maxHp:80}), fighter('blue', {armor:1, maxHp:80})]
+      });
+      const plan = engine.prepare(setup), before = JSON.stringify(plan);
+      const game = engine.createBattle(plan, i);
+      let steps = 0;
+      while (!game.winner) {
+        const e = game.next();
+        assert.ok(++steps <= 800, label); // 2 fighters × 100 rounds × (burn + up to 3 shots)
+        assert.ok(e && e.round <= engine.MAX_ROUNDS, label);
+        if (e.victim) assert.ok(Number.isInteger(e.amount) && e.amount >= 0, label);
+        for (const u of game.units) {
+          assert.ok(Number.isInteger(u.hp) && u.hp >= 0 && u.hp <= u.maxHp, label);
+          assert.equal(u.alive, u.hp > 0, label);
+          assert.ok(u.ammo === null || (Number.isInteger(u.ammo) && u.ammo >= 0 && u.ammo <= u.maxAmmo), label);
+        }
+      }
+      const replay = run(plan,i,false);
+      assert.equal(replay.winner,game.winner,label);
+      assert.equal(replay.events.length,steps,label);
+      assert.deepEqual(replay.stats,game.stats,label);
+      assert.deepEqual(replay.hp,game.units.map(u=>u.hp),label);
+      assert.equal(JSON.stringify(plan),before,label);
+    }
+  }
+});
+
+test('ammunition validation rejects invalid, negative or partial numbers and retains native formats', () => {
+  for (const ammo of [-1,'0','-2','5.5','未知','14/0','0/12','1E4','9弹8','100001/6']) {
+    assert.throws(()=>engine.readWeapon({name:'测试',damage:'1d4',ammo}),/装弹量/,String(ammo));
+  }
+  for (const [ammo, expected] of [
+    ['——',null],['自动上弹',null], ['一次性',1], ['独立装弹',1], ['至少10',10],
+    ['25次',25], ['20/30/32',32], ['１２',12], ['8 发',8], [1,1]
+  ]) {
+    const weapon = engine.readWeapon({name:'测试',damage:'1d4',ammo});
+    assert.equal(makePlan({weapon}).profiles[0].maxAmmo,expected,String(ammo));
+  }
+});
+
+test('combat details explain dice and volley damage without changing the random stream', () => {
+  const die = engine.dice('3D6+1-1D4');
+  const values = [0, .5, .99, 0];
+  const result = die.roll(() => values.shift());
+  assert.equal(result.total, 11);
+  assert.equal(result.detail, '[1+4+6]+1-[1]');
+  const plan = makePlan({skill:99,weapon:{damage:'2D6+1',ammo:'30',attacks:'全自动',impale:'√'}},{armor:4,maxHp:100});
+  const seed = Array.from({length:1000},(_,i)=>i)
+    .find(s=>engine.createBattle(plan,s,false).next().grade === 'critical');
+  const event = engine.createBattle(plan,seed).next();
+  assert.equal(event.volley.length,5);
+  assert.equal(event.volley.reduce((n,v)=>n+v,0),event.raw);
+  assert.equal(event.volley.reduce((n,v)=>n+Math.max(0,v-4),0),event.amount);
+  assert.equal(engine.createBattle(plan,seed,false).next().volley,undefined);
+  assert.deepEqual(run(plan,seed),run(plan,seed,false));
 });
