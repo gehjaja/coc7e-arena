@@ -1711,6 +1711,52 @@ class FootprintTests(BrowserCase):
         p.click("#btnSandbox")
         self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"),0)
 
+    def test_large_weapon_source_only_fills_the_editor_while_open(self):
+        p = self.p
+        p.set_default_timeout(10000)
+        p.click("#btnOpenData")
+        source = [{"name":f"装备 {i}", "type":f"类型 {i}", "damage":"1D6"} for i in range(2000)]
+        p.fill("#jsonPasteArea",json.dumps(source))
+        p.click("#btnParsePaste")
+        self.assertIn("2000",self.text("#dataDialogStatus"))
+        p.keyboard.press("Escape")
+        choices = p.locator("#ufWeaponCat option,#ufWeaponSelect option")
+        self.assertEqual(choices.count(),0)
+        p.click("#btnNewUnit")
+        self.assertEqual(p.locator("#ufWeaponCat option").count(),2002)
+        self.assertEqual(p.locator("#ufWeaponSelect option").count(),2001)
+        p.fill("#ufWeaponSearch","装备 1999")
+        self.assertEqual(p.locator("#ufWeaponSelect option").count(),2)
+        self.assertEqual(p.input_value("#ufWeaponSelect"),"1999")
+        p.click("#unitDialog .dialog-actions [data-close-dialog]")
+        p.wait_for_function("!ufWeaponCat.length && !ufWeaponSelect.length && !palette.childElementCount")
+        p.click("#btnNewUnit")
+        self.assertEqual(p.input_value("#ufWeaponSearch"),"")
+        self.assertEqual(p.locator("#ufWeaponSelect option").count(),2001)
+        p.select_option("#ufWeaponCat","类型 999")
+        self.assertEqual(p.input_value("#ufWeaponSelect"),"999")
+
+    def test_transient_dialog_lists_drop_nodes_and_reopen_with_the_same_data(self):
+        p = self.p
+        p.set_default_timeout(5000)
+        for trigger,body in [("#btnAddRed","#deployOptions"),("#btnExpedition","#expScene")]:
+            for _ in range(2):
+                p.click(trigger)
+                self.assertGreater(p.locator(body+" > *").count(),0)
+                p.keyboard.press("Escape")
+                p.wait_for_selector(body+" > *",state="detached")
+        p.fill("#seed","1928")
+        p.click("#btnFinish")
+        winner=self.text("#victoryText")
+        for trigger,body in [("#btnSummary","#scoreSummary"),("#btnReview","#filmActions"),
+                             ("#btnHistory","#recentList")]:
+            for _ in range(2):
+                p.click(trigger)
+                self.assertGreater(p.locator(body+" > *").count(),0)
+                p.keyboard.press("Escape")
+                p.wait_for_selector(body+" > *",state="detached")
+        self.assertEqual(self.text("#victoryText"),winner)
+
 class SandboxTests(BrowserCase):
     def setUp(self):
         super().setUp()

@@ -5367,16 +5367,13 @@
       function loadWeaponsDataset(raw, mode, label) {
         if (!Array.isArray(raw) || !raw.length || raw.length > 2000) throw new Error('需要包含 1–2000 条记录的武器数组');
         let currentType = '';
-        const categories = new Set();
         const weapons = raw.map((w,i) => {
           try { return Arena.readWeapon(w); }
           catch (error) { throw new Error(`第 ${i+1} 条：${error.message}`); }
         });
         const types = weapons.map(w => {
           if (!empty(w.type)) currentType = String(w.type);
-          const category = currentType || String(w.skill || '未分类');
-          categories.add(category);
-          return category;
+          return currentType || String(w.skill || '未分类');
         });
         state.dataSource = {weapons, types, label, mode};
         els.sourceBadgeText.textContent = weapons.length;
@@ -5386,9 +5383,6 @@
         els.sourceCaption.dataset.mode = mode;
         els.sourceCaption.textContent = description;
         console.info(`[CoC 7e 模拟器] 当前武器数据源: ${label} (mode=${mode}, 共 ${weapons.length} 条记录)`);
-        els.ufWeaponCat.replaceChildren(new Option('全部分类', '__ALL__'));
-        for (const category of categories) els.ufWeaponCat.add(new Option(category, category));
-        els.ufWeaponCat.add(new Option('自定义 / 天然武器 / 法术', '__CUSTOM__'));
         els.dataTableSearch.value = '';
         if (els.dataDialog.open) renderDataPreviewTable();
       }
@@ -5419,6 +5413,7 @@
       }
 
       function matchesWeapon(w, idx, term) {
+        if (!term) return true;
         return [w.name, w.skill, w.damage, w.dmg_expr, w.era, state.dataSource.types[idx]]
           .some(value => String(value ?? '').toLowerCase().includes(term));
       }
@@ -5576,17 +5571,19 @@
         const cat = els.ufWeaponCat.value;
         const filter = els.ufWeaponSearch.value.trim().toLowerCase();
         const select = els.ufWeaponSelect;
-        select.replaceChildren();
+        const options = document.createDocumentFragment();
         if (cat !== '__CUSTOM__') {
           weapons.forEach((w,i) => {
             if ((cat !== '__ALL__' && cat !== types[i]) || !matchesWeapon(w,i,filter)) return;
-            select.add(new Option(`[${types[i]}] ${w.name} · ${dispVal(w.damage)} · 攻 ${dispVal(w.attacks)} · 弹 ${dispVal(w.ammo)}`, String(i)));
+            options.append(new Option(`[${types[i]}] ${w.name} · ${dispVal(w.damage)} · 攻 ${dispVal(w.attacks)} · 弹 ${dispVal(w.ammo)}`, String(i)));
           });
         }
-        if (!select.length && cat !== '__CUSTOM__') select.add(new Option('没有匹配的武器',''));
-        select.add(new Option('自定义 / 天然武器 / 法术（手动填写）','__CUSTOM__'));
+        if (!options.firstChild && cat !== '__CUSTOM__') options.append(new Option('没有匹配的武器',''));
+        options.append(new Option('自定义 / 天然武器 / 法术（手动填写）','__CUSTOM__'));
+        select.replaceChildren(options);
         if (preferred) {
-          const id = weapons.findIndex(w => w === preferred || JSON.stringify(w) === JSON.stringify(preferred));
+          const key=JSON.stringify(preferred);
+          const id = weapons.findIndex(w => w === preferred || JSON.stringify(w) === key);
           if (id >= 0) select.value = String(id);
           else if (preferred.type === '自定义') select.value = '__CUSTOM__';
           else {
@@ -5611,7 +5608,9 @@
         els.unitDialogTitle.textContent = u ? `编辑单位 · ${u.name}` : '新建战斗单位';
         els.ufSubmitBtn.textContent = u ? '保存修改' : '确认部署';
         els.ufTeam.value = u?.team || team;
-        els.ufWeaponCat.value = '__ALL__';
+        const categories=new Set(state.dataSource.types);
+        els.ufWeaponCat.replaceChildren(new Option('全部分类','__ALL__'),
+          ...Array.from(categories,c=>new Option(c,c)),new Option('自定义 / 天然武器 / 法术','__CUSTOM__'));
         if (u) {
           els.ufName.value = u.name;
           els.ufHp.value = u.maxHp;
@@ -5919,8 +5918,7 @@
       const logTypes = {system:'系统', normal:'检定', crit:'大成功', impale:'极难', fumble:'故障', blood:'伤亡', amber:'状态', result:'结局'};
       const logLines = [];
       let screenFrom = 0;
-      function visibleLine(entry) {
-        const filter = els.logFilter.value;
+      function visibleLine(entry,filter) {
         return filter === 'all' || entry.type === filter || (filter === 'key' && !['normal','system'].includes(entry.type));
       }
       function lineMarkup({type, stamp, text}) {
@@ -5929,9 +5927,13 @@
       function renderLog(from = screenFrom, replace = true) {
         const log = els.logBody;
         const follow = replace || log.scrollTop + log.clientHeight >= log.scrollHeight - 12;
-        const lines = logLines.slice(Math.max(from,screenFrom)).filter(visibleLine).slice(-450);
+        // 从末尾收集可见行。万步结算或切换筛选时不复制整局记录。
+        const lines=[], filter=els.logFilter.value, start=Math.max(from,screenFrom);
+        for (let i=logLines.length-1;i>=start && lines.length<450;i--) {
+          if (visibleLine(logLines[i],filter)) lines.push(lineMarkup(logLines[i]));
+        }
         if (replace) log.replaceChildren();
-        log.insertAdjacentHTML('beforeend',lines.map(lineMarkup).join(''));
+        if (lines.length) log.insertAdjacentHTML('beforeend',lines.reverse().join(''));
         while (log.childElementCount > 450) log.firstElementChild.remove();
         if (follow) log.scrollTop = log.scrollHeight;
         els.btnExportLog.disabled = !logLines.length;
@@ -6910,7 +6912,11 @@
         els.filmBack.addEventListener('click',()=>openGallery());
         els.showHistory.addEventListener('click',()=>openGallery('history'));
         els.showMissions.addEventListener('click',()=>openGallery('missions'));
-        els.recordDialog.addEventListener('close',()=>{ filmRequest++; film=null; });
+        els.recordDialog.addEventListener('close',()=>{
+          if (els.recordDialog.open) return;
+          filmRequest++;
+          film=null;
+        });
         els.filmFile.addEventListener('change',importFilm);
         els.filmImport.addEventListener('click',()=>els.filmFile.click());
         els.filmExport.addEventListener('click',exportFilm);
@@ -6973,6 +6979,20 @@
         });
         els.filmStart.addEventListener('click',()=>playFilm(1));
         els.filmJump.addEventListener('click',()=>playFilm(film.step));
+
+        /* 这些列表都由数据重新生成。close 是异步事件，快速重开时保留新内容。 */
+        function clearOnClose(dialog,...lists) {
+          dialog.addEventListener('close',()=>{
+            if (!dialog.open) for (const list of lists) list.replaceChildren();
+          });
+        }
+        clearOnClose(els.unitDialog,els.ufWeaponCat,els.ufWeaponSelect,els.ufWeaponSpec,els.palette);
+        clearOnClose(els.deployDialog,els.deployOptions);
+        clearOnClose(els.archiveDialog,els.savedSetups);
+        clearOnClose(els.summaryDialog,els.scoreSummary);
+        clearOnClose(els.recordDialog,els.savedFilms,els.recentList,els.missionList,els.filmActions,
+          els.shotDetail,els.fateList,els.targetList);
+        clearOnClose(els.analysisDialog,els.unitResults,els.sampleList,els.rangeResults);
 
         /* 控件与快捷操作 */
         document.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
@@ -7220,7 +7240,11 @@
           els.labResults.hidden = true;
           els.labHint.textContent = labHelp;
         });
-        els.analysisDialog.addEventListener('close',stopAnalysis);
+        els.analysisDialog.addEventListener('close',()=>{
+          if (els.analysisDialog.open) return;
+          stopAnalysis();
+          lab=comparison=null;
+        });
         els.pinBaseline.addEventListener('click',pinBaseline);
         els.clearBaseline.addEventListener('click',clearBaseline);
         els.exportAnalysis.addEventListener('click',exportAnalysis);
@@ -7785,6 +7809,7 @@
           stopShow();
           releaseAudio();
           previewImport(null);
+          els.expScene.replaceChildren();
         });
         els.btnExpedition.addEventListener('click',()=>{
           if (active()) return;
