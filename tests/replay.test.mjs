@@ -131,18 +131,34 @@ test('changing a hit consumes the same targeting draw, leaves the original intac
   }
 });
 
+test('the target forecast applies armor to every bullet and caps damage at current HP', () => {
+  const config=setup(null);
+  config.units[0].weapon={name:'齐射',attacks:'全自动',damage:'4',ammo:50};
+  config.units[1].armor=1;
+  config.units[1].maxHp=5;
+  config.units[2].armor=5;
+  config.units.push(unit('blue','后卫',50,{armor:2}));
+  const game=Replay.simulate(config,[],Array(3000).fill(0x60000000));
+  const {frames}=Replay.inspect(game);
+  assert.equal(frames[0].raw,8);
+  assert.deepEqual(copy(frames[0].volley),[4,4]);
+  const options=Replay.targets(game,frames,1);
+  assert.deepEqual(copy(options),[
+    {slot:1,hp:5,remaining:0},
+    {slot:2,hp:23,remaining:23},
+    {slot:4,hp:23,remaining:19}
+  ]);
+});
+
 test('six single-decision challenges each have exactly one solution in the shipped weapon library', () => {
   const source = script('arena-challenges');
   assert.ok(source, 'The challenge deck should be part of the offline game');
   const native = JSON.parse(html.match(/const DRIVE_NATIVE_WEAPONS = (\[.*?\]);/s)[1]);
-  const presets = html.slice(html.indexOf('function findWeaponByKeyword('),html.indexOf('/* ================= 4. 60fps'));
-  const {missions,won} = runInNewContext(
-    script('arena-engine') + '\n' + presets + '\n' + source +
-      '\n({missions:Challenges.build(getPresetDefinitions(DRIVE_NATIVE_WEAPONS)),won:Challenges.won})',
-    {DRIVE_NATIVE_WEAPONS:native,FALLBACK_WEAPONS:[],state:{dataSource:{weapons:[{name:'AK-47',damage:'9999'}]}}}
-  );
+  const {build,won} = runInNewContext(source+'\nChallenges',{Arena});
+  const missions = build(Arena.presets(native));
   assert.equal(missions.length,6);
   assert.equal(new Set(missions.map(m=>m.id)).size,6);
+  let allChoices = 0;
   for(const mission of missions) {
     const game=Replay.simulate(mission.setup);
     assert.equal(game.result.winner,'blue',mission.id);
@@ -150,18 +166,24 @@ test('six single-decision challenges each have exactly one solution in the shipp
     let options=0, solutions=0, otherVictories=0;
     for(const f of frames) {
       if (game.setup.units[f.actor].team!=='red') continue;
-      for(const {slot} of Replay.targets(game,frames,f.step)) {
-        if(slot===f.target) continue;
+      for(const {slot,remaining} of Replay.targets(game,frames,f.step)) {
+        if(slot===f.target) {
+          assert.equal(remaining,f.remaining);
+          continue;
+        }
         const next=Replay.branch(game,f.step,slot);
+        assert.equal(remaining,Replay.inspect(next).frames[f.step-1].remaining,mission.id);
         options++;
         if (won(mission,next)) solutions++;
         else if(next.result.winner==='red') otherVictories++;
       }
     }
     assert.ok(options>=3,mission.id);
+    allChoices += options;
     assert.equal(solutions,1,mission.id);
     if (mission.protect != null) assert.ok(otherVictories>=1,mission.id);
   }
+  assert.equal(allChoices,41);
 });
 
 test('a later change retains earlier orders, going back to an earlier action discards future orders', () => {
