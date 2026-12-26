@@ -1168,5 +1168,26 @@ class ChronicleTests(BrowserCase):
         )
 
 
+    def test_redirect_preview_displays_new_dodge_and_matches_battle_log(self):
+        p = self.p
+        p.click("#btnOptions")
+        p.check("#ruleDodge")
+        p.keyboard.press("Escape")
+        p.fill("#seed","6")
+        p.click("#btnFinish")
+        p.click("#btnReview")
+        p.click('[data-film-step="9"]')
+        self.assertIn("闪避",self.text('[data-target-slot="0"]'))
+        self.assertIn("19 → 6",self.text('[data-target-slot="2"]'))
+        p.click('[data-target-slot="0"]')
+        p.click("#tryTarget")
+        self.assertIn("闪避",self.text("#shotDetail"))
+        branch = self.export_replay()
+        self.assertEqual(branch["orders"][0]["target"],0)
+        p.click("#filmJump")
+        self.assertIn("闪避",self.text("#logBody").splitlines()[-1])
+        p.click("#btnFinish")
+        self.assertTrue(p.is_visible("#victoryText"))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

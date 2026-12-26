@@ -252,3 +252,66 @@ test('custom CoC 7e rules persist losslessly through Replay capture, read, inspe
     }
   }
 });
+
+test('dodge follows the new target and a redirected shot may be evaded or redirected again', () => {
+  for (const seed of [null,17]) {
+    const config = setup(seed);
+    config.rules = {dodge:true};
+    config.units[0] = unit('red','哨兵',998,{skill:90,weapon:{name:'步枪',damage:'8'}});
+    config.units[1].dex = 1;
+    config.units[2].dex = 200;
+    config.units.pop();
+    config.tactics.red = 'lightest';
+    // An attack with a shared percentile roll faces either 1% or 95% dodge.
+    const example = n => Replay.simulate({...config,seed:n},[],n===null ? Array(300).fill(0x66666666) : null);
+    let movie = example(seed);
+    if (seed !== null) {
+      for (let i=0;i<50;i++) {
+        const probe=example(i), step=Replay.inspect(probe).frames[0];
+        if (step.canChange && !step.dodged && step.grade==='regular') { movie=probe; break; }
+      }
+    }
+    const frames = Replay.inspect(movie).frames;
+    const first = frames[0];
+    assert.equal(first.target,1);
+    assert.equal(first.canChange,true);
+    assert.equal(first.dodged,false);
+    const faster = Replay.targets(movie,frames,1).find(t=>t.slot===2);
+    assert.equal(faster.remaining,faster.hp);
+    assert.equal(faster.dodged,true);
+    const changed = Replay.branch(movie,1,2);
+    const evaded = Replay.inspect(changed).frames[0];
+    assert.equal(evaded.roll,first.roll);
+    assert.equal(evaded.dodged,true);
+    assert.equal(evaded.canChange,true);
+    assert.deepEqual(copy(Replay.read(copy(changed))),copy(changed));
+    const restored=Replay.branch(changed,1,1);
+    assert.equal(Replay.inspect(restored).frames[0].amount,first.amount);
+    assert.deepEqual(copy(restored.orders),[]);
+  }
+});
+
+test('every dodge forecast matches the redirected hit, including stun, suppression and volleys', () => {
+  let checks=0, evaded=0, statuses=0;
+  for (let seed=0;seed<50;seed++) {
+    const c=setup(seed);
+    c.rules={dodge:true, majorWoundStun:true, redDice:1, blueDice:-1, pulpHp:true};
+    c.units[0].weapon={name:'速射', damage:'1D8+眩晕',attacks:'全自动',ammo:100};
+    c.units[1].special='shoggoth';
+    c.units[3].special='none';
+    const movie=Replay.simulate(c);
+    const {frames}=Replay.inspect(movie);
+    for (const f of frames) {
+      if (f.stunned || f.woundStunned || f.suppressed) statuses++;
+      if (!f.canChange) continue;
+      for (const option of Replay.targets(movie,frames,f.step)) {
+        const hit = option.slot===f.target ? f : Replay.inspect(Replay.branch(movie,f.step,option.slot)).frames[f.step-1];
+        assert.equal(option.remaining,hit.dodged ? option.hp : hit.remaining,`${seed} at ${f.step}`);
+        assert.equal(!!option.dodged,hit.dodged);
+        if (hit.dodged) evaded++;
+        checks++;
+      }
+    }
+  }
+  assert.ok(checks>200 && statuses>20 && evaded>20);
+});

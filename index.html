@@ -1614,7 +1614,7 @@
       <p>「单步」推进一发、一次齐射或一次状态结算。「结算」直接跳到结局。暂停或结束后可拖动战报上方的进度条，回看已发生的行动。</p>
       <p>种子留空时每次投骰使用实时随机。结算后可点「战局回顾」查看生命曲线，点「收藏」保存到本机，或导出回放文件。未收藏的最近 12 局只在当前页面保留。仅保存阵容不会记录实时骰点。</p>
       <h3>改选目标与逆转挑战</h3>
-      <p>在回顾中选择「可以改选」的行动，再选一个目标。要求攻击者未陷入疯狂、攻击命中且至少两名敌人存活。当次检定沿用原骰点，护甲和后续行动会重新结算。从更早一步改选会取消后续指令。</p>
+      <p>在回顾中选择「可以改选」的行动，再选一个目标。要求攻击者未陷入疯狂、原攻击命中且至少两名敌人存活。当次攻击沿用原检定，按新目标重新判定闪避和伤害。实时记录不足时预览会标明「待续掷」。从更早一步改选会取消后续指令。</p>
       <p>「逆转挑战」每关只能改选一次红方的命中。让红方获胜，并留意是否需要保护特定单位。可以反复尝试，也能查看提示。只有主动载入回放才会替换场上的阵容。</p>
       <h3>胜率分析</h3>
       <p>分析按双方的自动选敌策略模拟，不采用回放中的改选指令。设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
@@ -1910,13 +1910,15 @@
       // Mulberry32。固定种子模式只驱动规则，音效、飘字和粒子使用自己的随机源。
       function seededRandom(seed) {
         let state = seed >>> 0;
-        return () => {
+        const next = () => {
           state = (state + 0x6D2B79F5) >>> 0;
           let x = state;
           x = Math.imul(x ^ (x >>> 15), x | 1);
           x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
           return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
         };
+        next.fork = () => seededRandom(state);
+        return next;
       }
 
       // 时间耦合高熵随机源：融合当前毫秒时间戳、高精度计时器（含亚毫秒小数）、硬件随机与单调计数器，经 Murmur3 fmix32 充分雪崩混淆。
@@ -2027,7 +2029,7 @@
       // 实战和改选预览均按每发的原伤单独扣甲。
       const afterArmor = (raw, armor) => Math.max(0,raw-armor);
       const GRADE_RANK = { fumble:0, malfunction:0, miss:0, regular:1, hard:2, extreme:3, critical:4 };
-      function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false} = {}) {
+      function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false, forecast = false} = {}) {
         const seeded = seed != null;
         const rules = plan.rules ? readRules(plan.rules) : {...DEFAULT_RULES};
         const recorded = seeded ? null : (Array.isArray(tape) ? tape.slice() : []);
@@ -2137,6 +2139,59 @@
           if (!actor.san && !actor.insane) event.madness = actor.insane = true;
         }
 
+        // 闪避、逐发伤害和护甲共用一个计算过程，只写入传入的事件，不改变单位状态。
+        function impact(event, target, roll, details) {
+          const {actor} = event;
+          const auto = actor.profile.auto;
+          if (rules.dodge && !target.stunned && !target.suppressed) {
+            const dodgeSkill = Math.max(1, Math.min(95, Math.floor(target.dex / 2)));
+            const dodgeRoll = 1 + Math.floor(roll() * 100);
+            const dodgeGrade = check(dodgeSkill, dodgeRoll, null);
+            const dRank = GRADE_RANK[dodgeGrade];
+            if (dRank >= 1 && dRank >= GRADE_RANK[event.grade]) {
+              event.dodged = true;
+              event.dodgeRoll = dodgeRoll;
+              event.dodgeSkill = dodgeSkill;
+              event.dodgeGrade = dodgeGrade;
+              return null;
+            }
+          }
+          const boosted = event.grade === 'critical' || event.grade === 'extreme';
+          event.hits = boosted ? event.spent : Math.max(1, Math.floor(event.spent / 2));
+          const maxHits = boosted ? Math.ceil(event.hits / 2) : 0;
+          event.impales = actor.weapon.impale === '√' ? maxHits : 0;
+          let amount = 0;
+          event.raw = 0;
+          if (details && auto) event.volley = [];
+          for (let i = 0; i < event.hits; i++) {
+            let raw = i < maxHits ? actor.evaluator.max : 0;
+            if (i >= maxHits || i < event.impales) {
+              const rolled = actor.evaluator.roll(roll, details && !auto);
+              raw += rolled.total;
+              if (!auto && details) event.detail = rolled.detail;
+            }
+            event.raw += raw;
+            if (event.volley) event.volley.push(raw);
+            amount += afterArmor(raw,target.armor);
+          }
+          return amount;
+        }
+
+        function forecastTargets(event) {
+          const targets = units.filter(u=>u.alive && u.team !== actor.team);
+          return targets.map(target=>{
+            const {slot,hp} = target;
+            const trial = {actor, grade:event.grade, spent:event.spent};
+            let cursor = tapeCursor;
+            // 预览只读记录，实时骰耗尽时留待真正改选后再投。
+            const roll = seeded ? random.fork() : () => recorded[cursor++] ?? 0;
+            const loss = impact(trial,target,roll,false);
+            if (!seeded && cursor > recorded.length) return {slot,hp,remaining:null};
+            if (trial.dodged) return {slot,hp,remaining:hp,dodged:true};
+            return {slot,hp,remaining:Math.max(0,hp-loss)};
+          });
+        }
+
         function attack(event) {
           // 保留自动选敌的随机数消耗，改单次目标不会提前移动检定与伤害骰。
           const picked = chooseTarget();
@@ -2171,41 +2226,19 @@
             return;
           }
           if (event.grade === 'miss') return;
-          if (rules.dodge && !target.stunned && !target.suppressed) {
-            const dodgeSkill = Math.max(1, Math.min(95, Math.floor(target.dex / 2)));
-            const dodgeRoll = d(100);
-            const dodgeGrade = check(dodgeSkill, dodgeRoll, null);
-            const dRank = GRADE_RANK[dodgeGrade];
-            if (dRank >= 1 && dRank >= GRADE_RANK[event.grade]) {
-              event.dodged = true;
-              event.dodgeRoll = dodgeRoll;
-              event.dodgeSkill = dodgeSkill;
-              event.dodgeGrade = dodgeGrade;
-              return;
-            }
+          const eligible = !actor.insane && alive[target.team] > 1;
+          if (forecast && rules.dodge && eligible) event.targets = forecastTargets(event);
+          const amount = impact(event,target,random,describe);
+          if (event.dodged) {
+            // 自动选敌时被闪避的攻击不开放改选。已改选的行动仍可撤回。
+            if (directed) event.canChange = eligible;
+            return;
           }
-          event.canChange = !actor.insane && alive[target.team] > 1;
+          event.canChange = eligible;
           actor.hits++;
           if (event.grade === 'critical') stats.crits++;
-          const boosted = event.grade === 'critical' || event.grade === 'extreme';
-          event.hits = boosted ? event.spent : Math.max(1, Math.floor(event.spent / 2));
-          const maxHits = boosted ? Math.ceil(event.hits / 2) : 0;
-          event.impales = actor.weapon.impale === '√' ? maxHits : 0;
           stats.impales += event.impales;
-          let amount = 0;
-          event.raw = 0;
-          if (describe && auto) event.volley = [];
-          for (let i = 0; i < event.hits; i++) {
-            let raw = i < maxHits ? actor.evaluator.max : 0;
-            if (i >= maxHits || i < event.impales) {
-              const rolled = actor.evaluator.roll(random, describe && !auto);
-              raw += rolled.total;
-              if (!auto && describe) event.detail = rolled.detail;
-            }
-            event.raw += raw;
-            if (event.volley) event.volley.push(raw);
-            amount += afterArmor(raw,target.armor);
-          }
+          const boosted = event.grade === 'critical' || event.grade === 'extreme';
           hurt(event, target, amount, actor);
           if (!target.alive) return;
           if (actor.spec.hasBurn) {
@@ -2468,10 +2501,10 @@
         const orders = game.orders.map(({step,actor,target})=>({step,actor,target}));
         return {format:FORMAT, version:1, rules:RULES, setup, draws, orders, result:resultOf(game)};
       }
-      function start(record, describe = true, strictTape = true) {
+      function start(record, describe = true, strictTape = true, forecast = false) {
         const {setup,draws,orders} = record;
         const tape = draws ? draws.map(n=>n / UINT) : null;
-        return Arena.createBattle(Arena.prepare(setup),setup.seed,describe,tape,{orders,strictTape});
+        return Arena.createBattle(Arena.prepare(setup),setup.seed,describe,tape,{orders,strictTape,forecast});
       }
       function simulate(config, orders = [], draws = null) {
         const setup = Arena.readSetup(config);
@@ -2510,7 +2543,7 @@
 
       // 只为当前回顾生成每一步的增量数据，不复制整场单位状态。
       function inspect(record) {
-        const game = start(record);
+        const game = start(record,true,true,true);
         const initial = {red:0,blue:0}, health = {red:0,blue:0}, frames = [];
         for (const u of game.units) initial[u.team] += u.hp;
         Object.assign(health,initial);
@@ -2519,7 +2552,7 @@
           if (e.victim) health[e.victim.team] -= e.amount;
           frames.push({
             step:game.steps, round:e.round, kind:e.kind, actor:e.actor.slot,
-            target:e.target?.slot, victim:e.victim?.slot, originalTarget:e.originalTarget,
+            target:e.target?.slot, victim:e.victim?.slot, originalTarget:e.originalTarget, targets:e.targets,
             directed:!!e.directed, canChange:!!e.canChange, killed:!!e.killed, wounded:!!e.wounded,
             grade:e.grade, roll:e.roll, rollDice:e.rollDice, diceMod:e.diceMod,
             dodged:!!e.dodged, dodgeRoll:e.dodgeRoll, dodgeSkill:e.dodgeSkill, dodgeGrade:e.dodgeGrade,
@@ -2533,6 +2566,7 @@
       function targets(record,frames,step) {
         const frame = frames[step-1];
         if (!frame?.canChange) return [];
+        if (frame.targets) return frame.targets;
         const units = record.setup.units;
         const hpScale = record.setup.rules?.pulpHp ? 2 : 1;
         const hp = units.map(u=>u.maxHp * hpScale);
@@ -4690,14 +4724,15 @@
           els.targetTitle.textContent = info;
           return;
         }
-        els.targetTitle.textContent = '改选一个目标 · 预览本次命中前后的 HP';
-        els.targetList.innerHTML = Replay.targets(record,frames,step).map(({slot,hp,remaining})=>{
+        els.targetTitle.textContent = '改选一个目标 · 预览本次攻击前后的 HP';
+        els.targetList.innerHTML = Replay.targets(record,frames,step).map(({slot,hp,remaining,dodged})=>{
           const u = record.setup.units[slot];
           const selected = slot === f.target;
+          const after = dodged ? '闪避' : remaining ?? '待续掷';
           return `<button class="target-option ${u.team}" data-target-slot="${slot}" aria-pressed="false" ${selected ? 'disabled' : ''}>
             <span class="portrait">${portraitArt(u.icon)}</span>
             <span class="target-text"><strong class="ellipsis" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</strong>
-              <small><span class="${remaining ? '' : 'knockout'}">HP ${hp} → ${remaining}</span><span>护甲 ${u.armor}</span></small></span>
+              <small><span class="${remaining === 0 ? 'knockout' : ''}">HP ${hp} → ${after}</span><span>护甲 ${u.armor}</span></small></span>
             ${selected ? '<small>原目标</small>' : icon('target')}
           </button>`;
         }).join('');
