@@ -1,7 +1,8 @@
-"""Measure one Chromium renderer at a time. Requires the same Playwright setup as browser.py.
+"""Measure one local build at a time. Requires the same Playwright setup as browser.py.
 
-The CPU percentage is relative to one core. Linux PSS is read from /proc and includes the JS heap.
-Neither measure includes separate browser, audio or GPU processes. No requests leave localhost.
+CPU is for the game renderer relative to one core. Linux PSS includes the JS heap. The browser
+total includes the renderer and all other processes listed by that Chromium instance via CDP.
+No requests leave localhost.
 """
 import argparse
 import hashlib
@@ -48,6 +49,26 @@ def resident(pid):
         return None
 
 
+def memory_snapshot(session, renderer):
+    """Keep the single renderer measurement even if a sibling exits during the snapshot."""
+    own = resident(renderer)
+    if own is None:
+        return {}
+    data = {"pss_MiB": own}
+    rows = session.send("SystemInfo.getProcessInfo")["processInfo"]
+    ids = {row["id"] for row in rows}
+    if renderer not in ids:
+        return data
+    total = own
+    for pid in ids - {renderer}:
+        size = resident(pid)
+        if size is None:
+            return data
+        total += size
+    data.update(browser_pss_MiB=total, browser_processes=len(ids))
+    return data
+
+
 def trial(play, path, mode, seconds):
     browser = play.chromium.launch(executable_path=shutil.which("chromium"))
     try:
@@ -82,17 +103,18 @@ def trial(play, path, mode, seconds):
             rows = processes.send("SystemInfo.getProcessInfo")["processInfo"]
             return next(x["cpuTime"] for x in rows if x["id"] == pid)
 
-        def memory():
-            cdp.send("HeapProfiler.collectGarbage")
-            mem = cdp.send("Runtime.getHeapUsage")
-            return mem["usedSize"]/MIB, resident(pid)
+        def memory(prefix="", live=False):
+            if not live:
+                cdp.send("HeapProfiler.collectGarbage")
+                metrics[prefix+"js_MiB"] = cdp.send("Runtime.getHeapUsage")["usedSize"]/MIB
+            for key, value in memory_snapshot(processes, pid).items():
+                metrics[prefix+key] = value
 
         def sample():
             start, before = time.perf_counter(), cpu()
             page.wait_for_timeout(seconds*1000)
             return (cpu()-before)*100/(time.perf_counter()-start)
 
-        heap, pss = memory()
         metrics = page.evaluate("""() => ({
           load_ms:performance.getEntriesByType('navigation')[0].loadEventEnd,
           paint_ms:performance.getEntriesByName('first-contentful-paint')[0].startTime,
@@ -100,7 +122,8 @@ def trial(play, path, mode, seconds):
           animations:document.getAnimations().filter(a=>a.playState==='running').length,
           canvas_px:[...document.querySelectorAll("canvas")].reduce((sum,c)=>sum+c.width*c.height,0)
         })""")
-        metrics.update(js_MiB=heap, pss_MiB=pss, idle_cpu_pct=sample())
+        memory()
+        metrics["idle_cpu_pct"] = sample()
         if mode != "home":
             page.fill("#sbSeed" if sandbox else "#seed", "1928")
             page.click("#sbRun" if sandbox else "#btnStart")
@@ -112,14 +135,14 @@ def trial(play, path, mode, seconds):
             else:
                 metrics["played_steps"] = int(page.locator("#reviewIndex").text_content().split("/")[0])
                 metrics["play_canvas_px"] = page.locator("#vfxCanvas").evaluate("c=>c.width*c.height")
-            metrics["play_live_pss_MiB"] = resident(pid)
+            memory("play_live_", live=True)
             if pause.is_visible() and pause.inner_text().strip().startswith("暂停"):
                 pause.click()
             else:
                 print("Match finished inside the measurement interval. Use fewer seconds for playback CPU.")
             # In the arena the last projectile and its particles can outlive the pause.
             page.wait_for_timeout(550 if sandbox else 2600)
-            metrics["paused_js_MiB"], metrics["paused_pss_MiB"] = memory()
+            memory("paused_")
         assert not errors, errors
         return browser.version, {k:round(v,3) for k,v in metrics.items() if v is not None}
     finally:
