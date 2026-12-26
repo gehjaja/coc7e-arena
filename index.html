@@ -1721,10 +1721,11 @@
       display: grid; place-items: center; position: relative; outline: none; font: inherit;
       border-right: 1px solid #e8eade29; border-bottom: 1px solid #e8eade29; transition: none;
     }
-    .sb-space > *, #sbGrid > svg { pointer-events: none; }
-    #sbGrid > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-    #sbGrid .sb-props { z-index: -1; }
-    #sbGrid .sb-fx { z-index: 6; overflow: visible; }
+    .sb-space > *, .sb-props, .sb-fx { pointer-events: none; }
+    .sb-props, .sb-fx { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .sb-props { z-index: -1; }
+    .sb-fx { z-index: 6; }
+    .sb-fx svg { position: absolute; overflow: visible; }
     .sb-space.sb-fire { background: #f2c67715; }
     .sb-space.sb-walk { background: #66d1c22d; box-shadow: inset 0 0 0 1px #b1ecdb2b; }
     .sb-space.sb-walk::before {
@@ -1848,7 +1849,7 @@
     #sbLog { margin: 0; padding: 0; list-style: none; overflow: auto; }
     #sbLog button {
       display: block; font-size: 12px; text-align: left; line-height: 1.65; padding: 6px 8px; width: 100%;
-      color: #c1c5ca; border-top: 1px solid #30363b; overflow-wrap: anywhere;
+      color: #c1c5ca; border-top: 1px solid #30363b; overflow-wrap: anywhere; transition: none;
     }
     #sbLog li:first-child button { background: #26282a; color: #f0ebe1; border-radius: 4px; }
     #sbLog button:hover { background: #252e35; color: var(--text); }
@@ -4357,7 +4358,8 @@
           seek(limit);
           seek(progress.step);
         }
-        return {layout,events,orders,next,finish,seek,issue,get battle(){return game;},get limit(){return limit;}};
+        return {layout,events,orders,next,finish,seek,issue,
+          get battle(){return game;},get limit(){return limit;},get orderCount(){return cursor;}};
       }
       function pack(layout,run=null) {
         const file=read(run ? run.layout : layout);
@@ -5140,9 +5142,11 @@
       /* ================= 7. Web Audio API 程序化音效 ================= */
       let audioCtx = null;
       let noiseBuf = null;
+      let audioIdle;
 
       function setSound(enabled,reason='') {
         state.soundEnabled = enabled;
+        if (!enabled) releaseAudio();
         for (const button of [els.btnSound,els.expSound,document.getElementById('sbSound')].filter(Boolean)) {
           button.setAttribute('aria-pressed',String(enabled));
           button.innerHTML = icon(enabled ? 'volume' : 'mute');
@@ -5163,23 +5167,37 @@
         }
       }
 
+      // 最长的音效（含延迟）为 600 毫秒。连发时复用设备，静音或离开时丢弃待播声音。
+      function releaseAudio() {
+        clearTimeout(audioIdle);
+        const ctx=audioCtx;
+        audioCtx=noiseBuf=null;
+        if (ctx && ctx.state!=='closed') ctx.close?.().catch(()=>{});
+      }
+      window.addEventListener('pagehide',releaseAudio);
+      document.addEventListener('visibilitychange',()=>{ if (document.hidden) releaseAudio(); });
+
       function openAudio() {
-        if (!state.soundEnabled) return null;
+        if (!state.soundEnabled || document.hidden) return null;
         if (!audioCtx) {
           const Ctx = window.AudioContext || window.webkitAudioContext;
           if (!Ctx) { disableAudio(); return null; }
           audioCtx = new Ctx();
         }
-        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-        if (!noiseBuf) {
-          noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.6, audioCtx.sampleRate);
-          const data = noiseBuf.getChannelData(0);
-          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-        }
+        if (audioCtx.state === 'suspended' || audioCtx.state === 'interrupted') audioCtx.resume().catch(() => {});
+        clearTimeout(audioIdle);
+        audioIdle=setTimeout(()=>{
+          if (audioCtx?.state==='running') audioCtx.suspend?.().catch(()=>{});
+        },1100);
         return audioCtx;
       }
 
       function playNoise(ctx, dur, filterType, freq, vol, delay = 0) {
+        if (!noiseBuf) {
+          noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate);
+          const data = noiseBuf.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+        }
         const now = ctx.currentTime + delay;
         const src = ctx.createBufferSource();
         src.buffer = noiseBuf;
@@ -7670,6 +7688,7 @@
           if (dialog.open) return;
           revision++;
           stopShow();
+          releaseAudio();
           previewImport(null);
         });
         els.btnExpedition.addEventListener('click',()=>{
@@ -7706,6 +7725,8 @@
         };
         const motion=matchMedia('(prefers-reduced-motion: reduce)');
         let grid,props,fx,cells,terrain;
+        let marked=new Set();
+        const tokens=[];
         function mount() {
           const box=`0 0 ${width*100} ${height*100}`;
           const axis=values=>values.map(v=>`<span>${v}</span>`).join('');
@@ -7752,7 +7773,7 @@
                 </defs><g></g>
               </svg>
               ${coords.map((c,i)=>`<button class="sb-space" data-cell="${c}" tabindex="${i===0?0:-1}"></button>`).join('')}
-              <svg class="sb-fx" aria-hidden="true" viewBox="${box}"></svg>
+              <div class="sb-fx" aria-hidden="true"></div>
             </div>
           </div>`;
           grid=host.querySelector('#sbGrid');
@@ -7760,13 +7781,22 @@
           fx=grid.querySelector('.sb-fx');
           cells=Array.from(grid.querySelectorAll('[data-cell]'));
         }
+        const animations=new Set();
+        function stopEffects() {
+          for (const animation of animations) animation.cancel();
+          animations.clear();
+          if (fx?.firstChild) fx.replaceChildren();
+        }
         function clear() {
+          stopEffects();
           host.replaceChildren();
           grid=props=fx=cells=terrain=null;
+          marked.clear();
+          tokens.length=0;
         }
         function paintTerrain(layout) {
           const key=[layout.mode,...layout.walls,'/',...layout.cover].join();
-          if (key===terrain) return;
+          if (key===terrain) return false;
           terrain=key;
           function tiles(items,art) {
             return items.map(cell=>{
@@ -7776,18 +7806,55 @@
           }
           props.innerHTML=tiles(layout.walls,'Crate')+tiles(layout.cover,'Cover')+
             (layout.mode==='control' ? tiles(game.beacons,'Beacon') : '');
+          return true;
+        }
+        // 令牌随单位换格。移动和受伤都保留头像，倒下或切到文字视图时释放。
+        function place(cell,u,slot,label) {
+          let t=tokens[slot];
+          if (!t || t.icon!==u.icon || t.label!==label || t.team!==u.team) {
+            const node=document.createElement('span');
+            node.className='sb-token '+u.team;
+            node.setAttribute('aria-hidden','true');
+            node.innerHTML=`<span class="portrait">${portraitArt(u.icon)}</span><b>${label}</b><i></i>`;
+            t=tokens[slot]={node,icon:u.icon,label,team:u.team,bar:node.lastElementChild};
+          }
+          const percent=100*(u.hp ?? u.startHp ?? u.maxHp)/u.maxHp;
+          if (t.percent!==percent) {
+            t.bar.style.setProperty('--hp',percent+'%');
+            t.percent=percent;
+          }
+          const flag=u.burnTurns?'燃':u.stunned?'晕':u.suppressed?'压':u.insane?'疯':u.jammed?'卡':'';
+          if (flag) {
+            if (!t.flag) t.flag=t.node.appendChild(document.createElement('em'));
+            if (t.flag.textContent!==flag) t.flag.textContent=flag;
+          } else if (t.flag) {
+            t.flag.remove();
+            t.flag=null;
+          }
+          if (t.node.parentNode!==cell) cell.replaceChildren(t.node);
         }
         function paint({layout,units,labels,selected,range,last,describe}) {
           if (!grid) mount();
-          paintTerrain(layout);
-          fx.replaceChildren();
+          const full=paintTerrain(layout);
+          stopEffects();
           const living=new Map();
-          units.forEach((u,i)=>{ if (u.alive!==false) living.set(u.cell,i); });
+          tokens.length=units.length;
+          units.forEach((u,i)=>{
+            if (u.alive!==false) living.set(u.cell,i);
+            else tokens[i]=null;
+          });
           const walk=new Set(range.walk),fire=new Set(range.fire);
           const current=units[selected];
           const goal=current?.goal==null ? null : coord(current.goal);
-          for (const [i,cell] of cells.entries()) {
-            const c=coords[i],slot=living.get(c),u=units[slot];
+          // 地形不变时只复查本次和上次占用、选中或高亮的格子。
+          const next=new Set([...living.keys(),...walk,...fire]);
+          if (goal) next.add(goal);
+          if (last?.target!=null) next.add(last.to);
+          const dirty=marked;
+          for (const c of next) dirty.add(c);
+          marked=next;
+          for (const c of full ? coords : dirty) {
+            const cell=cells[index(c)],slot=living.get(c),u=units[slot];
             const title=describe(c,u,slot);
             if (cell.title!==title) {
               cell.title=title;
@@ -7803,16 +7870,24 @@
             if (last?.target!=null && last.to===c) classes.push('sb-mark');
             const name=classes.join(' ');
             if (name!==cell.className) cell.className=name;
-            const hp=u?.hp ?? u?.startHp ?? u?.maxHp;
-            const flag=u?.burnTurns?'燃':u?.stunned?'晕':u?.suppressed?'压':u?.insane?'疯':u?.jammed?'卡':'';
-            const key=u ? JSON.stringify([labels[slot],u.icon,hp,u.maxHp,flag]) : '';
-            if (cell.dataset.token===key) continue;
-            cell.dataset.token=key;
-            cell.innerHTML=u ? `<span class="sb-token ${u.team}" aria-hidden="true">
-              <span class="portrait">${portraitArt(u.icon)}</span><b>${labels[slot]}</b>
-              <i style="--hp:${100*hp/u.maxHp}%"></i>${flag ? `<em>${flag}</em>` : ''}
-            </span>` : '';
+            if (u) place(cell,u,slot,labels[slot]);
+            else if (cell.firstChild) cell.replaceChildren();
           }
+        }
+        function animate(node,frames,timing,temporary=false) {
+          const a=node.animate(frames,timing);
+          animations.add(a);
+          a.onfinish=()=>{
+            animations.delete(a);
+            if (temporary) node.remove();
+          };
+        }
+        // 为每条弹道和飘字单独裁出一小块 SVG，整块做透明度与位移动画。
+        // 只在百分比和棋盘坐标之间换算，无需逐帧询问浏览器布局。
+        function overlay(body,left,top,w,h,frames,duration) {
+          fx.insertAdjacentHTML('beforeend',`<svg viewBox="${left} ${top} ${w} ${h}" preserveAspectRatio="none"
+            style="left:${left/width}%;top:${top/height}%;width:${w/width}%;height:${h/height}%">${body}</svg>`);
+          animate(fx.lastElementChild,frames,{duration,easing:'ease-out'},true);
         }
         function effect(e,units,speed) {
           if (!grid || motion.matches || !fx.animate || speed>4) return;
@@ -7820,36 +7895,39 @@
           const at=c=>cells[index(c)].querySelector('.sb-token');
           const color=units[e.actor].team==='red' ? '#ff987f' : '#89cbff';
           const [x,y]=xy(e.to);
-          let lines='';
+          let lines='',points;
           if (e.path) {
-            const points=e.path.map(xy);
+            points=e.path.map(xy);
             const token=at(e.to);
-            token?.animate(points.map(([a,b])=>({transform:`translate(${(a-x)/.85}%,${(b-y)/.85}%)`})),
+            if (token) animate(token,points.map(([a,b])=>({transform:`translate(${(a-x)/.85}%,${(b-y)/.85}%)`})),
               {duration:duration*.8,easing:'ease-in-out'});
             lines=`<polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="4" stroke-dasharray="8 9"/>`;
           } else if (e.kind==='attack') {
             const [a,b]=xy(e.from);
             const endX=e.grade==='miss' ? x+38 : x, endY=e.grade==='miss' ? y-35 : y;
+            points=[[a,b],[endX,endY]];
             const ray=`M${a} ${b}L${endX} ${endY}`;
             const spark=`<path d="M-28 0H28M0 -28V28M-15 -15 15 15M15 -15 -15 15" transform="translate(${endX} ${endY})"/>`;
             lines=`<path d="${ray}" stroke="${color}" opacity=".48" stroke-width="9"/>
               <g fill="none" stroke="#fff2be" stroke-linecap="round" stroke-width="3"><path d="${ray}"/>${spark}</g>`;
           }
-          if (lines) fx.innerHTML=`<g>${lines}</g>`;
-          const transient=(node,frames,ms)=>{
-            const a=node.animate(frames,{duration:ms,easing:'ease-out'});
-            a.onfinish=()=>node.remove();
-          };
-          if (lines) transient(fx.firstElementChild,[{opacity:1},{opacity:0}],duration*.83);
+          if (lines) {
+            const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+            const pad=e.path ? 5 : 32;
+            const left=Math.min(...xs)-pad, top=Math.min(...ys)-pad;
+            overlay(lines,left,top,Math.max(...xs)+pad-left,Math.max(...ys)+pad-top,
+              [{opacity:1},{opacity:0}],duration*.83);
+          }
           if (e.kind!=='attack' && e.kind!=='burn') return;
           const hit=e.victim!=null ? units[e.victim].cell : e.to;
           const [hx,hy]=xy(hit);
           const label=e.killed?'倒下':e.dodged?'闪避':e.amount ? '−'+e.amount : e.amount===0?'抵挡':grades[e.grade];
-          if (e.amount) at(hit)?.animate([{filter:'brightness(2.7)'},{filter:'none'}],{duration:duration*.68});
-          const top=hy<100 ? 55 : -34;
-          fx.insertAdjacentHTML('beforeend',`<text x="${hx}" y="${hy+top}" font-size="29" font-weight="bold"
-            text-anchor="middle" fill="${e.amount ? '#ffd1ab':'#e3edef'}" stroke="#12181d" stroke-width="6" paint-order="stroke">${label}</text>`);
-          transient(fx.lastElementChild,[{opacity:1},{opacity:1,offset:.65},{opacity:0,transform:'translateY(-22px)'}],duration);
+          const target=at(hit);
+          if (e.amount && target) animate(target,[{filter:'brightness(2.7)'},{filter:'none'}],{duration:duration*.68});
+          const baseline=hy+(hy<100 ? 55 : -34);
+          overlay(`<text x="${hx}" y="${baseline}" font-size="29" font-weight="bold"
+            text-anchor="middle" fill="${e.amount ? '#ffd1ab':'#e3edef'}" stroke="#12181d" stroke-width="6" paint-order="stroke">${label}</text>`,
+            hx-115,baseline-40,230,55,[{opacity:1},{opacity:1,offset:.65},{opacity:0,transform:'translateY(-40%)'}],duration);
         }
         return {paint,clear,effect};
       }
@@ -7858,7 +7936,17 @@
         const dialog=els.sandboxDialog;
         const $=id=>document.getElementById(id);
         const on=(selector,fn)=>dialog.querySelectorAll(selector).forEach(fn);
-        const pressed=(button,active)=>button.setAttribute('aria-pressed',String(active));
+        const pressed=(button,active)=>{
+          if (button.getAttribute('aria-pressed')!==String(active)) button.setAttribute('aria-pressed',String(active));
+        };
+        const put=(id,value)=>{
+          const el=$(id);
+          if (el.textContent!==String(value)) el.textContent=value;
+        };
+        const show=(id,visible)=>{
+          const el=$(id);
+          if (el.hidden!==!visible) el.hidden=!visible;
+        };
         const presets=Arena.presets(DRIVE_NATIVE_WEAPONS);
         const game=Sandbox.build(presets);
         const titles={
@@ -8012,22 +8100,24 @@
             const total=rows.reduce((sum,u)=>sum+u.maxHp,0)*scale;
             const current=rows.reduce((sum,u)=>sum+hp(u),0)*scale;
             const score=control ? `<em>${run?.battle.score[key] ?? 0} 分</em>` : '';
-            const html=`<div class="sb-row"><b>${TEAMS[key]}</b>${n}/${rows.length} ${score}
+            const node=$(key==='red'?'sbRed':'sbBlue');
+            const signature=[n,rows.length,total,current,score].join('/');
+            if (node.dataset.score===signature) continue;
+            node.dataset.score=signature;
+            node.innerHTML=`<div class="sb-row"><b>${TEAMS[key]}</b>${n}/${rows.length} ${score}
               <span class="sb-flex"></span><small>HP ${current}/${total}</small></div>
               <i style="--hp:${total ? current/total*100 : 0}%" aria-hidden="true"></i>`;
-            const node=$(key==='red'?'sbRed':'sbBlue');
-            if (node.dataset.score!==html) { node.innerHTML=html; node.dataset.score=html; }
           }
           const win=run?.battle.winner;
-          $('sbRound').textContent=win ? win==='draw'?'平局':TEAMS[win]+'获胜' :
-            run ? `第 ${run.battle.round} 回合` : '布阵阶段';
-          $('sbGoal').textContent=control ? '争夺据点 · 6 分' : '歼灭战 · 40 回合';
+          put('sbRound',win ? win==='draw'?'平局':TEAMS[win]+'获胜' :
+            run ? `第 ${run.battle.round} 回合` : '布阵阶段');
+          put('sbGoal',control ? '争夺据点 · 6 分' : '歼灭战 · 40 回合');
         }
         function renderText(range,focus) {
           const terrain=['路障 '+(layout.walls.join(' ') || '无'),'掩体 '+(layout.cover.join(' ') || '无')];
           if (layout.mode==='control') terrain.push('据点 '+game.beacons.join(' '));
           if (!run && layout.rules.pulpHp) terrain.push('开战后生命翻倍');
-          $('sbTerrain').textContent=terrain.join('　');
+          put('sbTerrain',terrain.join('　'));
           const body=$('sbRows');
           // 每次只改变化的字段，保留表内键盘焦点和滚动位置。
           const rows=units();
@@ -8057,16 +8147,14 @@
           }
           const actor=units()[focus];
           const foes=actor ? units().filter(u=>alive(u) && (actor.insane || u.team!==actor.team) && range.fire.includes(u.cell)) : [];
-          $('sbRanges').textContent=actor && alive(actor) ?
-            `${labels[focus]} · 可达 ${range.walk.join(' ') || '无'}　射界内目标 ${foes.map(u=>u.cell).join(' ') || '无'}` : '';
+          put('sbRanges',actor && alive(actor) ?
+            `${labels[focus]} · 可达 ${range.walk.join(' ') || '无'}　射界内目标 ${foes.map(u=>u.cell).join(' ') || '无'}` : '');
         }
         function renderField(event) {
           const focus=playing ? -1 : selected;
           const last=run?.events.at(-1);
           const range=focus<0 ? {walk:[],fire:[]} : game.preview(layout,focus,units());
           const graph=view==='graph';
-          $('sbGraphic').hidden=!graph;
-          $('sbText').hidden=graph;
           if (graph) {
             map.paint({layout,units:units(),labels,selected:focus,range,last,describe});
             if (event) map.effect(event,units(),speed());
@@ -8124,35 +8212,40 @@
           const live=list.filter(alive);
           const actor=live.find(u=>u.slot===selected) || live[0];
           if (!actor || run.battle.winner) return;
-          const rows=arr=>arr.map(u=>[u.slot,`${caption(u.slot)} · ${u.cell}`]);
-          const populate=(el,choices)=>{
-            const html=options(rows(choices));
-            if (el.dataset.choices===html) return;
+          // 同一局内按槽位顺序排列。坐标变化时仅更新选项文本，保留集火选择。
+          function populate(el,choices) {
             const previous=el.value;
-            el.innerHTML=html;
-            el.dataset.choices=html;
-            if (choices.some(u=>String(u.slot)===previous)) el.value=previous;
-          };
+            choices.forEach((u,i)=>{
+              const value=String(u.slot);
+              const label=`${caption(u.slot)} · ${u.cell}`;
+              while (el.options[i] && Number(el.options[i].value)<u.slot) el.remove(i);
+              const option=el.options[i];
+              if (option?.value!==value) el.add(new Option(label,value),i);
+              else if (option.textContent!==label) option.textContent=label;
+            });
+            if (el.length>choices.length) el.length=choices.length;
+            if (el.value!==previous && choices.some(u=>String(u.slot)===previous)) el.value=previous;
+          }
           populate($('sbActor'),live);
-          $('sbActor').value=actor.slot;
+          if ($('sbActor').value!==String(actor.slot)) $('sbActor').value=actor.slot;
           populate($('sbTarget'),live.filter(u=>u.team!==actor.team));
           const detail=[`HP ${actor.hp}/${actor.maxHp}`,`甲 ${actor.armor}`,`技能 ${actor.skill}%`];
           if (actor.ammo!=null) detail.push(`弹 ${actor.ammo}/${actor.maxAmmo}`);
           if (actor.san!=null) detail.push(`SAN ${actor.san}`);
           detail.push(game.stances[actor.stance],`射 ${actor.range} 步 ${actor.stride}`,status(actor));
-          $('sbActorInfo').textContent=detail.join(' · ');
+          put('sbActorInfo',detail.join(' · '));
           const order=$('sbOrder').value;
-          $('sbOrderCell').hidden=order!=='move';
-          $('sbTarget').hidden=order!=='focus';
-          $('sbOrderStance').hidden=order!=='stance';
-          $('sbOrderCount').textContent=playing?'选择单位暂停':`指令 ${run.orders.filter(o=>o.step<=step()).length}`;
-          $('sbBranch').hidden=run.limit===step();
+          show('sbOrderCell',order==='move');
+          show('sbTarget',order==='focus');
+          show('sbOrderStance',order==='stance');
+          put('sbOrderCount',playing?'选择单位暂停':`指令 ${run.orderCount}`);
+          show('sbBranch',run.limit!==step());
         }
         function renderHistory() {
           const gameState=run.battle;
           const done=!!gameState.winner;
-          $('sbReport').hidden=!done;
-          $('sbCommand').hidden=done;
+          show('sbReport',done);
+          show('sbCommand',!done);
           if (done) {
             $('sbResult').textContent=verdict();
             $('sbStats').innerHTML=units().map((u,i)=>`<button class="${u.team}" data-unit="${i}" title="${escapeHtml(caption(i))} · 命中 ${u.hits}/${u.checks} · HP ${u.hp}/${u.maxHp}">
@@ -8161,18 +8254,29 @@
           const log=$('sbLog');
           const last=run.events.at(-1);
           if (lastRow===last && last) return;
-          const recent=run.events.slice(-40).map(e=>({at:e.step,slot:e.actor,text:eventText(e)}));
-          for (const o of run.orders) {
-            if (o.step>step()) break;
-            if (o.step>=step()-40) recent.push({at:o.step,slot:o.slot,text:orderText(o),order:true});
+          // 顺播只格式化新增记录。倒带与导入时从游标往前取，连同同一步的命令最多 40 条。
+          const append=lastRow && lastRow===run.events.at(-2);
+          let cmd=run.orderCount;
+          const rows=[];
+          function add(at,slot,text,order=false) {
+            rows.push(`<li><button class="${layout.units[slot].team} ${order?'sb-cmd':''}" data-seek="${at}">
+              <b>${order?'指令':'#'+at}</b> ${escapeHtml(text)}</button></li>`);
           }
-          recent.sort((a,b)=>a.at-b.at);
-          const render=row=>`<li><button class="${layout.units[row.slot].team} ${row.order?'sb-cmd':''}" data-seek="${row.at}">
-            <b>${row.order?'指令':'#'+row.at}</b> ${escapeHtml(row.text)}</button></li>`;
-          if (lastRow && lastRow===run.events.at(-2) && last && !recent.at(-1)?.order) {
-            log.insertAdjacentHTML('afterbegin',render(recent.at(-1)));
-            if (log.children.length>40) log.lastElementChild.remove();
-          } else log.innerHTML=recent.slice(-40).reverse().map(render).join('');
+          for (let i=step();i>=0 && rows.length<40;i--) {
+            while (cmd && run.orders[cmd-1].step===i && rows.length<40) {
+              const o=run.orders[--cmd];
+              add(i,o.slot,orderText(o),true);
+            }
+            if (i && rows.length<40) {
+              const e=run.events[i-1];
+              add(i,e.actor,eventText(e));
+            }
+            if (append) break;
+          }
+          if (append) {
+            log.insertAdjacentHTML('afterbegin',rows.join(''));
+            while (log.children.length>40) log.lastElementChild.remove();
+          } else log.innerHTML=rows.join('');
           lastRow=last;
         }
         function renderPlayback() {
@@ -8184,16 +8288,16 @@
             button.dataset.label=label;
           }
           pressed(button,playing);
-          $('sbFinish').disabled=$('sbStep').disabled=done;
-          $('sbStepCount').textContent=step();
-          $('sbBack').disabled=!step();
+          if ($('sbStep').disabled!==done) $('sbFinish').disabled=$('sbStep').disabled=done;
+          put('sbStepCount',step());
+          if ($('sbBack').disabled!==!step()) $('sbBack').disabled=!step();
           if (run) {
-            $('sbSeek').max=run.limit;
+            if ($('sbSeek').max!==String(run.limit)) $('sbSeek').max=run.limit;
             $('sbSeek').value=step();
-            $('sbSeekValue').textContent=`${step()} / ${run.limit}`;
+            put('sbSeekValue',`${step()} / ${run.limit}`);
           }
         }
-        function render(event=null) {
+        function renderControls() {
           const tools=run ? $('sbTimeline') : $('sbBrush');
           if ($('sbZoom').parentNode!==tools) tools.append($('sbZoom'));
           $('sbMapbar').hidden=$('sbBrush').hidden=!!run;
@@ -8205,6 +8309,9 @@
           $('sbBlueTactic').value=layout.tactics.blue;
           $('sbSeed').disabled=$('sbRandom').disabled=$('sbRedTactic').disabled=$('sbBlueTactic').disabled=!!run;
           $('sbSeed').value=seedDraft;
+        }
+        function render(event=null) {
+          if (!event || $('sbTimeline').hidden) renderControls();
           renderScore();
           if (run) renderHistory();
           else renderEditor();
@@ -8461,14 +8568,18 @@
           view=next;
           dialog.dataset.view=view;
           const graph=view==='graph';
+          $('sbGraphic').hidden=!graph;
+          $('sbText').hidden=graph;
           pressed($('sbViewGraph'),graph);
           pressed($('sbViewText'),!graph);
           if (!graph) {
+            releaseAudio();
             map.clear();
             drag=null;
             $('sbPalette').replaceChildren();
             paletteView='';
           } else {
+            if (playing && speed()<=2) ensureAudio();
             $('sbRows').replaceChildren();
             $('sbLocation').textContent='';
           }
@@ -8563,7 +8674,10 @@
             pause();
             $('sbOrderStance').value=units()[selected].stance;
             render();
-          } else if (el.id==='sbSpeed') schedule();
+          } else if (el.id==='sbSpeed') {
+            if (speed()>2) releaseAudio();
+            schedule();
+          }
           else if (el.id==='sbSeek') rewind(el.valueAsNumber);
         }
 
@@ -8685,6 +8799,7 @@
           stopSample();
           clearTimeout(toastTimer);
           cancelDrag();
+          releaseAudio();
           map.clear();
           map=pending=lastRow=inspector=null;
           paletteView='';

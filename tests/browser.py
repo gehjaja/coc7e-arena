@@ -2046,5 +2046,138 @@ class SandboxTests(BrowserCase):
         self.assertIn("蓝方获胜（据点达标）",self.text("#sbResult"))
         self.assertIn("4 比 6", self.text("#sbResult"))
 
+    def test_steps_reuse_tokens_and_options_and_leave_setup_controls_alone(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.fill("#sbSeed","1928")
+        p.click("#sbPrepare")
+        # The first six moves include a hit and several changes in position, with no deaths.
+        checks = p.evaluate("""() => {
+          const tokens = [...sbGrid.querySelectorAll('.sb-token')];
+          const options = [...sbActor.options, ...sbTarget.options];
+          const setup = new MutationObserver(()=>{});
+          for (const el of [sbSeed,sbRedTactic,sbBlueTactic,sbRandom,sbBrush,sbMapbar,sbGoal]) {
+            setup.observe(el,{attributes:true,childList:true});
+          }
+          for (let i=0;i<6;i++) sbStep.click();
+          const result = [tokens.filter(t=>!t.isConnected).length,
+            options.filter(o=>!o.isConnected).length, setup.takeRecords().length];
+          setup.disconnect();
+          return result;
+        }""")
+        self.assertEqual(checks, [0,0,0])
+        self.assertEqual(self.text("#sbStepCount"),"6")
+        self.assertEqual(self.text('[data-cell="J9"] .sb-token b'),"B3")
+        self.assertIn("J9", self.text("#sbActor option[value='5']"))
+        self.assertIn("J9", self.text("#sbTarget option[value='5']"))
+        self.assertNotEqual(p.locator('[data-cell="J9"] .sb-token i').evaluate(
+            "e=>e.style.getPropertyValue('--hp')"), "100%")
+        p.click("#sbViewText")
+        self.assertIn("J9",self.text("#sbRows tr:nth-child(6)"))
+        self.assertEqual(p.locator(".sb-token").count(),0)
+        p.click("#sbBack")
+        p.click("#sbViewGraph")
+        self.assertEqual(self.text('[data-cell="M5"] .sb-token b'),"B4")
+        p.click("#sbStep")
+        self.assertEqual(self.text('[data-cell="K5"] .sb-token b'),"B4")
+
+    def test_text_step_updates_without_scheduling_animations(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.click("#sbViewText")
+        p.click("#sbStep")
+        # Force style resolution on both sides of the log prepend, as in two separate frames.
+        animations = p.evaluate("""() => {
+          void sbLog.offsetHeight;
+          sbStep.click();
+          return sbLog.getAnimations({subtree:true}).map(a=>a.transitionProperty);
+        }""")
+        self.assertEqual(animations, [])
+        self.assertEqual(self.text("#sbLog li:first-child b"),"#2")
+        self.assertEqual(self.text("#sbLog li:last-child b"),"#1")
+
+    def test_map_effects_are_local_transient_and_removed_on_view_switch(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.click("#btnSandbox")
+        p.fill("#sbSeed","1928")
+        # Check during the animation, without waiting a frame or depending on CPU speed.
+        shot = p.evaluate("""() => {
+          sbStep.click();
+          const board = sbGrid.getBoundingClientRect();
+          const svg = sbGrid.querySelector('polyline').ownerSVGElement;
+          const rect = svg.getBoundingClientRect();
+          const moving = sbGrid.getAnimations({subtree:true}).some(a=>a.effect.target.matches('.sb-token'));
+          sbStep.click();
+          const label = sbGrid.querySelector('text');
+          const outcome = [moving,rect.width>0 && rect.width<board.width,rect.height<board.height,
+            !!sbGrid.querySelector('.sb-fx path'),!!label?.textContent,
+            label?.ownerSVGElement.getBoundingClientRect().width < board.width/2];
+          sbViewText.click();
+          return outcome;
+        }""")
+        self.assertEqual(shot,[True]*6)
+        self.assertEqual(p.locator("#sbGrid,.sb-fx").count(),0)
+        p.click("#sbViewGraph")
+        p.click("#sbStep")
+        p.wait_for_function("!sbGrid.querySelector('.sb-fx *')")
+        self.assertEqual(self.text("#sbStepCount"),"3")
+
+    def test_multiple_orders_for_one_step_rebuild_in_reverse_chronological_order(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.click("#sbViewText")
+        data = self.archive()
+        orders = [dict(step=0,slot=0,type="stance",stance="hold")]
+        orders += [dict(step=1,slot=0,type="stance",stance="rush" if n%2 else "hold") for n in range(45)]
+        data["progress"] = dict(step=0,limit=2,orders=orders)
+        self.upload(data)
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 1")
+        self.assertEqual(p.locator("#sbLog li").count(),1)
+        p.click("#sbStep")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 46")
+        self.assertEqual(p.locator("#sbLog li").count(),40)
+        self.assertIn("固守",self.text("#sbLog li:first-child"))
+        self.assertIn("突进",self.text("#sbLog li:nth-child(2)"))
+        log=self.text("#sbLog")
+        p.click("#sbStep")
+        self.assertEqual(self.text("#sbLog li:first-child b"),"#2")
+        p.click("#sbBack")
+        self.assertEqual(self.text("#sbLog"),log)
+        p.click("#sbBack")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 1")
+        self.assertEqual(p.locator("#sbLog li").count(),1)
+
+    def test_sound_sleeps_after_last_effect_and_releases_on_mute_or_text(self):
+        p = self.p = self.context.new_page()
+        p.add_init_script("""window.contexts = [];
+          window.AudioContext = class extends AudioContext {
+            constructor(...args) { super(...args); contexts.push(this); }
+          };""")
+        p.goto("http://localhost/#sandbox-text")
+        p.click("#sbStep")
+        self.assertEqual(p.evaluate("contexts.length"),0)
+        p.click("#sbViewGraph")
+        p.click("#sbStep")  # Attack
+        p.wait_for_function("contexts[0]?.state==='running'")
+        p.wait_for_function("contexts[0].state==='suspended'")
+        p.click("#sbStep")
+        p.click("#sbStep")  # Another attack wakes the same device.
+        p.wait_for_function("contexts[0].state==='running'")
+        self.assertEqual(p.evaluate("contexts.length"),1)
+        p.click("#sbViewText")
+        p.wait_for_function("contexts[0].state==='closed'")
+        self.assertEqual(self.text("#sbStepCount"),"4")
+        p.click("#sbViewGraph")
+        p.click("#sbRun")
+        p.wait_for_function("contexts[1]?.state==='running'")
+        p.click("#sbSound")
+        p.wait_for_function("contexts[1].state==='closed'")
+        self.assertEqual(p.get_attribute("#sbSound","aria-pressed"),"false")
+        p.click("#sbClose")
+        p.wait_for_selector(".unit-card")
+        self.assertEqual(p.get_attribute("#btnSound","aria-pressed"),"false")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
