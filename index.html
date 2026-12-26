@@ -1679,6 +1679,10 @@
     #sbRuleset label { display: flex; align-items: center; gap: 4px; }
     #sbRuleset input { accent-color: var(--gold); margin: 0; }
     #sbRules[aria-expanded=true], #sbHelp[aria-expanded=true] { color: var(--gold); background: #3d3429; }
+    #sbOdds { flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: #1a2227; border: 1px solid #434541; border-radius: 5px; }
+    #sbOdds span { color: #d2d7d8; margin-right: auto; }
+    #sandboxDialog #sbOdds .btn { color: var(--team,var(--text)); padding: 4px 8px; }
+    #sbSample[aria-expanded=true] { color: var(--gold); }
     .sb-score {
       display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 21px;
       background: linear-gradient(90deg,#391e20 0%,#1a1e23 42%,#1a1e23 58%,#142b3e); padding: 5px 13px 6px;
@@ -1767,7 +1771,8 @@
     }
     #sbGraphic.sb-zoomed { max-height: min(70dvh,660px); }
     #sbGraphic.sb-zoomed .sb-chart { min-width: max(790px,135%); }
-    .sb-controls { justify-content: space-between; }
+    .sb-controls { justify-content: space-between; flex-wrap: wrap; }
+    #sbTimeline { flex-wrap: nowrap; }
     #sbCell, #sbOrderCell { text-transform: uppercase; font-family: var(--mono); }
     #sbCell { width: 50px; }
     #sbCellForm { gap: 6px; color: var(--muted); }
@@ -1904,6 +1909,13 @@
     }
     @media (min-width:901px) {
       .sb-field { container-type: inline-size; }
+      #sbRuleset:not([hidden]) ~ #sbGraphic:not(.sb-zoomed),
+      #sbOdds:not([hidden]) ~ #sbGraphic:not(.sb-zoomed) {
+        width: min(100%,max(496px,calc(161dvh - var(--sb-chrome) - 138px))); align-self: center;
+      }
+      #sbRuleset:not([hidden]) ~ #sbOdds:not([hidden]) ~ #sbGraphic:not(.sb-zoomed) {
+        width: min(100%,max(450px,calc(161dvh - var(--sb-chrome) - 230px)));
+      }
       @container (max-width:640px) {
         #sandboxDialog .sb-controls .ic, #sbMapbar .ic { display: none; }
         .sb-score { gap: 8px; }
@@ -1993,7 +2005,8 @@
       #sbMapbar :is(#sbRules,#sbUndo,#sbRedo) { flex: 1; }
       #sbMapbar .ic { display: inline-block; }
       #sbMapbar #sbAdopt .ic { display: none; }
-      #sbMapbar #sbRules { margin-right: 14%; }
+      #sbMapbar #sbSample { flex: 1.5; }
+      #sbMapbar #sbSample .ic { display: none; }
       #sbMapbar :is(#sbScene,#sbMode,#sbAdopt) { flex: 1 0 26%; }
       #sbMapbar #sbScene { flex-basis: 34%; }
       #sbRandom { width: 25px; }
@@ -2335,6 +2348,7 @@
           </select>
           <button id="sbAdopt" class="btn" title="使用主战场的起始阵容、武器、种子、战术和规则"><svg class="ic"><use href="#i-import"/></svg>沿用阵容</button>
           <button id="sbRules" class="btn plain" aria-expanded="false"><svg class="ic"><use href="#i-sliders"/></svg>规则</button>
+          <button id="sbSample" class="btn plain" aria-expanded="false" aria-controls="sbOdds" title="从当前种子连续模拟 100 局自动对战"><svg class="ic"><use href="#i-chart"/></svg><span>试算百局</span></button>
           <span class="sb-flex"></span>
           <button id="sbUndo" class="btn plain" title="撤销上一次编辑"><svg class="ic"><use href="#i-turn"/></svg>撤销</button>
           <button id="sbRedo" class="btn plain" title="恢复上一次编辑"><svg class="ic"><use href="#i-turn"/></svg>重做</button>
@@ -2346,6 +2360,7 @@
           <label><input type="checkbox" data-rule="majorWoundStun">重伤休克</label>
           <label><input type="checkbox" data-rule="pulpHp">双倍生命</label>
         </div>
+        <div class="sb-row" id="sbOdds" hidden></div>
         <div class="sb-score">
           <div class="sb-team red" id="sbRed"></div>
           <div class="sb-center"><strong id="sbRound"></strong><small id="sbGoal"></small></div>
@@ -2370,8 +2385,9 @@
             <button data-tool="cover"><svg class="ic"><use href="#i-shield"/></svg>掩体</button>
             <button data-tool="erase"><svg class="ic"><use href="#i-clear"/></svg>擦除</button>
           </div>
+          <button class="btn" id="sbPrepare" title="暂停在开战前，给双方下达第一条指令">先下令</button>
           <form id="sbCellForm" class="sb-row">
-            <label for="sbCell">坐标</label><input id="sbCell" placeholder="B3" maxlength="2" autocomplete="off">
+            <label for="sbCell">坐标</label><input id="sbCell" placeholder="B3" maxlength="12" autocomplete="off">
             <button id="sbApply" class="btn accent" type="submit">应用</button>
           </form>
           <button id="sbZoom" class="btn plain" aria-pressed="false"><svg class="ic"><use href="#i-plusglass"/></svg><span>放大</span></button>
@@ -2425,7 +2441,7 @@
                 <option value="move">移动</option><option value="focus">集火</option>
                 <option value="stance">战术</option><option value="stop">撤令</option>
               </select>
-              <input id="sbOrderCell" maxlength="2" placeholder="坐标 H5" aria-label="移动至" autocomplete="off">
+              <input id="sbOrderCell" maxlength="12" placeholder="坐标 H5" aria-label="移动至" autocomplete="off">
               <select id="sbTarget" aria-label="集火目标" hidden></select>
               <select id="sbOrderStance" aria-label="新的行动方式" hidden></select>
               <button id="sbIssue" class="btn accent">下令</button>
@@ -2446,7 +2462,7 @@
     <div id="sbMsg" role="status" hidden></div>
     <footer class="sb-footer">
       <div class="sb-row sb-settings">
-        <label class="sb-row">种子<input id="sbSeed" inputmode="numeric" maxlength="10" placeholder="随机" autocomplete="off"></label>
+        <label class="sb-row">种子<input id="sbSeed" inputmode="numeric" maxlength="20" placeholder="随机" autocomplete="off"></label>
         <button class="icon-btn" id="sbRandom" title="更换随机种子" aria-label="更换随机种子"><svg class="ic"><use href="#i-die"/></svg><span>换种</span></button>
         <label class="sb-row red">红<select id="sbRedTactic" aria-label="红方选敌"></select></label>
         <label class="sb-row blue">蓝<select id="sbBlueTactic" aria-label="蓝方选敌"></select></label>
@@ -3482,7 +3498,7 @@
           }
           // 沙盒先处理走位，再按实际格距攻击。移动不消耗弹药、SAN 或检定骰。
           if (field && !shot && !moved) {
-            const path = field.move(actor,units);
+            const path = field.move(actor,units,stats.kills);
             const ready = field.canFire(actor,units);
             if (path || !ready) {
               moved = true;
@@ -3702,7 +3718,7 @@
       }
 
 
-      return { check, dice, damage, damageSpec, prepare, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
+      return { check, dice, damage, damageSpec, ammoCapacity, prepare, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
         readWeapon, readUnit, readSetup, readRules, hasCustomRules, DEFAULT_RULES, presets, analysis, MAX_UNITS, TACTICS, DISTANCES,
         timeEntropyUint32, timeRandom, timeSeed };
     })();
@@ -4056,7 +4072,7 @@
           return read(changed);
         }
         return {width,height,maps,stances,tactics,beacons,rounds,goal,index,coord,distance,band,los,
-          make,adopt,edit,read,preview,start,open,pack};
+          make,adopt,edit,read,preview,start,open,pack,analysis};
       }
 
       // 障碍在开战后固定，邻接格与射线可复用。单位只阻挡移动，不阻挡射线。
@@ -4080,7 +4096,7 @@
         const queue=new Uint8Array(size);
         function search(origin,units,limit=size) {
           depth.fill(-1);
-          for (const u of units) if (u.alive!==false) depth[index(u.cell)]=-2;
+          for (const u of units) if (u.alive!==false) depth[u.pos ?? index(u.cell)]=-2;
           depth[origin]=0;
           queue[0]=origin;
           let count=1;
@@ -4139,10 +4155,15 @@
           e.cover=e.distance>1 && g.cover.has(target.pos) ? 2 : 0;
           return bands[e.band][actor.slot];
         }
-        function move(actor,units) {
+        // 不可达时保持待命。有人移动、倒下或当事人的指令和理智改变后才需重新寻路。
+        const blocked=new WeakMap();
+        let moves=0;
+        function move(actor,units,kills) {
           const origin=actor.pos;
           const orders=actor.goal!=null;
           if (!orders && actor.stance==='hold') return null;
+          const wait=blocked.get(actor);
+          if (wait && wait.moves===moves && wait.kills===kills && wait.insane===actor.insane) return null;
           const enemies=units.filter(u=>u.alive && (actor.insane ? u!==actor : u.team!==actor.team));
           const mark=!actor.insane && enemies.find(u=>u.slot===actor.focus);
           const pursue=mark ? [mark] : enemies;
@@ -4153,9 +4174,11 @@
 
           const cells=g.search(origin,units);
           let dest=origin;
-          function best(score) {
+          function best(score,nearest=false) {
             let cost=Infinity;
             for (const cell of cells) {
+              // 广度优先队列按步数递增。最近的攻击格只需比较同层的掩体。
+              if (nearest && cost<Infinity && g.depth[cell]>g.depth[dest]) break;
               const value=score(cell);
               if (value<cost) { dest=cell; cost=value; }
             }
@@ -4164,7 +4187,7 @@
           function seek() {
             if (orders && g.depth[actor.goal]>0) { dest=actor.goal; return; }
             if (actor.stance==='hold') return;
-            if (claim && best(n=>points.includes(n) ? g.depth[n] : Infinity)) return;
+            if (claim && best(n=>points.includes(n) ? g.depth[n] : Infinity,true)) return;
             if (actor.stance==='kite' && ready) {
               best(n=>{
                 if (g.depth[n]>actor.stride || !pursue.some(u=>inRange(actor,n,u.pos))) return Infinity;
@@ -4177,13 +4200,21 @@
             const reach=actor.stance==='rush' ? 1 : actor.range;
             const attackCell=(n,foes)=>foes.some(u=>gap(n,u.pos)<=reach && g.clear(n,u.pos)) ?
               4*g.depth[n]-(g.cover.has(n)?1:0) : Infinity;
-            if (best(n=>attackCell(n,pursue))) return;
-            if (mark && best(n=>attackCell(n,enemies))) return;
+            if (best(n=>attackCell(n,pursue),true)) return;
+            if (mark && best(n=>attackCell(n,enemies),true)) return;
             // 队友堵住唯一进攻格时尽量接近，保留下一轮绕行的机会。
-            best(n=>Math.min(...pursue.map(u=>gap(n,u.pos)))*size+g.depth[n]);
+            best(n=>{
+              let distance=Infinity;
+              for (const u of pursue) distance=Math.min(distance,gap(n,u.pos));
+              return distance*size+g.depth[n];
+            });
           }
           seek();
-          if (dest===origin) return null;
+          if (dest===origin) {
+            blocked.set(actor,{moves,kills,insane:actor.insane});
+            return null;
+          }
+          moves++;
           const path=g.path(origin,dest,actor.stride);
           actor.cell=path.at(-1);
           actor.pos=index(actor.cell);
@@ -4219,6 +4250,7 @@
             check(known(stances,stance),'行动方式无效');
             order.stance=stance;
           } else check(type==='stop','指令无效');
+          blocked.delete(actor);
           actor.goal=type==='move' ? index(cell) : null;
           actor.focus=type==='focus' ? target : null;
           if (type==='stance') actor.stance=stance;
@@ -4238,20 +4270,47 @@
           ignited:!!e.ignited,madness:!!e.madness,sanLoss:e.sanLoss,gains:e.gains
         };
       }
-      // 档案保存布局、种子、游标和命令，读档时重算。回到早期局面下新命令只截断其后的进度。
-      function start(input,progress) {
-        const layout=read(input);
+      function prepare(layout) {
         check(teams.every(t=>layout.units.some(m=>m.team===t)),'红蓝双方至少各需一个单位');
         const field=spatial(layout);
         const plan={profiles:field.profiles,tactics:layout.tactics,rules:layout.rules};
-        const orders=[],events=[];
-        let cursor=0,game,limit=0;
-        function reset() {
-          game=Arena.createBattle(plan,layout.seed,false,null,{field});
-          for(const u of game.units) {
+        function battle(seed) {
+          const game=Arena.createBattle(plan,seed,false,null,{field});
+          for (const u of game.units) {
             u.pos=index(u.cell);
             u.goal=u.focus=null;
           }
+          return game;
+        }
+        return {battle,field};
+      }
+
+      // 多场只复用固定地形、射线与武器规格。每局使用独立单位，不构造回放事件列表。
+      function analysis(input) {
+        const layout=read(input);
+        const {battle}=prepare(layout);
+        const results={total:0,red:0,blue:0,draw:0,rounds:0,steps:0,examples:{}};
+        function next() {
+          const seed=(layout.seed+results.total)>>>0;
+          const game=battle(seed);
+          while (!game.winner) game.next();
+          results.examples[game.winner]??=seed;
+          results[game.winner]++;
+          results.total++;
+          results.rounds+=game.round;
+          results.steps+=game.steps;
+        }
+        return {results,next};
+      }
+
+      // 档案保存布局、种子、游标和命令，读档时重算。回到早期局面下新命令只截断其后的进度。
+      function start(input,progress) {
+        const layout=read(input);
+        const {battle,field}=prepare(layout);
+        const orders=[],events=[];
+        let cursor=0,game,limit=0;
+        function reset() {
+          game=battle(layout.seed);
           events.length=0;
           cursor=0;
           applyOrders();
@@ -7823,7 +7882,7 @@
         let layout=game.make(), run=null, view='graph', map, selected=-1, inspector=null;
         let side='red',piece='ak_investigator',tool='select', playing=false, timer, toastTimer, drag;
         let revision=0,pending=null,seedDraft=String(layout.seed),paletteView='',lastRow=null;
-        let labels=[];
+        let labels=[],sampleTimer=null,sample=null;
         const units=()=>run?.battle.units ?? layout.units;
         const alive=u=>u.alive!==false;
         const hp=u=>u.hp ?? u.startHp ?? u.maxHp;
@@ -7835,7 +7894,7 @@
           clearTimeout(toastTimer);
           const el=$('sbMsg');
           el.hidden=!text;
-          if (!text) return;
+          if (!text) { el.textContent=''; return; }
           message(el,text,error);
           toastTimer=setTimeout(()=>{el.hidden=true;},error ? 5500 : 3200);
         }
@@ -7915,7 +7974,9 @@
         function verdict() {
           const {winner,round,score}=run.battle;
           const result=winner==='draw'?'平局':winner ? TEAMS[winner]+'获胜' : '尚未结束';
-          return result+` · 第 ${round} 回合`+(layout.mode==='control' ? ` · ${score.red} 比 ${score.blue}` : '');
+          const wiped=winner && winner!=='draw' && units().every(u=>!u.alive || u.team===winner);
+          const reason=!winner ? '' : wiped ? '全歼' : round===game.rounds ? '回合上限' : '据点达标';
+          return result+(reason ? `（${reason}）` : '')+` · 第 ${round} 回合`+(layout.mode==='control' ? ` · ${score.red} 比 ${score.blue}` : '');
         }
         function exportLog() {
           const lines=['沙盒对战 · '+sceneName(layout)+' · '+(layout.mode==='control'?'据点争夺':'歼灭战'),
@@ -7968,16 +8029,31 @@
           if (!run && layout.rules.pulpHp) terrain.push('开战后生命翻倍');
           $('sbTerrain').textContent=terrain.join('　');
           const body=$('sbRows');
-          const html=units().map((u,i)=>`<tr class="${u.team} ${alive(u)?'':'sb-fallen'}" aria-selected="${focus===i}">
-            <td><button data-unit="${i}" title="${escapeHtml(u.weapon.name)}">${escapeHtml(caption(i))}</button></td>
-            <td>${u.cell}</td><td>${hp(u)}/${u.maxHp}</td><td>${u.ammo ?? '—'}</td>
-            <td>${u.range}</td><td>${u.stride}</td><td>${game.stances[u.stance]}</td><td>${escapeHtml(status(u))}</td>
-          </tr>`).join('');
-          if (body.dataset.rows!==html) {
-            const slot=body.contains(document.activeElement) && document.activeElement.dataset.unit;
-            body.innerHTML=html || '<tr><td colspan="8">空白场地。请选择单位，输入坐标后部署。</td></tr>';
-            body.dataset.rows=html;
-            if (slot) body.querySelector(`[data-unit="${slot}"]`)?.focus({preventScroll:true});
+          // 每次只改变化的字段，保留表内键盘焦点和滚动位置。
+          const rows=units();
+          if (!rows.length) body.innerHTML='<tr><td colspan="8">空白场地。请选择单位，输入坐标后部署。</td></tr>';
+          else {
+            if (body.rows[0]?.cells.length===1) body.replaceChildren();
+            while (body.rows.length>rows.length) body.deleteRow(-1);
+            rows.forEach((u,i)=>{
+              const row=body.rows[i] || body.insertRow();
+              if (!row.cells.length) {
+                row.insertCell().innerHTML=`<button data-unit="${i}"></button>`;
+                for (let n=1;n<8;n++) row.insertCell();
+              }
+              const button=row.cells[0].firstElementChild;
+              const cls=u.team+(alive(u)?'':' sb-fallen');
+              if (row.className!==cls) row.className=cls;
+              if (row.getAttribute('aria-selected')!==String(focus===i)) row.setAttribute('aria-selected',String(focus===i));
+              if (button.textContent!==caption(i)) button.textContent=caption(i);
+              if (button.title!==u.weapon.name) button.title=u.weapon.name;
+              const ammo=run ? u.ammo : Arena.ammoCapacity(u.weapon.ammo);
+              const values=[u.cell,`${hp(u)}/${u.maxHp}`,ammo ?? '—',u.range,u.stride,game.stances[u.stance],status(u)];
+              values.forEach((value,n)=>{
+                const td=row.cells[n+1];
+                if (td.textContent!==String(value)) td.textContent=value;
+              });
+            });
           }
           const actor=units()[focus];
           const foes=actor ? units().filter(u=>alive(u) && (actor.insane || u.team!==actor.team) && range.fire.includes(u.cell)) : [];
@@ -8060,7 +8136,11 @@
           populate($('sbActor'),live);
           $('sbActor').value=actor.slot;
           populate($('sbTarget'),live.filter(u=>u.team!==actor.team));
-          $('sbActorInfo').textContent=`HP ${actor.hp}/${actor.maxHp} · ${game.stances[actor.stance]} · 射 ${actor.range} 步 ${actor.stride} · ${status(actor)}`;
+          const detail=[`HP ${actor.hp}/${actor.maxHp}`,`甲 ${actor.armor}`,`技能 ${actor.skill}%`];
+          if (actor.ammo!=null) detail.push(`弹 ${actor.ammo}/${actor.maxAmmo}`);
+          if (actor.san!=null) detail.push(`SAN ${actor.san}`);
+          detail.push(game.stances[actor.stance],`射 ${actor.range} 步 ${actor.stride}`,status(actor));
+          $('sbActorInfo').textContent=detail.join(' · ');
           const order=$('sbOrder').value;
           $('sbOrderCell').hidden=order!=='move';
           $('sbTarget').hidden=order!=='focus';
@@ -8114,10 +8194,13 @@
           }
         }
         function render(event=null) {
-          $('sbMapbar').hidden=$('sbBrush').hidden=$('sbDeploy').hidden=!!run;
+          const tools=run ? $('sbTimeline') : $('sbBrush');
+          if ($('sbZoom').parentNode!==tools) tools.append($('sbZoom'));
+          $('sbMapbar').hidden=$('sbBrush').hidden=!!run;
           $('sbTimeline').hidden=$('sbHistory').hidden=!run;
           $('sbRuleset').hidden=!!run || $('sbRules').getAttribute('aria-expanded')!=='true';
-          $('sbCommand').hidden=$('sbReport').hidden=$('sbInspector').hidden=true;
+          if (run) $('sbDeploy').hidden=$('sbInspector').hidden=true;
+          else $('sbCommand').hidden=$('sbReport').hidden=true;
           $('sbRedTactic').value=layout.tactics.red;
           $('sbBlueTactic').value=layout.tactics.blue;
           $('sbSeed').disabled=$('sbRandom').disabled=$('sbRedTactic').disabled=$('sbBlueTactic').disabled=!!run;
@@ -8134,13 +8217,59 @@
           if (tool!=='copy') selected=-1;
           render();
         }
-        function changeLayout(next,selection=-1) {
+        function stopSample() {
+          clearTimeout(sampleTimer);
+          sample=null;
+          $('sbOdds').hidden=true;
+          $('sbOdds').replaceChildren();
+          $('sbSample').setAttribute('aria-expanded','false');
+          $('sbSample').querySelector('span').textContent='试算百局';
+        }
+        function toggleSample() {
+          if (!$('sbOdds').hidden) { stopSample(); return; }
+          applySeed();
+          sample=game.analysis(layout);
+          const odds=$('sbOdds');
+          odds.hidden=false;
+          $('sbSample').setAttribute('aria-expanded','true');
+          $('sbSample').querySelector('span').textContent='取消试算';
+          // 每批结束后让浏览器处理输入与绘制，切换视图不会重新取种子。
+          function batch() {
+            if (!dialog.open || !sample) return;
+            const r=sample.results;
+            const until=performance.now()+8;
+            do { sample.next(); } while (r.total<100 && performance.now()<until);
+            if (r.total<100) {
+              odds.textContent=`自动对战 ${r.total} / 100 局…`;
+              sampleTimer=setTimeout(()=>attempt(batch),8);
+              return;
+            }
+            $('sbSample').querySelector('span').textContent='收起试算';
+            const buttons=['red','blue','draw'].filter(t=>r[t]).map(t=>{
+              const name=t==='draw'?'平局':t==='red'?'红胜':'蓝胜';
+              return `<button class="btn ${t}" data-example="${t}" title="载入种子 ${r.examples[t]} 的回放">${name} ${r[t]}%</button>`;
+            });
+            odds.innerHTML=`<span>100 局 · 场均 ${(r.rounds/r.total).toFixed(1)} 回合 · 点击胜率回看样本</span>${buttons.join('')}`;
+          }
+          batch();
+        }
+        function loadExample(team) {
+          const seed=sample?.results.examples[team];
+          if (seed==null || run) return;
+          changeLayout({...layout,seed});
+          prepareRun();
+          run.finish();
+          rewind(0);
+          toast(`已载入种子 ${seed}，可继续播放或单步查看。`);
+        }
+        function changeLayout(next,selection=-1,replaceSeed=false) {
           if (run) return;
+          stopSample();
           revision++;
           before.push({layout,seedDraft});
           if (before.length>64) before.shift();
           after.length=0;
-          if (layout.seed!==next.seed) seedDraft=String(next.seed);
+          if (replaceSeed || layout.seed!==next.seed) seedDraft=String(next.seed);
           layout=next;
           selected=selection;
           if (tool==='copy') tool='select';
@@ -8148,6 +8277,7 @@
         }
         function restore(from,to) {
           if (!from.length || run) return;
+          stopSample();
           revision++;
           to.push({layout,seedDraft});
           ({layout,seedDraft}=from.pop());
@@ -8170,7 +8300,7 @@
             pause();
             const u=units()[slot];
             if (!u || !alive(u)) { toast(caption(slot)+' 已倒下。'); return; }
-            if ($('sbOrder').value==='focus' && selected>=0 && u.team!==units()[selected].team) {
+            if (!run.battle.winner && $('sbOrder').value==='focus' && selected>=0 && u.team!==units()[selected].team) {
               $('sbTarget').value=slot;
               toast('集火目标已选，点击「下令」确认。');
               return;
@@ -8205,6 +8335,7 @@
         }
         function pause() {
           clearTimeout(timer);
+          if (!playing) return;
           playing=false;
           if (dialog.open && run) {
             renderPlayback();
@@ -8220,7 +8351,7 @@
           revision++;
           const event=run.next();
           if (run.battle.winner) pause();
-          if (!alive(units()[selected] ?? {})) selected=-1;
+          if (selected>=0 && !alive(units()[selected])) selected=-1;
           render(event);
           if (view==='graph' && speed()<=2 && event) {
             if (run.battle.winner) playSfx('victory');
@@ -8231,6 +8362,7 @@
         }
         function prepareRun() {
           if (run) return;
+          stopSample();
           applySeed();
           run=game.start(layout);
           selected=-1;
@@ -8293,6 +8425,7 @@
         }
         async function loadFile(file) {
           if (!file) return;
+          stopSample();
           pause();
           setPending(null);
           const request=++revision;
@@ -8337,7 +8470,6 @@
             paletteView='';
           } else {
             $('sbRows').replaceChildren();
-            delete $('sbRows').dataset.rows;
             $('sbLocation').textContent='';
           }
           render();
@@ -8353,6 +8485,7 @@
           if (d.tool) return chooseTool(d.tool);
           if (d.side) { side=d.side; return chooseTool('add'); }
           if (d.piece) { piece=d.piece; return chooseTool('add'); }
+          if (d.example) return loadExample(d.example);
           if (d.unit!=null) return chooseUnit(Number(d.unit));
           if (d.cell) return useCell(d.cell);
           if (d.seek!=null) return rewind(Number(d.seek));
@@ -8369,7 +8502,7 @@
             case 'sbAdopt':
               bootArena();
               tool='select';
-              changeLayout(game.adopt(setup()));
+              changeLayout(game.adopt(setup()),-1,true);
               toast('已带入主战场的起始阵容、选敌策略和规则，可撤销。');
               break;
             case 'sbRules':
@@ -8387,7 +8520,9 @@
             case 'sbCopy': chooseTool('copy'); break;
             case 'sbRemove': changeLayout(game.edit(layout,{type:'remove',slot:selected})); break;
             case 'sbDeselect': chooseTool('select'); break;
-            case 'sbRandom': seedDraft=$('sbSeed').value=String(randomSeed()); revision++; break;
+            case 'sbRandom': stopSample(); seedDraft=$('sbSeed').value=String(randomSeed()); revision++; break;
+            case 'sbPrepare': prepareRun(); render(); break;
+            case 'sbSample': toggleSample(); break;
             case 'sbStep': pause(); prepareRun(); tick(); break;
             case 'sbRun': play(); break;
             case 'sbBack': rewind(step()-1); break;
@@ -8424,8 +8559,8 @@
             el.value='';
             loadFile(file);
           } else if (el.id==='sbActor' || el.id==='sbOrder') {
-            pause();
             selected=Number($('sbActor').value);
+            pause();
             $('sbOrderStance').value=units()[selected].stance;
             render();
           } else if (el.id==='sbSpeed') schedule();
@@ -8475,6 +8610,9 @@
           if (over && !run) attempt(()=>changeLayout(game.edit(layout,{type:'move',slot,cell:over.dataset.cell}),slot));
         });
         dialog.addEventListener('pointercancel',cancelDrag);
+        dialog.addEventListener('focusin',e=>{
+          if (playing && e.target.closest('#sbCommand,#sbSeek')) pause();
+        });
         dialog.addEventListener('pointerover',e=>{
           const c=e.target.closest('[data-cell]')?.dataset.cell;
           if (c) $('sbLocation').textContent=c;
@@ -8521,7 +8659,7 @@
         });
         dialog.addEventListener('change',e=>attempt(()=>change(e.target)));
         dialog.addEventListener('input',e=>{
-          if (e.target.id==='sbSeed') { seedDraft=e.target.value; revision++; }
+          if (e.target.id==='sbSeed') { stopSample(); seedDraft=e.target.value; revision++; }
           if (e.target.id==='sbSeek') {
             if (playing) {
               const value=e.target.value;
@@ -8533,6 +8671,7 @@
         });
         document.addEventListener('visibilitychange',()=>{
           if (document.hidden && dialog.open && playing) pause();
+          if (document.hidden && dialog.open && sample && sample.results.total<100) stopSample();
         });
         window.addEventListener('pagehide',()=>{ if (dialog.open) pause(); });
         dialog.addEventListener('cancel',e=>{
@@ -8543,6 +8682,7 @@
           if (dialog.open) return;
           revision++;
           pause();
+          stopSample();
           clearTimeout(toastTimer);
           cancelDrag();
           map.clear();

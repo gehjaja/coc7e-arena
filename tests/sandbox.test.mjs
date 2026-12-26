@@ -236,3 +236,61 @@ test('all built-in fights finish deterministically with legal placements at ever
     assert.deepEqual(result(S.open(copy(S.pack(map,fast))).run),result(live));
   }
 });
+
+test('batch sampling matches full games from consecutive seeds, including 32-bit wraparound',()=>{
+  for (const {id} of S.maps.slice(0,3)) {
+    const map=S.make(id,0xfffffffa);
+    const source=copy(map);
+    const sampler=S.analysis(map);
+    const expected={total:0,red:0,blue:0,draw:0,rounds:0,steps:0,examples:{}};
+    for (let i=0;i<20;i++) {
+      const seed=(map.seed+i)>>>0;
+      const live=S.start({...map,seed});
+      live.finish();
+      const b=live.battle;
+      expected.examples[b.winner]??=seed;
+      expected.total++;
+      expected[b.winner]++;
+      expected.rounds+=b.round;
+      expected.steps+=b.steps;
+      sampler.next();
+      assert.deepEqual(copy(sampler.results),expected);
+    }
+    assert.deepEqual(copy(map),source);
+  }
+  assert.throws(()=>S.analysis(S.make('empty')));
+});
+
+test('a stationary unit re-evaluates its path when a blocker moves, dies or an order changes',()=>{
+  const base=add(setup({cell:'A1',range:1,stance:'advance'},{cell:'E1',dex:60,range:6}),'ghoul','red','B1');
+  base.walls=['A2','B2','C2','D2','E2'];
+  base.units[2]={...base.units[2],dex:50,stance:'hold'};
+  const r=S.start(base);
+  assert.equal(r.next().kind,'wait');
+  r.issue({type:'move',slot:2,cell:'C1'});
+  r.next();
+  const moved=r.next();
+  assert.equal(moved.kind,'move');
+  const turn=r.next();
+  assert.equal(turn.actor,0);
+  assert.equal(turn.kind,'move');
+  assert.equal(turn.to,'B1');
+  const dead=copy(base);
+  dead.units[1]={...dead.units[1],skill:99,weapon:{name:'试验',damage:'20'}};
+  dead.units[2]={...dead.units[2],maxHp:1};
+  const second=S.start(dead);
+  assert.equal(second.next().kind,'wait');
+  assert.equal(second.next().killed,true);
+  assert.equal(second.next().kind,'move');
+  const orders=S.start(base);
+  assert.equal(orders.next().kind,'wait');
+  orders.issue({type:'stance',slot:0,stance:'hold'});
+  orders.issue({type:'move',slot:2,cell:'C1'});
+  orders.next();
+  orders.next();
+  assert.equal(orders.next().kind,'wait');
+  orders.issue({type:'move',slot:0,cell:'B1'});
+  orders.next();
+  orders.next();
+  assert.equal(orders.next().to,'B1');
+});
