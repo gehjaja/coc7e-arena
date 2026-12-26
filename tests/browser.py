@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 INDEX = Path(__file__).resolve().parents[1] / "index.html"
 
 
-class ArenaTests(unittest.TestCase):
+class BrowserCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.play = sync_playwright().start()
@@ -21,8 +21,8 @@ class ArenaTests(unittest.TestCase):
 
     def setUp(self):
         self.errors = []
-        self.p = self.browser.new_page(viewport={"width": 1366, "height": 860}, locale="zh-CN")
-        self.p.on("pageerror", lambda e: self.errors.append(str(e)))
+        self.context = self.browser.new_context(viewport={"width": 1366, "height": 860}, locale="zh-CN")
+        self.context.on("page", lambda p: p.on("pageerror", lambda e: self.errors.append(str(e))))
         # Real origin for storage, served from disk. External requests fail the test.
         def offline(route):
             if route.request.url == "http://localhost/":
@@ -30,17 +30,19 @@ class ArenaTests(unittest.TestCase):
             else:
                 self.errors.append(route.request.url)
                 route.abort()
-        self.p.route("**/*", offline)
-        self.p.set_default_timeout(2500)
+        self.context.route("**/*", offline)
+        self.context.set_default_timeout(2500)
+        self.p = self.context.new_page()
         self.p.goto("http://localhost/")
 
     def tearDown(self):
-        self.p.close()
+        self.context.close()
         self.assertEqual(self.errors, [])
 
     def text(self, selector):
         return self.p.locator(selector).inner_text()
 
+class ArenaTests(BrowserCase):
     def test_teams_remain_side_by_side(self):
         p = self.p
         for width in (320, 360, 390, 600, 768, 960, 1024, 1280, 1440, 1920):
@@ -562,6 +564,23 @@ class ArenaTests(unittest.TestCase):
         p.wait_for_function("document.getElementById('vfxCanvas').clientWidth <= 390")
         extent = p.locator("#vfxCanvas").evaluate("c=>Math.max(c.width,c.height)")
         self.assertLessEqual(extent,8192)
+        p.click("#btnReview")
+        p.locator("#filmStep").press("Home")
+        p.select_option("#filmFilter","all")
+        self.assertEqual(p.locator("[data-film-step]").count(),40)
+        p.click('[data-page="1"]')
+        p.click('[data-film-step="41"]')
+        self.assertEqual(p.input_value("#filmStep"),"41")
+        p.locator("#filmStep").press("End")
+        steps = int(p.get_attribute("#filmStep","max"))
+        self.assertGreater(steps,10000)
+        self.assertEqual(p.input_value("#filmStep"),str(steps))
+        self.assertEqual(p.get_attribute(f'[data-film-step="{steps}"]',"aria-pressed"),"true")
+        self.assertLessEqual(p.locator("[data-film-step]").count(),40)
+        self.assertTrue(p.locator("#recordDialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
+        p.click("#filmJump")
+        self.assertEqual(self.text("#hudRound"),"100")
+        self.assertIn("平局",self.text("#victoryText"))
 
     def test_select_custom_lineup_from_scenario_dropdown(self):
         p = self.p
@@ -655,6 +674,404 @@ class ArenaTests(unittest.TestCase):
         s2 = p.input_value("#seed")
         self.assertTrue(s1.isdigit() and s2.isdigit())
         self.assertNotEqual(s1, s2)
+
+
+class ChronicleTests(BrowserCase):
+    def setUp(self):
+        super().setUp()
+        self.p.set_default_timeout(4000)
+
+    def export_replay(self):
+        with self.p.expect_download() as saved:
+            self.p.click("#filmExport")
+        return json.loads(saved.value.path().read_text())
+
+    def import_replay(self, data):
+        self.p.set_input_files("#filmFile", {
+            "name":"战局.json","mimeType":"application/json","buffer":json.dumps(data).encode()
+        })
+
+    def test_realtime_match_survives_export_refresh_and_import_as_a_playable_battle(self):
+        p=self.p
+        p.click("#btnFinish")
+        log, result = self.text("#logBody"), self.text("#victoryText")
+        self.assertEqual(p.locator("#btnReview").count(),1)
+        p.click("#btnReview")
+        self.assertTrue(p.is_visible("#lifeGraph"))
+        file = self.export_replay()
+        self.assertEqual(file["format"], "coc7e-arena-replay")
+        self.assertIsNone(file["setup"]["seed"])
+        self.assertTrue(len(file["draws"])>0)
+        p.reload()
+        p.select_option("#scenario","custom")
+        p.click("#btnHistory")
+        self.import_replay(file)
+        p.wait_for_selector("#filmView")
+        self.assertEqual(p.locator(".unit-card").count(),0)
+        p.click("#filmStart")
+        self.assertEqual(p.input_value("#seed"),"")
+        self.assertEqual(p.locator(".unit-card").count(),6)
+        self.assertEqual(int(p.get_attribute("#reviewStep","max")),file["result"]["steps"])
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#victoryText"),result)
+        self.assertEqual(self.text("#logBody"),log)
+        p.click("#btnReplay")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"),log)
+        p.click("#btnHistory")
+        self.assertEqual(p.locator("#recentList [data-film]").count(),1)
+
+    def test_replay_rejects_broken_draws_and_wrong_types_without_replacing_current_state(self):
+        p=self.p
+        p.click("#btnFinish")
+        p.click("#btnReview")
+        saved=self.export_replay()
+        p.keyboard.press("Escape")
+        p.select_option("#scenario","duel")
+        p.fill("#seed","47")
+        p.click("#btnHistory")
+        for malformed in [saved["setup"], dict(saved,draws=saved["draws"][:-1]),
+                          dict(saved,version=0), dict(saved,orders=[{"step":1,"actor":0,"target":0}])]:
+            self.import_replay(malformed)
+            p.wait_for_selector("#filmMessage.hint-err")
+            self.assertFalse(p.is_visible("#filmView"))
+            self.assertEqual(p.locator("#recentList [data-film]").count(),1)
+        p.keyboard.press("Escape")
+        self.assertEqual(p.input_value("#seed"),"47")
+        self.assertEqual(p.input_value("#scenario"),"duel")
+        self.assertEqual(p.locator(".unit-card").count(),4)
+        self.assertEqual(self.text("#hudRound"),"00")
+
+    def test_favorites_are_explicit_and_independent_from_lineup_storage(self):
+        p=self.p
+        p.fill("#seed","0")
+        p.click("#btnArchive")
+        p.click("#saveSetup")
+        p.keyboard.press("Escape")
+        p.click("#btnFinish")
+        result=self.text("#victoryText")
+        p.click("#btnReview")
+        p.click("#filmStar")
+        self.assertEqual(p.get_attribute("#filmStar","aria-pressed"),"true")
+        p.reload()
+        p.click("#btnHistory")
+        self.assertEqual(p.locator("#recentList [data-film]").count(),0)
+        p.click("#savedFilms [data-film]")
+        exported=self.export_replay()
+        self.assertEqual(exported["setup"]["seed"],0)
+        self.assertIsNone(exported["draws"])
+        p.click("#filmStar")
+        p.click("#filmStart")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#victoryText"),result)
+        p.reload()
+        p.click("#btnHistory")
+        self.assertEqual(p.locator("#savedFilms [data-film]").count(),0)
+        p.keyboard.press("Escape")
+        p.click("#btnArchive")
+        self.assertEqual(p.locator("#savedSetups [data-load-setup]").count(),1)
+
+    def test_chart_choices_and_changed_outcome_survive_replay_and_rewind(self):
+        p=self.p
+        p.fill("#seed","70")
+        p.click("#btnFinish")
+        original=self.text("#logBody")
+        self.assertIn("蓝方获胜",self.text("#victoryText"))
+        p.click("#btnReview")
+        p.locator("#filmStep").focus()
+        p.keyboard.press("Home")
+        self.assertEqual(p.input_value("#filmStep"),"1")
+        p.keyboard.press("End")
+        self.assertEqual(p.input_value("#filmStep"),p.get_attribute("#filmStep","max"))
+        p.click('[data-film-step="6"]')
+        self.assertEqual(p.input_value("#filmStep"),"6")
+        p.click('[data-target-slot="5"]')
+        p.click("#tryTarget")
+        self.assertIn("红方获胜",self.text("#changePanel"))
+        branch=self.export_replay()
+        self.assertEqual(branch["orders"],[{"step":6,"actor":2,"target":5}])
+        self.assertEqual(self.text("#logBody"),original)
+        p.click("#filmJump")
+        self.assertEqual(p.input_value("#reviewStep"),"6")
+        self.assertIn("改选",self.text("#logBody"))
+        p.click("#btnFinish")
+        changed=self.text("#logBody")
+        self.assertIn("红方获胜",self.text("#victoryText"))
+        p.locator("#reviewStep").focus()
+        p.keyboard.press("Home")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"),changed)
+        p.click("#btnReplay")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"),changed)
+        p.reload()
+        p.click("#btnHistory")
+        self.import_replay(branch)
+        p.click("#filmStart")
+        p.click("#btnFinish")
+        self.assertEqual(self.text("#logBody"),changed)
+
+    def test_challenge_retry_hint_and_solved_state_do_not_disturb_the_arena(self):
+        p=self.p
+        p.select_option("#scenario","duel")
+        p.click("#btnChallenges")
+        self.assertEqual(p.locator("[data-mission]").count(),6)
+        p.click('[data-mission="beacon"]')
+        self.assertIn("红方",self.text("#missionGoal"))
+        self.assertFalse(p.is_visible("#missionClue"))
+        p.click("#hintToggle")
+        self.assertTrue(p.is_visible("#missionClue"))
+        p.click('[data-film-step="6"]')
+        p.click('[data-target-slot="3"]')
+        p.click("#tryTarget")
+        self.assertIn("未达成",self.text("#changePanel"))
+        p.click("#retryChange")
+        p.click('[data-target-slot="5"]')
+        p.click("#tryTarget")
+        self.assertIn("挑战成功",self.text("#changePanel"))
+        p.click("#nextMission")
+        self.assertIn("长街伏击",self.text("#filmTitle"))
+        p.keyboard.press("Escape")
+        self.assertEqual(p.input_value("#scenario"),"duel")
+        self.assertEqual(self.text("#hudRound"),"00")
+        p.reload()
+        p.click("#btnChallenges")
+        self.assertIn("1 / 6",self.text("#missionCount"))
+        self.assertIn("已通过",self.text('[data-mission="beacon"]'))
+
+
+    def test_gallery_and_graph_fit_phone_and_desktop(self):
+        p=self.p
+        def check_layout():
+            self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),p.viewport_size["width"])
+            self.assertTrue(p.locator("#recordDialog").evaluate("el=>el.scrollWidth<=el.clientWidth+1"))
+        for width in (320,360,390,540,768,830,981,1280,1440):
+            with self.subTest(width=width):
+                if p.is_visible("#recordDialog"):
+                    p.keyboard.press("Escape")
+                p.set_viewport_size({"width":width,"height":820})
+                p.click("#btnChallenges")
+                check_layout()
+                self.assertEqual(p.locator(".episode").count(),3)
+                p.click('[data-mission="convoy"]')
+                check_layout()
+                plot = p.locator("#lifeGraph")
+                self.assertGreater(plot.bounding_box()["width"],200)
+                self.assertGreater(plot.bounding_box()["height"],60)
+                plot.click(position={"x":plot.bounding_box()["width"]/2,"y":20})
+                self.assertEqual(p.input_value("#filmStep"),"12")
+                p.click('[data-film-step="4"]')
+                p.click('[data-target-slot="5"]')
+                p.click("#tryTarget")
+                self.assertIn("挑战成功", self.text("#changePanel"))
+                check_layout()
+                p.click("#filmBack")
+                p.click("#showHistory")
+                check_layout()
+                p.keyboard.press("Escape")
+
+
+    def test_graph_alignment_and_survivor_comparison(self):
+        p=self.p
+        p.click("#btnChallenges")
+        p.click('[data-mission="beacon"]')
+        self.assertEqual(p.locator("#filmRail").count(),1)
+        for width in (320,390,768,1440):
+            p.set_viewport_size({"width":width,"height":840})
+            for key in ("Home", "ArrowRight", "End"):
+                p.locator("#filmStep").focus()
+                p.keyboard.press(key)
+                bar=p.locator("#filmStep").bounding_box()
+                pos=int(p.input_value("#filmStep"))
+                steps=int(p.get_attribute("#filmStep","max"))
+                x=bar["x"]+8+(bar["width"]-16)*(pos-1)/(steps-1)
+                self.assertAlmostEqual(p.locator("#graphCursor").bounding_box()["x"],x,delta=1)
+        p.click('[data-film-step="6"]')
+        p.click('[data-target-slot="5"]')
+        p.click("#tryTarget")
+        self.assertIn("受损装甲车",self.text("#fateList"))
+        self.assertIn("特警",self.text("#fateList"))
+        self.assertIn("生还",self.text("#fateList"))
+        self.assertIn("修格斯",self.text("#fateList"))
+        p.click("#retryChange")
+        self.assertFalse(p.is_visible("#fateList"))
+
+
+    def test_analysis_replay_does_not_inherit_orders_or_length_from_alternate_battle(self):
+        p=self.p
+        p.click("#btnChallenges")
+        p.click('[data-mission="beacon"]')
+        p.click('[data-target-slot="5"]')
+        p.click("#tryTarget")
+        p.click("#filmJump")
+        p.click("#btnFinish")
+        self.assertIn("红方获胜",self.text("#victoryText"))
+        self.assertEqual(p.get_attribute("#reviewStep","max"),"12")
+        p.click("#btnAnalysis")
+        p.select_option("#sampleSize","100")
+        p.click("#runAnalysis")
+        p.click('[data-sample-seed="70"][data-winner="blue"]')
+        self.assertFalse(p.is_visible("#reviewBar"))
+        p.click("#btnFinish")
+        self.assertIn("蓝方获胜",self.text("#victoryText"))
+        self.assertEqual(p.get_attribute("#reviewStep","max"),"13")
+        self.assertNotIn("改选",self.text("#logBody"))
+
+    def test_entire_challenge_path_at_phone_size_with_a_custom_weapon_library(self):
+        p=self.p
+        p.set_viewport_size({"width":375,"height":812})
+        p.click("#btnOpenData")
+        p.fill("#jsonPasteArea",json.dumps([{"name":"AK-47","damage":"9999"}]))
+        p.click("#btnParsePaste")
+        p.keyboard.press("Escape")
+        p.click("#btnChallenges")
+        p.click('[data-mission="beacon"]')
+        for step,slot in [(6,5),(13,2),(3,5),(4,5),(5,4),(13,6)]:
+            p.click(f'[data-film-step="{step}"]')
+            p.click(f'[data-target-slot="{slot}"]')
+            p.click("#tryTarget")
+            self.assertIn("挑战成功",self.text("#changeTitle"))
+            p.click("#nextMission")
+        self.assertIn("6 / 6",self.text("#missionCount"))
+        self.assertEqual(p.locator("#missionList .cleared").count(),6)
+        p.keyboard.press("Escape")
+        self.assertEqual(self.text("#sourceBadgeText"),"1")
+        self.assertEqual(p.input_value("#scenario"),"harbor")
+        self.assertEqual(self.text("#hudRound"),"00")
+
+    def test_no_browser_storage_keeps_challenges_and_replay_files_available(self):
+        p=self.p
+        p.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw new Error('denied')}})")
+        p.reload()
+        p.click("#btnChallenges")
+        p.click('[data-mission="beacon"]')
+        p.click('[data-target-slot="5"]')
+        p.click("#tryTarget")
+        self.assertIn("挑战成功",self.text("#changePanel"))
+        p.click("#filmStar")
+        self.assertIn("无法保存", self.text("#filmMessage"))
+        file=self.export_replay()
+        self.assertEqual(file["result"]["winner"],"red")
+        p.click("#filmBack")
+        self.assertIn("1 / 6",self.text("#missionCount"))
+        p.click("#showHistory")
+        self.import_replay(file)
+        p.click("#filmJump")
+        p.click("#btnFinish")
+        self.assertIn("红方获胜",self.text("#victoryText"))
+
+
+    def test_phone_after_target_selection_shows_the_confirmation_button(self):
+        p = self.p
+        for width,height in [(390,844),(320,640)]:
+            p.set_viewport_size({"width":width,"height":height})
+            p.click("#btnChallenges")
+            p.click('[data-mission="beacon"]')
+            p.click('[data-target-slot="3"]')
+            self.assertTrue(p.locator("#tryTarget").evaluate("""btn=>{
+                const rect = btn.getBoundingClientRect();
+                const bottom = document.getElementById('recordDialog').getBoundingClientRect().bottom;
+                return rect.bottom <= bottom && rect.top > 0;
+            }"""))
+            p.keyboard.press("Escape")
+
+    def test_progress_accumulates_across_two_open_tabs(self):
+        earlier = self.p
+        other = self.context.new_page()
+        other.set_default_timeout(4000)
+        other.goto("http://localhost/")
+        for page,mission,step,slot in [(earlier,"beacon",6,5),(other,"passage",13,2)]:
+            page.click("#btnChallenges")
+            page.click(f'[data-mission="{mission}"]')
+            page.click(f'[data-film-step="{step}"]')
+            page.click(f'[data-target-slot="{slot}"]')
+            page.click("#tryTarget")
+            self.assertIn("挑战成功",page.inner_text("#changeTitle"))
+            page.click("#filmBack")
+        self.assertIn("2 / 6", self.text("#missionCount"))
+        other.close()
+        earlier.reload()
+        earlier.click("#btnChallenges")
+        self.assertIn("2 / 6", self.text("#missionCount"))
+
+
+    def test_target_preview_uses_each_round_of_a_volley_and_agrees_with_the_result(self):
+        p = self.p
+        p.fill("#seed","47")
+        p.click("#btnFinish")
+        p.click("#btnReview")
+        p.click('[data-film-step="1"]')
+        self.assertIn("6、3",self.text("#shotDetail"))
+        self.assertIn("60 → 57",self.text('[data-target-slot="5"]'))
+        self.assertIn("13 → 4",self.text('[data-target-slot="3"]'))
+        p.click('[data-target-slot="3"]')
+        p.click("#tryTarget")
+        self.assertIn("食尸鬼 损失 9 HP，剩余 4",self.text("#shotDetail"))
+        p.click("#adoptChange")
+        self.assertIn("取消后续指令",self.text("#filmNote"))
+        p.click('[data-target-slot="5"]')
+        p.click("#tryTarget")
+        self.assertEqual(self.export_replay()["orders"],[])
+
+
+    def test_single_action_custom_fight_has_no_redirect_and_preserves_literal_names(self):
+        p = self.p
+        p.click("#btnArchive")
+        with p.expect_download() as exported:
+            p.click("#exportSetup")
+        config = json.loads(exported.value.path().read_text())
+        config["name"] = "<b>末班船</b>"
+        config["seed"] = 0
+        config["units"] = [
+            dict(config["units"][0], name="<em>船长</em>", icon="⚓", dex=99, skill=99,
+                 weapon={"name":"<b>信号枪</b>", "damage":"50", "attacks":"1"}),
+            dict(config["units"][3], name="码头的客人", maxHp=1)
+        ]
+        p.set_input_files("#importSetup", {
+            "name":"two.json", "mimeType":"application/json",
+            "buffer":json.dumps(config).encode(),
+        })
+        p.click("#btnFinish")
+        p.set_viewport_size({"width":320,"height":640})
+        p.click("#btnReview")
+        self.assertEqual(p.get_attribute("#filmStep", "max"), "1")
+        self.assertTrue(p.is_disabled("#filmPrev"))
+        self.assertTrue(p.is_disabled("#filmNext"))
+        self.assertFalse(p.is_visible("#tryTarget"))
+        self.assertIn("没有可改选", self.text("#targetTitle"))
+        self.assertIn(config["name"], self.text("#filmTitle"))
+        self.assertIn("<em>船长</em>", self.text("#shotDetail"))
+        self.assertEqual(p.locator("#shotDetail em, #shotDetail b, #filmTitle b").count(), 0)
+        self.assertTrue(p.locator("#recordDialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
+        p.click("#filmStart")
+        self.assertIn("红方获胜", self.text("#victoryText"))
+        self.assertFalse(p.is_visible("#reviewBar"))
+
+    def test_recent_limit_does_not_evict_favorites_and_playback_cannot_edit_them(self):
+        p = self.p
+        p.fill("#seed","0")
+        p.click("#btnFinish")
+        p.click("#btnReview")
+        p.click("#filmStar")
+        favorite = self.export_replay()
+        p.keyboard.press("Escape")
+        for seed in range(1,13):
+            p.fill("#seed",str(seed))
+            p.click("#btnFinish")
+        p.click("#btnHistory")
+        self.assertEqual(p.locator("#recentList [data-film]").count(), 12)
+        self.assertIn("种子 12", self.text('#recentList [data-film="0"]'))
+        self.assertIn("种子 1", self.text('#recentList [data-film="11"]'))
+        self.assertIn("种子 0", self.text("#savedFilms"))
+        p.click("#savedFilms [data-film]")
+        p.click("#filmStart")
+        p.click("#btnReset")
+        p.click("#btnClearArena")
+        p.click("#btnClearArena")
+        self.assertEqual(p.locator(".unit-card").count(), 0)
+        p.click("#btnHistory")
+        p.click("#savedFilms [data-film]")
+        self.assertEqual(self.export_replay(), favorite)
 
 
 if __name__ == "__main__":
