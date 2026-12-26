@@ -231,3 +231,24 @@ test('same initial tape may finish sooner or require additional rolls, and its s
   assert.deepEqual(copy(Replay.read(copy(branch))),copy(branch));
   assert.deepEqual(copy(Replay.read(copy(original))),copy(original));
 });
+
+test('custom CoC 7e rules persist losslessly through Replay capture, read, inspect and Pulp HP forecasts', () => {
+  for (const seed of [33, null]) {
+    const c = {
+      ...setup(seed),
+      rules: { redDice: 1, blueDice: -1, dodge: true, majorWoundStun: true, pulpHp: true }
+    };
+    const saved = Replay.simulate(c);
+    assert.deepEqual(copy(saved.setup.rules), c.rules);
+    const restored = Replay.read(copy(saved));
+    assert.deepEqual(copy(restored), copy(saved));
+    const {initial, frames} = Replay.inspect(restored);
+    assert.equal(initial.red, 92);
+    assert.equal(initial.blue, 92);
+    const hit = frames.find(f => f.canChange);
+    if (hit) {
+      const options = Replay.targets(restored, frames, hit.step);
+      assert.ok(options.every(o => o.hp <= 46 && o.hp > 0));
+    }
+  }
+});

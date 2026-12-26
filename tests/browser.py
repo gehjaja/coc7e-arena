@@ -1073,6 +1073,100 @@ class ChronicleTests(BrowserCase):
         p.click("#savedFilms [data-film]")
         self.assertEqual(self.export_replay(), favorite)
 
+    def test_expanded_presets_scenarios_options_and_quick_tools(self):
+        p = self.p
+        for key, red, blue in [
+            ("innsmouth_raid", 3, 4),
+            ("heavy_firepower", 3, 3),
+            ("chicago_1920s", 3, 4),
+            ("flamer_purge", 3, 3),
+            ("sky_horrors", 3, 3),
+            ("bullet_hell", 2, 6),
+        ]:
+            p.select_option("#scenario", key)
+            self.assertEqual(p.locator("#redCards .unit-card").count(), red)
+            self.assertEqual(p.locator("#blueCards .unit-card").count(), blue)
+            self.assertGreaterEqual(p.locator(".portrait-svg").count(), 1)
+            p.click("#btnFinish")
+            self.assertTrue(p.is_visible("#victoryBanner"))
+
+        p.click("#btnAddRed")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 14)
+        p.click('[data-deploy-group="human"]')
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 8)
+        p.click('[data-deploy-group="mythos"]')
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 6)
+        p.locator("#deployOptions [data-preset]").last.click()
+        p.keyboard.press("Escape")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
+
+        self.assertEqual(p.locator("#redTactic option").count(), 7)
+        p.select_option("#redTactic", "deadliest")
+
+        p.select_option("#scenario", "duel")
+        base_hp = p.locator("#redCards .unit-card .hp-text").first.inner_text()
+        self.assertEqual(base_hp, "12 / 12")
+
+        p.click("#btnOptions")
+        p.click('[data-red-dice="1"]')
+        p.check("#ruleDodge")
+        p.check("#ruleWoundStun")
+        p.check("#rulePulpHp")
+        p.keyboard.press("Escape")
+        self.assertTrue(p.is_visible("#optionsBadge"))
+        self.assertEqual(self.text("#optionsBadge"), "4")
+        self.assertEqual(p.locator("#redCards .unit-card .hp-text").first.inner_text(), "24 / 24")
+
+        p.set_viewport_size({"width": 320, "height": 820})
+        self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), 320)
+        p.set_viewport_size({"width": 1366, "height": 860})
+
+        p.fill("#seed", "42")
+        p.click("#btnFinish")
+        self.assertTrue(p.is_visible("#victoryBanner"))
+        self.assertIn("规则", self.text("#logBody"))
+        p.click("#btnReview")
+        replay = self.export_replay()
+        self.assertEqual(replay["setup"]["rules"], {
+            "redDice": 1, "blueDice": 0, "dodge": True, "majorWoundStun": True, "pulpHp": True
+        })
+        p.keyboard.press("Escape")
+
+        p.click("#btnOptions")
+        p.click("#btnResetRules")
+        p.keyboard.press("Escape")
+        self.assertFalse(p.is_visible("#optionsBadge"))
+        self.assertEqual(p.locator("#redCards .unit-card .hp-text").first.inner_text(), "12 / 12")
+
+        p.click("#btnOptions")
+        p.click("#btnQuickBrawl3")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
+        self.assertEqual(p.locator("#blueCards .unit-card").count(), 3)
+        p.click("#btnOptions")
+        p.click("#btnQuickBrawl5")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 5)
+        self.assertEqual(p.locator("#blueCards .unit-card").count(), 5)
+        p.click("#btnOptions")
+        p.click("#btnQuickMirror")
+        red_names = p.locator("#redCards .card-name").all_text_contents()
+        blue_names = p.locator("#blueCards .card-name").all_text_contents()
+        self.assertEqual(red_names, blue_names)
+
+        p.select_option("#scenario", "tank_vs_mythos")
+        p.click("#btnOptions")
+        p.click("#btnQuickSwap")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
+        self.assertEqual(p.locator("#blueCards .unit-card").count(), 1)
+
+        p.click("#btnFooterRandom")
+        self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
+        self.assertEqual(p.locator("#blueCards .unit-card").count(), 3)
+        p.click("#btnFooterMirror")
+        self.assertEqual(
+            p.locator("#redCards .card-name").all_text_contents(),
+            p.locator("#blueCards .card-name").all_text_contents(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
