@@ -2624,7 +2624,7 @@
         return pool.filter(u=>score(u)===best);
       }
 
-      function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false, forecast = false} = {}) {
+      function createBattle(plan, seed = null, describe = true, tape = null, {orders = [], strictTape = false, forecast = false, field = null} = {}) {
         const seeded = seed != null;
         const rules = plan.rules ? readRules(plan.rules) : {...DEFAULT_RULES};
         const recorded = seeded ? null : (Array.isArray(tape) ? tape.slice() : []);
@@ -2660,11 +2660,13 @@
           get drawsUsed() { return tapeCursor; },
           round:0, steps:0, order:[], orders, units, stats, winner:null, next
         };
-        let cursor = 0, actor = null, shots = 0, shot = 0;
+        let cursor = 0, actor = null, shots = 0, shot = 0, moved = false;
+        if (field) battle.score = {red:0,blue:0};
 
         function chooseTarget() {
           const pool = units.filter(u => u.alive && (actor.insane ? u !== actor : u.team !== actor.team));
           const tactic = actor.insane ? 'random' : plan.tactics[actor.team];
+          if (field) return pick(field.targets(actor,pool,tactic));
           return pick(priorityTargets(pool,tactic));
         }
 
@@ -2722,7 +2724,7 @@
         }
 
         // 闪避、逐发伤害和护甲共用一个计算过程，只写入传入的事件，不改变单位状态。
-        function impact(event, target, roll, details) {
+        function impact(event, target, roll, details, profile = event.actor) {
           const {actor} = event;
           const auto = actor.profile.auto;
           if (rules.dodge && !target.stunned && !target.suppressed) {
@@ -2746,15 +2748,15 @@
           event.raw = 0;
           if (details && auto) event.volley = [];
           for (let i = 0; i < event.hits; i++) {
-            let raw = i < maxHits ? actor.evaluator.max : 0;
+            let raw = i < maxHits ? profile.evaluator.max : 0;
             if (i >= maxHits || i < event.impales) {
-              const rolled = actor.evaluator.roll(roll, details && !auto);
+              const rolled = profile.evaluator.roll(roll, details && !auto);
               raw += rolled.total;
               if (!auto && details) event.detail = rolled.detail;
             }
             event.raw += raw;
             if (event.volley) event.volley.push(raw);
-            amount += afterArmor(raw,target.armor);
+            amount += afterArmor(raw,target.armor+(event.cover || 0));
           }
           return amount;
         }
@@ -2780,6 +2782,7 @@
           const order = orders[orderCursor];
           const directed = order?.step === battle.steps;
           const target = event.target = directed ? units[order.target] : picked;
+          const profile = field ? field.shot(event,actor,target) : actor;
           if (directed) {
             if (actor.insane || order.actor !== actor.slot || !target?.alive || target.team === actor.team || target === picked) {
               throw new Error('回放中的选敌指令无效');
@@ -2808,9 +2811,9 @@
             return;
           }
           if (event.grade === 'miss') return;
-          const eligible = !actor.insane && alive[target.team] > 1;
+          const eligible = !field && !actor.insane && alive[target.team] > 1;
           if (forecast && rules.dodge && eligible) event.targets = forecastTargets(event);
-          const amount = impact(event,target,random,describe);
+          const amount = impact(event,target,random,describe,profile);
           if (event.dodged) {
             // 自动选敌时被闪避的攻击不开放改选。已改选的行动仍可撤回。
             if (directed) event.canChange = eligible;
@@ -2823,12 +2826,12 @@
           const boosted = event.grade === 'critical' || event.grade === 'extreme';
           hurt(event, target, amount, actor);
           if (!target.alive) return;
-          if (actor.spec.hasBurn) {
+          if (profile.spec.hasBurn) {
             target.burnTurns = 2;
             target.burnSource = actor;
             event.ignited = true;
           }
-          if (actor.spec.hasStun && random() < (boosted ? 0.85 : 0.6)) event.stunned = target.stunned = true;
+          if (profile.spec.hasStun && random() < (boosted ? 0.85 : 0.6)) event.stunned = target.stunned = true;
           if (actor.special === 'shoggoth' && !target.suppressed && random() < (boosted ? 0.6 : 0.35)) {
             event.suppressed = target.suppressed = true;
           }
@@ -2851,6 +2854,18 @@
             if (!actor.reloadCooldown && actor.ammo === 0) actor.ammo = actor.maxAmmo;
             return;
           }
+          // 沙盒先处理走位，再按实际格距攻击。移动不消耗弹药、SAN 或检定骰。
+          if (field && !shot && !moved) {
+            const path = field.move(actor,units);
+            const ready = field.canFire(actor,units);
+            if (path || !ready) {
+              moved = true;
+              event.kind = path ? 'move' : 'wait';
+              event.path = path;
+              event.more = ready;
+              return;
+            }
+          }
           if (!shot) {
             if (actor.misfire) {
               event.retried = true;
@@ -2862,6 +2877,7 @@
           event.kind = 'attack';
           attack(event);
           event.more = shot < shots && event.grade !== 'fumble' && event.grade !== 'malfunction';
+          if (field && event.more && !field.canFire(actor,units)) event.more = false;
           if (!event.more && !actor.jammed && !actor.misfire) actor.reloadCooldown = actor.profile.cooldown;
         }
 
@@ -2880,6 +2896,7 @@
             }
             actor = battle.order[cursor++];
             shot = 0;
+            moved = false;
           }
           const event = {actor, round:battle.round};
           if (fresh && actor.burnTurns) {
@@ -2895,7 +2912,10 @@
           if (!event.more || battle.winner) {
             actor = null;
             while (cursor < battle.order.length && !battle.order[cursor].alive) cursor++;
-            if (!battle.winner && cursor >= battle.order.length && battle.round >= MAX_ROUNDS) battle.winner = 'draw';
+            if (!battle.winner && cursor >= battle.order.length) {
+              if (field) battle.winner = field.endRound(battle,event);
+              else if (battle.round >= MAX_ROUNDS) battle.winner = 'draw';
+            }
           }
           if (battle.winner) {
             if (orderCursor < orders.length) throw new Error('回放含有未执行的选敌指令');
@@ -3243,6 +3263,427 @@
         return record.result.winner === 'red' && (mission.protect == null || record.result.units[mission.protect][0] > 0);
       }
       return {places,build,won};
+    })();
+  </script>
+
+  <script id="sandbox-engine">
+    // 棋盘和命令记录独立于显示方式。投骰、弹药、先攻和异常状态交给 Arena。
+    const Sandbox = (() => {
+      'use strict';
+      const width = 15, height = 9, size = width*height, rounds = 40, goal = 6;
+      const format = 'coc7e-arena-sandbox';
+      const beacons = ['H2','H5','H8'];
+      const stances = {advance:'稳进',rush:'突进',hold:'固守',kite:'游击'};
+      const tactics = {closest:'最近敌人',...Arena.TACTICS};
+      const maps = [
+        {id:'quay',name:'旧港遭遇战',mode:'eliminate',
+          walls:'E2 E3 F3 J7 K7 K8 H4 H6',cover:'D5 D8 F7 J3 L2 L5',
+          red:[['ak_investigator','B3'],['swat_officer','C5'],['flamethrower','B7']],
+          blue:[['deep_one','M3'],['cultist','N4'],['mi_go','M8'],['shoggoth','M5']]},
+        {id:'signal',name:'信标争夺',mode:'control',
+          walls:'E3 E4 E6 E7 K3 K4 K6 K7',cover:'F2 F8 G5 I5 J2 J8',
+          red:[['mobster_tommy','B2'],['swat_officer','B5'],['deep_one','B8']],
+          blue:[['byakhee','N2'],['ak_investigator','N5'],['mi_go','N8']]},
+        {id:'siege',name:'仓库守夜',mode:'eliminate',
+          walls:'D1 D2 D4 D6 D8 D9 I2 I3 I7 I8 L5',cover:'C3 C5 C7 G5 M2 M8',
+          red:[['minigun_m134','C5','hold'],['swat_officer','C3','hold'],['swat_officer','C7','hold']],
+          blue:[['ghoul','K3'],['ghoul','K7'],['deep_one','M1'],['deep_one','M9'],['shoggoth','N5'],['byakhee','O4'],['byakhee','O6']]},
+        {id:'empty',name:'空白场地',mode:'eliminate',walls:'',cover:'',red:[],blue:[]}
+      ];
+      const check = (ok,text)=>{ if (!ok) throw new Error(text); };
+      const int = (v,min,max)=>Number.isInteger(v) && v>=min && v<=max;
+      const known = (obj,k)=>typeof k==='string' && Object.hasOwn(obj,k);
+      const x = n=>n%width, y = n=>Math.floor(n/width);
+      function coord(n) {
+        check(int(n,0,size-1),'格子越界');
+        return String.fromCharCode(65+x(n))+(y(n)+1);
+      }
+      function index(s) {
+        check(typeof s==='string' && /^[A-O][1-9]$/.test(s),'坐标应为 A1 到 O9');
+        return (Number(s[1])-1)*width+s.charCodeAt(0)-65;
+      }
+      const gap = (a,b)=>Math.max(Math.abs(x(a)-x(b)),Math.abs(y(a)-y(b)));
+      const distance = (a,b)=>gap(index(a),index(b));
+      const band = d=>d<=3 ? 'near' : d<=6 ? 'mid' : 'far';
+      const teams = ['red','blue'];
+      const points = beacons.map(index);
+
+      // 从格心到格心检查线段经过的每一格。恰好穿角时，任意一侧的墙都会挡住。
+      function visible(walls,a,b) {
+        if (walls.has(a) || walls.has(b)) return false;
+        const dx=x(b)-x(a),dy=y(b)-y(a),nx=Math.abs(dx),ny=Math.abs(dy);
+        const sx=Math.sign(dx),sy=Math.sign(dy)*width;
+        let i=0,j=0;
+        while (i<nx || j<ny) {
+          const cross=(2*i+1)*ny-(2*j+1)*nx;
+          if (cross===0 && (walls.has(a+sx) || walls.has(a+sy))) return false;
+          if (cross<=0) { a+=sx; i++; }
+          if (cross>=0) { a+=sy; j++; }
+          if (walls.has(a)) return false;
+        }
+        return true;
+      }
+      function los(map,from,to) {
+        return visible(new Set(map.walls.map(index)),index(from),index(to));
+      }
+
+      function read(file) {
+        check(file?.format===format && file.version===1,'沙盒档案格式或版本无效');
+        check(int(file.seed,0,0xffffffff),'种子应为 0–4294967295 的整数');
+        check(maps.some(m=>m.id===file.scene) && ['eliminate','control'].includes(file.mode),'场地或目标无效');
+        check(teams.every(t=>known(tactics,file.tactics?.[t])),'选敌策略无效');
+        const terrain = new Set();
+        function tiles(entries) {
+          check(Array.isArray(entries) && entries.length<=size,'地形数据无效');
+          return entries.map(cell=>{
+            index(cell);
+            check(!terrain.has(cell),'同一格不能重复放置地形');
+            terrain.add(cell);
+            return cell;
+          });
+        }
+        const walls=tiles(file.walls), cover=tiles(file.cover);
+        check(file.mode!=='control' || !walls.some(c=>beacons.includes(c)),'据点上不能放置路障');
+        check(Array.isArray(file.units) && file.units.length<=Arena.MAX_UNITS,'战场最多容纳 40 个单位');
+        const occupied=new Set(walls);
+        const units=file.units.map((u,i)=>{
+          const m=Arena.readUnit(u,i);
+          const {cell,range,stride,stance}=u;
+          index(cell);
+          check(!occupied.has(cell),cell+' 已有单位或路障');
+          occupied.add(cell);
+          check(int(range,1,14) && int(stride,1,4) && known(stances,stance),'射程、步幅或行动方式无效');
+          return {...m,cell,range,stride,stance};
+        });
+        return {format,version:1,scene:file.scene,mode:file.mode,seed:file.seed,
+          rules:Arena.readRules(file.rules),tactics:{red:file.tactics.red,blue:file.tactics.blue},walls,cover,units};
+      }
+      function unique(units,base,team) {
+        const names = new Set(units.filter(u=>u.team===team).map(u=>u.name));
+        let name=base,i=1;
+        while(names.has(name)) name=base.slice(0,34)+' #'+(++i);
+        return name;
+      }
+      function kit(u) {
+        const w=u.weapon;
+        let range = 8;
+        if (/火焰喷射/.test(w.name)) range=3;
+        else if (/M82|巴雷特|坦克炮/i.test(w.name)) range=14;
+        else if (u.special==='cultist' || w.type==='法术') range=7;
+        else if (w.range==='接触' || /斗殴|格斗/.test(w.skill) || /利爪|撕裂|触须|电击钳/.test(w.name)) range=1;
+        else if (/霰弹枪|手榴弹/.test(w.name)) range=6;
+        else if (/步枪|机枪|AK-47/.test(w.name+' '+w.skill)) range=10;
+        return {range,stride:u.dex>=70 ? 3 : u.dex<45 ? 1 : 2};
+      }
+      function build(presets) {
+        const list=new Map(presets.map(p=>[p.key,p]));
+        function place(units,key,team,cell,stance='advance') {
+          const p=list.get(key);
+          check(p,'找不到预置单位');
+          return {...p,...kit(p),name:unique(units,p.name,team),team,cell,stance};
+        }
+        function make(scene='quay',seed=1928) {
+          const m=maps.find(m=>m.id===scene);
+          check(m,'找不到场地');
+          const units=[];
+          for (const team of teams) for (const [key,cell,stance] of m[team]) units.push(place(units,key,team,cell,stance));
+          const cells = s=>s ? s.split(' ') : [];
+          return read({format,version:1,scene,mode:m.mode,seed,units,walls:cells(m.walls),cover:cells(m.cover),
+            tactics:{red:'closest',blue:'closest'}});
+        }
+        function adopt({units,seed,tactics,rules}) {
+          check(Array.isArray(units) && units.length<=Arena.MAX_UNITS,'阵容无效');
+          const counts={red:0,blue:0};
+          const rows=[4,2,6,0,8,3,5,1,7];
+          const placed=units.map((u,i)=>{
+            const m=Arena.readUnit(u,i);
+            const n=counts[m.team]++, col=1+Math.floor(n/height);
+            const cell=coord((m.team==='red' ? col : width-1-col)+rows[n%height]*width);
+            return {...m,...kit(m),cell,stance:'advance'};
+          });
+          const blank=make('empty',seed ?? Arena.timeSeed());
+          return read({...blank,units:placed,rules,tactics:tactics ?? blank.tactics});
+        }
+        function edit(layout,action) {
+          const {type,cell,slot}=action;
+          const units=layout.units.slice();
+          const changed={...layout,units};
+          if (['wall','cover','erase','move','add','copy'].includes(type)) index(cell);
+          if (['move','set','copy','remove'].includes(type)) check(int(slot,0,units.length-1),'请先选择单位');
+          if (type==='wall' || type==='cover' || type==='erase') {
+            changed.walls=layout.walls.filter(t=>t!==cell);
+            changed.cover=layout.cover.filter(t=>t!==cell);
+            if (type==='wall') changed.walls.push(cell);
+            else if (type==='cover') changed.cover.push(cell);
+            else if (units.some(u=>u.cell===cell)) {
+              changed.units=units.filter(u=>u.cell!==cell);
+              changed.cover=layout.cover;
+            }
+          } else if (type==='move') units[slot]={...units[slot],cell};
+          else if (type==='remove') units.splice(slot,1);
+          else if (type==='copy') {
+            const m=units[slot];
+            units.push({...m,cell,name:unique(units,m.name,m.team)});
+          } else if (type==='add') units.push(place(units,action.key,action.team,cell));
+          else if (type==='set') units[slot]={...units[slot],...action.changes};
+          else throw new Error('编辑操作无效');
+          return read(changed);
+        }
+        return {width,height,maps,stances,tactics,beacons,rounds,goal,index,coord,distance,band,los,
+          make,adopt,edit,read,preview,start,open,pack};
+      }
+
+      // 障碍在开战后固定，邻接格与射线可复用。单位只阻挡移动，不阻挡射线。
+      function board(layout) {
+        const walls=new Set(layout.walls.map(index)), cover=new Set(layout.cover.map(index));
+        const rays=new Uint8Array(size*size);
+        function clear(a,b) {
+          const key=a*size+b;
+          if (!rays[key]) rays[key]=rays[b*size+a]=visible(walls,a,b) ? 1 : 2;
+          return rays[key]===1;
+        }
+        const neighbors=Array.from({length:size},(_,a)=>{
+          const cells=[];
+          for (const delta of [1,-1,width,-width,width+1,1-width,width-1,-width-1]) {
+            const b=a+delta;
+            if (b>=0 && b<size && gap(a,b)===1 && clear(a,b)) cells.push(b);
+          }
+          return cells;
+        });
+        const previous=new Int16Array(size), depth=new Int16Array(size);
+        const queue=new Uint8Array(size);
+        function search(origin,units,limit=size) {
+          depth.fill(-1);
+          for (const u of units) if (u.alive!==false) depth[index(u.cell)]=-2;
+          depth[origin]=0;
+          queue[0]=origin;
+          let count=1;
+          for (let i=0;i<count;i++) {
+            const cell=queue[i];
+            if (depth[cell]>=limit) break;
+            for (const n of neighbors[cell]) {
+              if (depth[n]!==-1) continue;
+              depth[n]=depth[cell]+1;
+              previous[n]=cell;
+              queue[count++]=n;
+            }
+          }
+          return queue.subarray(0,count);
+        }
+        function path(origin,dest,steps) {
+          const route=[];
+          while(dest!==origin) {
+            if (depth[dest]<=steps) route.push(coord(dest));
+            dest=previous[dest];
+          }
+          route.push(coord(origin));
+          return route.reverse();
+        }
+        return {walls,cover,clear,search,path,depth};
+      }
+      function preview(layout,slot,units=layout.units) {
+        const m=units[slot];
+        if (!m || m.alive===false) return {walk:[],fire:[]};
+        const g=board(layout),origin=index(m.cell);
+        const walk=Array.from(g.search(origin,units,m.stride).subarray(1),coord);
+        const fire=[];
+        for(let i=0;i<size;i++) if (i!==origin && gap(origin,i)<=m.range && g.clear(origin,i)) fire.push(coord(i));
+        return {walk,fire};
+      }
+      function spatial(layout) {
+        const g=board(layout);
+        const bands=Object.fromEntries(Arena.DISTANCES.map(distance=>
+          [distance,Arena.prepare({...layout,distance}).profiles]));
+        const inRange = (actor,from,to)=>gap(from,to)<=actor.range && g.clear(from,to);
+        const sees = (actor,other)=>inRange(actor,actor.pos,other.pos);
+        function canFire(actor,units) {
+          return units.some(u=>u.alive && (actor.insane ? u!==actor : u.team!==actor.team) && sees(actor,u));
+        }
+        function targets(actor,pool,tactic) {
+          const live=pool.filter(m=>sees(actor,m));
+          const chosen=!actor.insane && live.find(m=>m.slot===actor.focus);
+          if (chosen) return [chosen];
+          if (tactic!=='closest') return Arena.priorityTargets(live,tactic);
+          const nearest=Math.min(...live.map(u=>gap(actor.pos,u.pos)));
+          return live.filter(m=>gap(actor.pos,m.pos)===nearest);
+        }
+        function shot(e,actor,target) {
+          e.distance=gap(actor.pos,target.pos);
+          e.band=band(e.distance);
+          e.cover=e.distance>1 && g.cover.has(target.pos) ? 2 : 0;
+          return bands[e.band][actor.slot];
+        }
+        function move(actor,units) {
+          const origin=actor.pos;
+          const orders=actor.goal!=null;
+          if (!orders && actor.stance==='hold') return null;
+          const enemies=units.filter(u=>u.alive && (actor.insane ? u!==actor : u.team!==actor.team));
+          const mark=!actor.insane && enemies.find(u=>u.slot===actor.focus);
+          const pursue=mark ? [mark] : enemies;
+          const claim=!mark && !actor.insane && layout.mode==='control' && actor.stance==='advance';
+          if (!orders && claim && points.includes(origin)) return null;
+          const ready=pursue.some(u=>sees(actor,u));
+          if (!orders && !claim && ready && actor.stance==='advance') return null;
+
+          const cells=g.search(origin,units);
+          let dest=origin;
+          function best(score) {
+            let cost=Infinity;
+            for (const cell of cells) {
+              const value=score(cell);
+              if (value<cost) { dest=cell; cost=value; }
+            }
+            return cost<Infinity;
+          }
+          function seek() {
+            if (orders && g.depth[actor.goal]>0) { dest=actor.goal; return; }
+            if (actor.stance==='hold') return;
+            if (claim && best(n=>points.includes(n) ? g.depth[n] : Infinity)) return;
+            if (actor.stance==='kite' && ready) {
+              best(n=>{
+                if (g.depth[n]>actor.stride || !pursue.some(u=>inRange(actor,n,u.pos))) return Infinity;
+                const safety=Math.min(...enemies.map(u=>gap(n,u.pos)));
+                return -safety*10 + g.depth[n] - (g.cover.has(n)?4:0);
+              });
+              return;
+            }
+            if (actor.stance!=='rush' && ready) return;
+            const reach=actor.stance==='rush' ? 1 : actor.range;
+            const attackCell=(n,foes)=>foes.some(u=>gap(n,u.pos)<=reach && g.clear(n,u.pos)) ?
+              4*g.depth[n]-(g.cover.has(n)?1:0) : Infinity;
+            if (best(n=>attackCell(n,pursue))) return;
+            if (mark && best(n=>attackCell(n,enemies))) return;
+            // 队友堵住唯一进攻格时尽量接近，保留下一轮绕行的机会。
+            best(n=>Math.min(...pursue.map(u=>gap(n,u.pos)))*size+g.depth[n]);
+          }
+          seek();
+          if (dest===origin) return null;
+          const path=g.path(origin,dest,actor.stride);
+          actor.cell=path.at(-1);
+          actor.pos=index(actor.cell);
+          if (actor.pos===actor.goal) actor.goal=null;
+          return path;
+        }
+        function endRound(game,e) {
+          if (layout.mode==='control') {
+            const gains={red:0,blue:0};
+            for(const u of game.units) if(u.alive && points.includes(u.pos)) gains[u.team]++;
+            for(const team of teams) game.score[team]+=gains[team];
+            e.gains=gains;
+            const {red,blue}=game.score;
+            if ((Math.max(red,blue)>=goal || game.round>=rounds) && red!==blue) return red>blue?'red':'blue';
+          }
+          return game.round>=rounds?'draw':null;
+        }
+        function command(game,action) {
+          const {type,slot,cell,target,stance}=action || {};
+          const actor=game.units[slot];
+          check(!game.winner && int(slot,0,game.units.length-1) && actor.alive,'请选择存活的单位');
+          const order={step:game.steps,slot,type};
+          if (type==='move') {
+            const to=index(cell);
+            g.search(actor.pos,game.units);
+            check(g.depth[to]>0,'目标格被占用或无法抵达');
+            order.cell=cell;
+          } else if (type==='focus') {
+            const other=game.units[target];
+            check(int(target,0,game.units.length-1) && other.alive && other.team!==actor.team,'请选择存活的对手');
+            order.target=target;
+          } else if (type==='stance') {
+            check(known(stances,stance),'行动方式无效');
+            order.stance=stance;
+          } else check(type==='stop','指令无效');
+          actor.goal=type==='move' ? index(cell) : null;
+          actor.focus=type==='focus' ? target : null;
+          if (type==='stance') actor.stance=stance;
+          return order;
+        }
+        return {move,canFire,targets,shot,endRound,command,profiles:bands.near};
+      }
+
+      function frame(e,game) {
+        const {actor:a,target:t,victim:v}=e;
+        return {
+          step:game.steps,round:e.round,kind:e.kind,actor:a.slot,target:t?.slot,victim:v?.slot,
+          from:e.path?.[0] ?? a.cell,to:t?.cell ?? a.cell,path:e.path,
+          grade:e.grade,roll:e.roll,raw:e.raw,spent:e.spent,amount:e.amount,hp:v?.hp,
+          distance:e.distance,band:e.band,cover:e.cover,dodged:!!e.dodged,dodgeRoll:e.dodgeRoll,
+          killed:!!e.killed,stunned:!!(e.stunned || e.woundStunned),suppressed:!!e.suppressed,
+          ignited:!!e.ignited,madness:!!e.madness,sanLoss:e.sanLoss,gains:e.gains
+        };
+      }
+      // 档案保存布局、种子、游标和命令，读档时重算。回到早期局面下新命令只截断其后的进度。
+      function start(input,progress) {
+        const layout=read(input);
+        check(teams.every(t=>layout.units.some(m=>m.team===t)),'红蓝双方至少各需一个单位');
+        const field=spatial(layout);
+        const plan={profiles:field.profiles,tactics:layout.tactics,rules:layout.rules};
+        const orders=[],events=[];
+        let cursor=0,game,limit=0;
+        function reset() {
+          game=Arena.createBattle(plan,layout.seed,false,null,{field});
+          for(const u of game.units) {
+            u.pos=index(u.cell);
+            u.goal=u.focus=null;
+          }
+          events.length=0;
+          cursor=0;
+          applyOrders();
+        }
+        function applyOrders() {
+          while(cursor<orders.length && orders[cursor].step===game.steps) field.command(game,orders[cursor++]);
+        }
+        function issue(action) {
+          check(cursor<1024,'本局最多记录 1024 条指令');
+          const order=field.command(game,action);
+          orders.length=cursor;
+          orders.push(order);
+          cursor++;
+          limit=game.steps;
+          return order;
+        }
+        function next() {
+          if (game.winner) return null;
+          const row=frame(game.next(),game);
+          events.push(row);
+          limit=Math.max(limit,game.steps);
+          applyOrders();
+          return row;
+        }
+        function finish() {
+          while (!game.winner) next();
+          return game.winner;
+        }
+        function seek(step) {
+          check(int(step,0,limit),'行动位置无效');
+          if (step<game.steps) reset();
+          while (game.steps<step) check(next(),'档案行动数超出结局');
+        }
+        reset();
+        if (progress!==undefined) {
+          check(progress && int(progress.limit,0,rounds*layout.units.length*5) && int(progress.step,0,progress.limit)
+            && Array.isArray(progress.orders) && progress.orders.length<=1024,'沙盒进度无效');
+          for (const cmd of progress.orders) {
+            check(int(cmd?.step,game.steps,progress.limit),'命令时序无效');
+            while (game.steps<cmd.step) check(next(),'档案包含战斗结束后的指令');
+            issue(cmd);
+          }
+          limit=progress.limit;
+          seek(limit);
+          seek(progress.step);
+        }
+        return {layout,events,orders,next,finish,seek,issue,get battle(){return game;},get limit(){return limit;}};
+      }
+      function pack(layout,run=null) {
+        const file=read(run ? run.layout : layout);
+        if (run) file.progress={step:run.battle.steps,limit:run.limit,orders:run.orders.map(o=>({...o}))};
+        return file;
+      }
+      function open(input) {
+        const layout=read(input);
+        return {layout,run:input.progress===undefined ? null : start(layout,input.progress)};
+      }
+      return {build};
     })();
   </script>
 
