@@ -65,8 +65,9 @@ def trial(play, path, mode, seconds):
         page.route("**/*", offline)
         cdp = page.context.new_cdp_session(page)
         processes = browser.new_browser_cdp_session()
-        page.goto(SITE + {"home": "", "graph": "#sandbox", "text": "#sandbox-text"}[mode])
-        if mode != "home":
+        sandbox = mode in ("graph", "text")
+        page.goto(SITE + {"home": "", "arena": "", "graph": "#sandbox", "text": "#sandbox-text"}[mode])
+        if sandbox:
             page.wait_for_selector("#sandboxDialog[open]")
             assert page.locator("#sbGraphic").is_visible() == (mode == "graph")
             assert page.locator("#sbText").is_visible() == (mode == "text")
@@ -100,17 +101,23 @@ def trial(play, path, mode, seconds):
         })""")
         metrics.update(js_MiB=heap, pss_MiB=pss, idle_cpu_pct=sample())
         if mode != "home":
-            page.fill("#sbSeed", "1928")
-            page.click("#sbRun")
-            assert page.locator("#sbRun").inner_text().strip() == "暂停"
+            page.fill("#sbSeed" if sandbox else "#seed", "1928")
+            page.click("#sbRun" if sandbox else "#btnStart")
+            pause = page.locator("#sbRun" if sandbox else "#btnPause")
+            assert pause.is_visible() and pause.inner_text().strip().startswith("暂停")
             metrics["play_cpu_pct"] = sample()
-            metrics["played_steps"] = int(page.locator("#sbStepCount").inner_text())
+            if sandbox:
+                metrics["played_steps"] = int(page.locator("#sbStepCount").inner_text())
+            else:
+                metrics["played_steps"] = int(page.locator("#reviewIndex").text_content().split("/")[0])
+                metrics["play_canvas_px"] = page.locator("#vfxCanvas").evaluate("c=>c.width*c.height")
             metrics["play_live_pss_MiB"] = resident(pid)
-            if page.locator("#sbRun").inner_text().strip() == "暂停":
-                page.click("#sbRun")
+            if pause.is_visible() and pause.inner_text().strip().startswith("暂停"):
+                pause.click()
             else:
                 print("Match finished inside the measurement interval. Use fewer seconds for playback CPU.")
-            page.wait_for_timeout(550)
+            # In the arena the last projectile and its particles can outlive the pause.
+            page.wait_for_timeout(550 if sandbox else 2600)
             metrics["paused_js_MiB"], metrics["paused_pss_MiB"] = memory()
         assert not errors, errors
         return browser.version, {k:round(v,3) for k,v in metrics.items() if v is not None}
@@ -121,7 +128,8 @@ def trial(play, path, mode, seconds):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
-    cli.add_argument("--modes", nargs="+", choices=("home", "graph", "text"), default=["home", "graph", "text"])
+    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text"),
+                     default=["home", "graph", "text"], help="Include arena to play the main battle on the home page")
     cli.add_argument("--samples", type=int, default=3)
     cli.add_argument("--seconds", type=float, default=4.0)
     cli.add_argument("--output", type=Path)

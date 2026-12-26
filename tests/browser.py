@@ -1640,6 +1640,77 @@ class FootprintTests(BrowserCase):
         self.assertEqual(canvas.evaluate("e=>e.width*e.height"),0)
         self.assertFalse(p.evaluate(active))
 
+    def test_arena_reuses_surviving_initiative_tokens_and_static_controls(self):
+        p = self.p
+        p.fill("#seed","1928")
+        p.click("#btnStep")
+        counts = p.evaluate("""() => {
+          const tokens=new Set(initQueue.children);
+          const watch=new MutationObserver(()=>{});
+          for(const el of document.querySelectorAll('.tool-btn,#scenario,#btnPause,#btnStart,[data-dist]')) {
+            watch.observe(el,{childList:true,attributes:true,subtree:true});
+          }
+          btnStep.click();
+          const changes=watch.takeRecords().length;
+          watch.disconnect();
+          return [changes,[...initQueue.children].filter(t=>!tokens.has(t)).length];
+        }""")
+        self.assertEqual(counts,[0,0])
+        self.assertEqual(p.locator("#initQueue .active").count(),1)
+        p.click("#btnFinish")
+        self.assertEqual(p.locator(".init-token.active").count(),0)
+        self.assertEqual(p.locator(".init-token").count(),p.locator(".unit-card:not(.is-dead)").count())
+        self.assertTrue(p.is_enabled(".tool-btn >> nth=0"))
+        p.click("#btnReset")
+        self.assertEqual(p.locator(".init-token").count(),6)
+
+    def test_rotor_and_vital_bars_animate_without_resizing_the_layout(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","1928")
+        p.click("#btnStart")
+        self.assertTrue(p.evaluate("""() => {
+          const rotor = document.querySelector('.rotor');
+          return rotor.getAnimations().some(a=>a.animationName==='rotate')
+            && !rotor.ownerSVGElement;
+        }"""))
+        p.click("#btnPause")
+        self.assertEqual(p.locator(".rotor").evaluate("e=>e.getAnimations().length"),0)
+        self.assertEqual(p.locator(".ghost,.bar").evaluate_all(
+            "els=>[...new Set(els.map(el=>getComputedStyle(el).transitionProperty))]"),["transform"])
+        p.emulate_media(reduced_motion="reduce")
+        p.click("#btnFinish")
+        for row in p.locator(".vital").all():
+            fill, value, total = row.evaluate("""e=>[
+              e.querySelector('.bar').getBoundingClientRect().width/
+                e.querySelector('.track').getBoundingClientRect().width,
+              ...e.querySelector('strong').textContent.split('/').map(Number)]""")
+            self.assertAlmostEqual(fill,value/total if total else 0,places=3)
+
+    def test_canvas_fits_local_effects_and_honors_live_motion_preference(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","47")
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        self.assertTrue(p.evaluate("""() => {
+          const v=vfxCanvas.getBoundingClientRect(), s=arenaStage.getBoundingClientRect();
+          return v.width*v.height < s.width*s.height*.92 && v.left>=s.left-1 && v.top>=s.top-1
+            && v.right<=s.right+1 && v.bottom<=s.bottom+1;
+        }"""))
+        p.emulate_media(reduced_motion="reduce")
+        p.wait_for_function("vfxCanvas.width===0 && vfxCanvas.height===0",timeout=1200)
+        p.click("#btnReset")
+        p.click("#btnStep")
+        p.wait_for_timeout(120)
+        self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"),0)
+        p.emulate_media(reduced_motion="no-preference")
+        p.click("#btnReset")
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        p.click("#btnSandbox")
+        self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"),0)
+
 class SandboxTests(BrowserCase):
     def setUp(self):
         super().setUp()

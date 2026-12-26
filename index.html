@@ -125,7 +125,7 @@
       grid-template-columns: minmax(0,1fr) clamp(232px,20.6vw,305px) minmax(0,1fr);
       gap: clamp(16px,2vw,38px);
     }
-    #vfxCanvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 45; }
+    #vfxCanvas { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 45; }
     .team { min-width: 0; container-type: inline-size; }
     .team-head, .team-name, .team-tools, .tactic { display: flex; align-items: center; }
     .team-head { border-bottom: 1px solid rgba(var(--rgb), .42); justify-content: space-between; padding: 2px 0 11px; margin-bottom: 12px; }
@@ -198,10 +198,10 @@
     .vital strong { width: 60px; text-align: right; font: 12px/1.15 var(--mono); color: var(--text); letter-spacing: 0; white-space: nowrap; }
     .vital small { color: var(--dim); font-size: inherit; }
     .track { height: 7px; flex: 1; position: relative; background: #303238; border-radius: 1px; overflow: hidden; }
-    .track > span, .track::after { position: absolute; inset: 0 auto 0 0; }
+    .track > span, .track::after { position: absolute; inset: 0; transform-origin: left; }
     .track::after { content: ''; right: 0; background: repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),#11141959 calc(10% - 1px) 10%); }
-    .ghost { background: #e6dcac; transition: width calc(.65s / var(--speed-mult)) ease-out calc(.15s / var(--speed-mult)); }
-    .bar { background: linear-gradient(90deg,rgba(var(--rgb),.83),var(--team)); transition: width calc(.16s / var(--speed-mult)) ease-out; }
+    .ghost { background: #e6dcac; transition: transform calc(.65s / var(--speed-mult)) ease-out calc(.15s / var(--speed-mult)); }
+    .bar { background: linear-gradient(90deg,rgba(var(--rgb),.83),var(--team)); transition: transform calc(.16s / var(--speed-mult)) ease-out; }
     .san label { color: var(--san); }
     .san .track { height: 4px; }
     .san .bar { background: var(--san); }
@@ -289,7 +289,7 @@
     #hudStatus::before { content: ''; display: inline-block; width: 6px; height: 6px; background: var(--green); border-radius: 50%; margin: 0 7px 2px 0; }
     #hudStatus.paused::before { background: var(--gold); }
     .scope { position: relative; width: min(100%,clamp(207px,25vh,265px)); aspect-ratio: 1; align-self: center; color: #bb975e; }
-    .dial { width: 100%; height: 100%; display: block; }
+    .dial, .rotor { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
     .ring-point { filter: drop-shadow(0 0 4px #d7a05699); }
     .dice-block {
       position: absolute; inset: 23%; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -2198,12 +2198,18 @@
               <circle r="122" fill="url(#glow)" stroke="none"/>
               <g fill="none" stroke="currentColor" stroke-width=".8">
                 <circle r="113" opacity=".45"/><circle r="106" opacity=".8"/><circle r="95" opacity=".4"/>
-                <g class="rotor">
+              </g>
+            </svg>
+            <div class="rotor" aria-hidden="true">
+              <svg class="dial" viewBox="-125 -125 250 250" fill="none" stroke="currentColor" stroke-width=".8">
                   <circle r="109" opacity=".6" stroke-dasharray="1 4.7" stroke-width="3"/>
                   <circle r="101" opacity=".7" stroke-dasharray=".9 9.68" stroke-width="6"/>
                   <path d="M0-94 89.4 29-55.3 76 0-94 55.3 76-89.4 29 0-94M-89.4 29H89.4L-55.3 76H55.3Z" opacity=".45"/>
                   <path d="M-67-67H67V67H-67ZM0-95 95 0 0 95-95 0Z" opacity=".6"/>
-                </g>
+              </svg>
+            </div>
+            <svg class="dial" viewBox="-125 -125 250 250" aria-hidden="true">
+              <g fill="none" stroke="currentColor" stroke-width=".8">
                 <path opacity=".42" d="M0-95 82 47H-82ZM0 95 82-47H-82Z"/>
                 <circle r="81" stroke-dasharray="3 4" opacity=".62"/>
                 <circle r="70" opacity=".7"/><circle r="62" fill="url(#glass)" stroke-width="1.25"/>
@@ -4752,39 +4758,71 @@
       }
 
       /* ================= 4. 60fps Canvas 战斗视觉特效引擎 ================= */
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
       const vfx = {
         ctx: null,
         w: 0,
         h: 0,
-        dpr: 1,
         effects: [],
         rafId: 0,
         releaseTimer: 0,
         lastTs: 0,
-        reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        get reducedMotion() { return motion.matches || document.hidden; },
 
         init() {
           if (typeof ResizeObserver !== 'undefined') {
             new ResizeObserver(() => this.resize()).observe(els.arenaStage);
           }
           window.addEventListener('resize', () => this.resize());
+          const respectMotion = () => { if (this.reducedMotion) this.clear(); };
+          motion.addEventListener?.('change',respectMotion);
+          document.addEventListener('visibilitychange',respectMotion);
         },
 
         resize() {
           if (!this.ctx || !this.effects.length) return;
           const rect = els.arenaStage.getBoundingClientRect();
-          this.w = Math.max(1, Math.floor(rect.width));
-          this.h = Math.max(1, Math.floor(rect.height));
-          // 限制长战场的画布开销。坐标仍按 CSS 像素计算。
-          const scale = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(this.w, this.h),
-            Math.sqrt(8000000 / (this.w * this.h)));
-          const width = Math.floor(this.w * scale);
-          const height = Math.floor(this.h * scale);
-          if (this.dpr === scale && els.vfxCanvas.width === width && els.vfxCanvas.height === height) return;
-          this.dpr = scale;
-          els.vfxCanvas.width = width;
-          els.vfxCanvas.height = height;
-          if (this.ctx) this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          this.stageW = Math.max(1,Math.floor(rect.width));
+          this.stageH = Math.max(1,Math.floor(rect.height));
+          this.fitNext = true;
+        },
+
+        // 坐标保持相对整个战场。缓冲区仅覆盖正在绘制的轨迹、粒子及其阴影。
+        fit() {
+          const {stageW,stageH}=this;
+          let x0=stageW,y0=stageH,x1=0,y1=0;
+          for (const e of this.effects) {
+            const r=e.type==='ring' ? e.maxR+32 : e.type==='particle' ? 20 :
+              e.type==='lock' || e.type==='tracer' ? 32 : e.type==='muzzle' ? 76 : 60;
+            const ax=e.x1 ?? e.x, ay=e.y1 ?? e.y, bx=e.x2 ?? ax, by=e.y2 ?? ay;
+            x0=Math.min(x0,ax-r,bx-r);
+            y0=Math.min(y0,ay-r,by-r);
+            x1=Math.max(x1,ax+r,bx+r);
+            y1=Math.max(y1,ay+r,by+r);
+          }
+          x0=Math.max(0,x0);
+          y0=Math.max(0,y0);
+          x1=Math.min(stageW,x1);
+          y1=Math.min(stageH,y1);
+          // 按 128 像素分档并留出运动余量，避免粒子每动一帧就重分配。
+          const extent=n=>Math.max(128,Math.ceil((n+32)/128)*128);
+          const w=Math.min(stageW,extent(x1-x0)),h=Math.min(stageH,extent(y1-y0));
+          if (!this.fitNext && x0>=this.left && y0>=this.top && x1<=this.left+this.w && y1<=this.top+this.h
+              && this.w*this.h<=w*h*4) return;
+          this.fitNext=false;
+          const left=Math.max(0,Math.min(stageW-w,Math.floor((x0+x1-w)/2)));
+          const top=Math.max(0,Math.min(stageH-h,Math.floor((y0+y1-h)/2)));
+          const scale=Math.min(window.devicePixelRatio || 1,2,8192/Math.max(w,h),Math.sqrt(8000000/(w*h)));
+          const canvas=els.vfxCanvas;
+          const width=Math.max(1,Math.floor(w*scale)),height=Math.max(1,Math.floor(h*scale));
+          if (canvas.width!==width) canvas.width=width;
+          if (canvas.height!==height) canvas.height=height;
+          Object.assign(canvas.style,{left:left+'px',top:top+'px',width:w+'px',height:h+'px'});
+          this.w=w;
+          this.h=h;
+          this.left=left;
+          this.top=top;
+          this.ctx.setTransform(scale,0,0,scale,-left*scale,-top*scale);
         },
 
         clear() {
@@ -4792,7 +4830,10 @@
           cancelAnimationFrame(this.rafId);
           this.rafId = 0;
           this.effects.length = 0;
-          if (els.vfxCanvas.width) els.vfxCanvas.width = els.vfxCanvas.height = 0;
+          if (els.vfxCanvas.width) {
+            els.vfxCanvas.width = els.vfxCanvas.height = 0;
+            els.vfxCanvas.removeAttribute('style');
+          }
         },
 
         getAnchor(unitId, edge = 'center') {
@@ -4989,24 +5030,28 @@
         },
 
         tick(ts) {
-          const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+          const dt = Math.max(0,Math.min(0.05, (ts - this.lastTs) / 1000));
           this.lastTs = ts;
           const ctx = this.ctx;
-          ctx.clearRect(0, 0, this.w, this.h);
-
-          const next = [];
+          // 先更新位置，再决定画布范围。onDone 新加的特效也会在本帧进入循环。
+          let count=0;
           for (const e of this.effects) {
             e.t += dt;
-            if (e.t < 0) { next.push(e); continue; }
-            const p = e.t / e.dur;
-            if (p >= 1) {
-              if (e.onDone) e.onDone();
+            if (e.t >= e.dur) {
+              e.onDone?.();
               continue;
             }
-            this.drawEffect(ctx, e, p, dt);
-            next.push(e);
+            if (e.t >= 0 && e.vx!=null) {
+              e.vy += (e.gravity || 0) * dt;
+              e.x += e.vx * dt;
+              e.y += e.vy * dt;
+            }
+            this.effects[count++]=e;
           }
-          this.effects = next;
+          this.effects.length=count;
+          if (count) this.fit();
+          if (this.w) ctx.clearRect(this.left,this.top,this.w,this.h);
+          for (const e of this.effects) if (e.t>=0) this.drawEffect(ctx,e,e.t/e.dur);
           if (this.effects.length > 0) {
             this.rafId = requestAnimationFrame((t2) => this.tick(t2));
           } else {
@@ -5016,7 +5061,7 @@
           }
         },
 
-        drawEffect(ctx, e, p, dt) {
+        drawEffect(ctx, e, p) {
           ctx.save();
           if (e.type === 'lock') {
             const alpha = Math.sin(p * Math.PI) * 0.75;
@@ -5125,9 +5170,6 @@
             }
 
           } else if (e.type === 'particle') {
-            e.vy += (e.gravity || 0) * dt;
-            e.x += e.vx * dt;
-            e.y += e.vy * dt;
             ctx.globalAlpha = 1 - p;
             ctx.fillStyle = e.color;
             ctx.shadowColor = e.color;
@@ -5137,8 +5179,6 @@
             ctx.fill();
 
           } else if (e.type === 'smoke') {
-            e.x += e.vx * dt;
-            e.y += e.vy * dt;
             ctx.globalAlpha = (1 - p) * 0.42;
             ctx.fillStyle = '#3a4a44';
             ctx.beginPath();
@@ -5302,6 +5342,7 @@
       const triggerShake = (heavy = false) => triggerClassAnim(els.arenaPanel, heavy ? 'shake-heavy' : 'shake-light', heavy ? 460 : 280);
 
       function spawnFloatText(unitId, text, variant = 'dmg') {
+        if (vfx.reducedMotion) return;
         const layer = getCardEl(unitId)?.querySelector('.float-layer');
         if (!layer) return;
         const el = document.createElement('div');
@@ -5695,6 +5736,7 @@
         </article>`;
       }
 
+      const cardValues = new WeakMap();
       function syncCard(u) {
         const card = getCardEl(u.id);
         const isActive = active() && u.alive;
@@ -5702,22 +5744,28 @@
         card.classList.toggle('is-acting', isActive && state.last?.actor === u);
         card.classList.toggle('is-targeted', isActive && state.last?.target === u);
         card.classList.toggle('is-insane', u.alive && u.insane);
+        const old = cardValues.get(card) || {};
         function setVital(key, value, max) {
+          if (old[key] === value) return;
           const row = card.querySelector('.' + key);
           if (!row) return;
-          const pct = (max ? 100 * value / max : 0) + '%';
+          const ratio = max ? value / max : 0;
           row.querySelector('strong').innerHTML = `${value}<small> / ${max}</small>`;
-          row.querySelectorAll('.bar,.ghost').forEach(el => { el.style.width = pct; });
+          row.querySelectorAll('.bar,.ghost').forEach(el => { el.style.transform = `scaleX(${ratio})`; });
         }
         setVital('hp',u.hp,u.maxHp);
         setVital('san',u.san,u.maxSan);
-        const ammo = card.querySelector('.ammo-readout');
-        const pips = u.maxAmmo && u.maxAmmo <= 6 ?
-          `<span class="ammo-pips">${Array.from({length:u.maxAmmo},(_,i)=>`<i class="${i < u.ammo ? '' : 'spent'}"></i>`).join('')}</span>` : '';
-        ammo.innerHTML = u.ammo === null ? '' : `${pips}${icon('ammo')}${u.ammo}/${u.maxAmmo}`;
-        ammo.classList.toggle('empty',u.ammo === 0);
-        card.querySelector('.tag-list').innerHTML = unitTags(u);
-        card.querySelector('.damage-count').textContent = u.totalDamageDealt;
+        if (old.ammo !== u.ammo) {
+          const ammo = card.querySelector('.ammo-readout');
+          const pips = u.maxAmmo && u.maxAmmo <= 6 ?
+            `<span class="ammo-pips">${Array.from({length:u.maxAmmo},(_,i)=>`<i class="${i < u.ammo ? '' : 'spent'}"></i>`).join('')}</span>` : '';
+          ammo.innerHTML = u.ammo === null ? '' : `${pips}${icon('ammo')}${u.ammo}/${u.maxAmmo}`;
+          ammo.classList.toggle('empty',u.ammo === 0);
+        }
+        const tags=unitTags(u), damage=u.totalDamageDealt;
+        if (old.tags!==tags) card.querySelector('.tag-list').innerHTML=tags;
+        if (old.damage!==damage) card.querySelector('.damage-count').textContent=damage;
+        cardValues.set(card,{hp:u.hp,san:u.san,ammo:u.ammo,tags,damage});
       }
 
       function renderArena() {
@@ -5734,13 +5782,28 @@
         vfx.resize();
       }
 
+      const initiativeTokens = new WeakMap();
       function renderInitiative() {
         const order = state.battle?.order.length ? state.battle.order : [...state.units].sort((a,b) => b.dex - a.dex);
-        const alive = order.filter(u => u.alive);
-        els.initQueue.innerHTML = alive.map(u =>
-          `<span class="init-token ${u.team}${active() && u === state.last?.actor ? ' active' : ''}" title="${escapeHtml(teamTag(u))} · DEX ${u.dex}">
-            <span class="portrait">${portraitArt(u.icon)}</span><span class="ellipsis">${escapeHtml(u.name)}</span><strong>${u.dex}</strong>
-          </span>`).join('') || '<span class="hint-dim">暂无单位</span>';
+        const queue=els.initQueue;
+        const tokens=[];
+        for (const u of order) {
+          if (!u.alive) continue;
+          let token=initiativeTokens.get(u);
+          if (!token) {
+            token=document.createElement('span');
+            token.className='init-token '+u.team;
+            token.title=`${teamTag(u)} · DEX ${u.dex}`;
+            token.innerHTML=`<span class="portrait">${portraitArt(u.icon)}</span><span class="ellipsis">${escapeHtml(u.name)}</span><strong>${u.dex}</strong>`;
+            initiativeTokens.set(u,token);
+          }
+          token.classList.toggle('active',active() && u===state.last?.actor);
+          tokens.push(token);
+        }
+        if (!tokens.length) queue.innerHTML='<span class="hint-dim">暂无单位</span>';
+        else if (tokens.length!==queue.childElementCount || tokens.some((t,i)=>queue.children[i]!==t)) {
+          queue.replaceChildren(...tokens);
+        }
         const current = els.initQueue.querySelector('.active');
         if (current) {
           const viewport = els.initQueue.parentElement;
@@ -5748,7 +5811,7 @@
           if (tokenBox.right > box.right) viewport.scrollLeft += tokenBox.right - box.right;
           if (tokenBox.left < box.left) viewport.scrollLeft -= box.left - tokenBox.left;
         }
-        els.initiativeHint.textContent = active() ? '本轮行动顺序' : 'DEX 高者先攻';
+        writeText(els.initiativeHint,active() ? '本轮行动顺序' : 'DEX 高者先攻');
       }
 
       function displayGauge(event) {
@@ -5779,25 +5842,38 @@
         els.nextReview.disabled = state.step >= state.furthest;
       }
 
-      function updateHud() {
-        const locked = active();
+      function writeText(el,value) {
+        if (el.textContent!==String(value)) el.textContent=value;
+      }
+
+      // 自动播放途中只刷新战况。阵容、按钮和规则在开局、暂停、恢复和结束时同步。
+      function updateHud(controls=true) {
         const game = state.battle;
-        let ready = true;
         for (const team of ['red','blue']) {
           const all = state.units.filter(u => u.team === team);
           const live = all.filter(u => u.alive);
           const label = team === 'red' ? els.hudRedAlive : els.hudBlueAlive;
-          label.textContent = `${live.length}/${all.length}`;
-          label.title = `${TEAMS[team]}存活 ${live.length} 个单位`;
-          if (!all.length) ready = false;
-          els[team + 'Tactic'].value = state.tactics[team];
+          const count = `${live.length}/${all.length}`;
+          if (label.textContent!==count) {
+            label.textContent=count;
+            label.title=`${TEAMS[team]}存活 ${live.length} 个单位`;
+          }
         }
-        els.hudRound.textContent = String(game?.round || 0).padStart(2,'0');
+        writeText(els.hudRound,String(game?.round || 0).padStart(2,'0'));
+        for (const key of ['Crits','Impales','Malfs','Kills']) writeText(els['stat'+key],game?.stats[key.toLowerCase()] || 0);
+        if (controls) updateControls();
+        displayGauge(state.last);
+        updateReviewBar();
+        renderInitiative();
+      }
+      function updateControls() {
+        const locked=active(),game=state.battle;
+        const ready=['red','blue'].every(team=>state.units.some(u=>u.team===team));
+        for (const team of ['red','blue']) els[team+'Tactic'].value=state.tactics[team];
         els.hudStatus.textContent = locked ? (state.paused ? '暂停' : '交战') : game ? '结束' : '待命';
         els.hudStatus.title = state.paused ? '暂停中：点击「重置」或「结算」后可解锁编辑阵容' : '';
         els.hudStatus.classList.toggle('paused',state.paused);
         els.arenaStage.classList.toggle('is-playing',locked && !state.paused);
-        for (const key of ['Crits','Impales','Malfs','Kills']) els['stat'+key].textContent = game?.stats[key.toLowerCase()] || 0;
         els.scenario.querySelector('[value="custom"]').textContent = state.scenario === 'custom' && state.name !== '自定义阵容' ? `自定义阵容 · ${state.name}` : '自定义阵容';
         els.scenario.value = state.scenario;
         els.seed.placeholder = game && game.seed != null ? String(game.seed) : '实时随机';
@@ -5828,8 +5904,6 @@
         const distance = DIST_META[state.distance];
         els.redDot.setAttribute('cx', -distance.radius);
         els.blueDot.setAttribute('cx', distance.radius);
-        displayGauge(state.last);
-        updateReviewBar();
         if (!state.last) {
           els.diceReadout.textContent = '--';
           els.diceReadout.parentElement.className = 'dice-block';
@@ -5839,7 +5913,6 @@
           const ruleHint = activeRules.length ? ` · ${activeRules.join(' / ')}` : '';
           els.duelWeapon.textContent = ready ? `${distance.label}交战 · ${distance.range}${ruleHint}` : '双方至少各需一个单位';
         }
-        renderInitiative();
       }
 
       /* 战报与回放。保留本局全量战报，仅在页面渲染最近 450 条。 */
@@ -6067,7 +6140,7 @@
           const changed = new Set([previous?.actor,previous?.target,previous?.victim,state.last.actor,state.last.target,state.last.victim]);
           for (const u of changed) if (u) syncCard(u);
         }
-        updateHud();
+        updateHud(!!game.winner);
         showEvent(state.last,!fast);
         renderLog(from,false);
         if (active() && !state.paused) scheduleStep(state.last.more ? 520 : 900);
@@ -7745,7 +7818,6 @@
           const n=index(cell);
           return [n%width*100+50,Math.floor(n/width)*100+50];
         };
-        const motion=matchMedia('(prefers-reduced-motion: reduce)');
         let grid,props,fx,cells,terrain;
         let marked=new Set();
         const tokens=[];
@@ -7952,7 +8024,7 @@
             text-anchor="middle" fill="${e.amount ? '#ffd1ab':'#e3edef'}" stroke="#12181d" stroke-width="6" paint-order="stroke">${label}</text>`,
             hx-115,baseline-40,230,55,[{opacity:1},{opacity:1,offset:.65},{opacity:0,transform:'translateY(-40%)'}],duration);
         }
-        return {paint,clear,effect};
+        return {paint,clear,effect,stopEffects};
       }
 
       function initSandbox() {
@@ -7962,10 +8034,7 @@
         const pressed=(button,active)=>{
           if (button.getAttribute('aria-pressed')!==String(active)) button.setAttribute('aria-pressed',String(active));
         };
-        const put=(id,value)=>{
-          const el=$(id);
-          if (el.textContent!==String(value)) el.textContent=value;
-        };
+        const put=(id,value)=>writeText($(id),value);
         const show=(id,visible)=>{
           const el=$(id);
           if (el.hidden!==!visible) el.hidden=!visible;
@@ -8806,7 +8875,9 @@
             $('sbSeekValue').textContent=`${e.target.value} / ${run.limit}`;
           }
         });
+        motion.addEventListener?.('change',()=>{ if (motion.matches) map?.stopEffects(); });
         document.addEventListener('visibilitychange',()=>{
+          if (document.hidden) map?.stopEffects();
           if (document.hidden && dialog.open && playing) pause();
           if (document.hidden && dialog.open && sample && sample.results.total<100) stopSample();
         });
@@ -8844,6 +8915,7 @@
         return next=>{
           if (!dialog.open) {
             if (active() && !state.paused) pauseOrResume();
+            if (els.vfxCanvas) vfx.clear();
             if (!dialog.childElementCount) mount();
             document.documentElement.classList.add('sb-front');
             dialog.showModal();
