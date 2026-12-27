@@ -382,7 +382,7 @@ class ArenaTests(BrowserCase):
     def test_lopsided_scenario_keeps_both_teams_in_view_on_desktop(self):
         p = self.p
         p.select_option("#scenario","swat_ak_vs_shoggoth")
-        for width in (1280,1440,1920):
+        for width in (981,1024,1100,1170,1171,1230,1250,1280,1440,1920):
             p.set_viewport_size({"width":width,"height":850})
             red = p.locator("#redCards").bounding_box()
             blue = p.locator("#blueCards").bounding_box()
@@ -391,8 +391,22 @@ class ArenaTests(BrowserCase):
             self.assertEqual(p.locator("#redCards .unit-card").count(),6)
             self.assertTrue(p.locator("#redCards .unit-card").evaluate_all(
                 "(cards)=>cards.every(c=>c.clientWidth>=c.scrollWidth - 1)"))
+        # An extreme opening volley can end this scenario in a single step.
+        p.fill("#seed","0")
         p.click("#btnStep")
         self.assertTrue(p.is_visible(".unit-card.is-acting"))
+        self.assertFalse(p.is_visible("#victoryBanner"))
+
+    def test_one_step_victory_clears_active_highlights(self):
+        p = self.p
+        p.select_option("#scenario","swat_ak_vs_shoggoth")
+        p.fill("#seed","10")
+        p.click("#btnStep")
+        self.assertTrue(p.is_visible("#victoryBanner"))
+        self.assertIn("红方", self.text("#victoryText"))
+        self.assertEqual(p.locator(".unit-card.is-acting,.unit-card.is-targeted").count(),0)
+        self.assertTrue(p.is_visible("#blueCards .unit-card.is-dead"))
+        self.assertTrue(p.is_enabled("#btnExpedition"))
 
     def test_analysis_can_compare_different_lineups_at_same_seed_and_export(self):
         p = self.p
@@ -1167,6 +1181,424 @@ class ChronicleTests(BrowserCase):
             p.locator("#blueCards .card-name").all_text_contents(),
         )
 
+
+    def test_redirect_preview_displays_new_dodge_and_matches_battle_log(self):
+        p = self.p
+        p.click("#btnOptions")
+        p.check("#ruleDodge")
+        p.keyboard.press("Escape")
+        p.fill("#seed","6")
+        p.click("#btnFinish")
+        p.click("#btnReview")
+        p.click('[data-film-step="9"]')
+        self.assertIn("闪避",self.text('[data-target-slot="0"]'))
+        self.assertIn("19 → 6",self.text('[data-target-slot="2"]'))
+        p.click('[data-target-slot="0"]')
+        p.click("#tryTarget")
+        self.assertIn("闪避",self.text("#shotDetail"))
+        branch = self.export_replay()
+        self.assertEqual(branch["orders"][0]["target"],0)
+        p.click("#filmJump")
+        self.assertIn("闪避",self.text("#logBody").splitlines()[-1])
+        p.click("#btnFinish")
+        self.assertTrue(p.is_visible("#victoryText"))
+
+    def test_all_presets_have_distinct_offline_artwork_in_deployment_and_replay(self):
+        p = self.p
+        p.click("#btnAddRed")
+        art = p.locator("#deployOptions [data-preset] .portrait-art")
+        self.assertEqual(art.count(),14)
+        info = art.evaluate_all("""async nodes=>{
+            const ids = new Map(), coords=[];
+            for(const el of nodes) {
+                const css=getComputedStyle(el), src=css.backgroundImage;
+                if (!ids.has(src)) {
+                    if(!src.startsWith('url("data:image/webp;base64,')) throw Error('missing art');
+                    const img=new Image();
+                    img.src=src.slice(5,-2);
+                    await img.decode();
+                    ids.set(src,ids.size);
+                }
+                coords.push(ids.get(src)+' '+css.backgroundPosition);
+            }
+            return [ids.size,new Set(coords).size];
+        }""")
+        self.assertEqual(info,[2,14])
+        p.keyboard.press("Escape")
+        p.select_option("#scenario","heavy_firepower")
+        self.assertEqual(p.locator(".unit-card .portrait-art").count(),6)
+        p.fill("#seed","4")
+        p.click("#btnFinish")
+        p.click("#btnReview")
+        self.assertEqual(p.locator("#shotDetail .portrait-art").count(),1)
+
+class ExpeditionTests(BrowserCase):
+    def setUp(self):
+        super().setUp()
+        self.p.set_default_timeout(4000)
+
+    def embark(self, seed=1928, crew="watch"):
+        p = self.p
+        p.click("#btnExpedition")
+        p.click(f'[data-crew="{crew}"]')
+        p.fill("#expSeed", str(seed))
+        p.click("#expStart")
+        p.wait_for_selector("#expCamp")
+
+    def archive(self):
+        with self.p.expect_download() as file:
+            self.p.click("#expSave")
+        return json.loads(file.value.path().read_text())
+
+    def upload(self, data):
+        self.p.set_input_files("#expFile", {
+            "name": "voyage.json", "mimeType": "application/json",
+            "buffer": json.dumps(data).encode()
+        })
+
+    def battle(self, road=0):
+        self.p.click(f'[data-road="{road}"]')
+        self.p.click("#expFight")
+        self.p.wait_for_selector("#expLive")
+        self.p.click("#expFinish")
+        self.p.wait_for_selector("#expResult")
+
+    def test_start_validation_and_camp_purchases_survive_reloading_without_arena_changes(self):
+        p = self.p
+        p.select_option("#scenario", "sky_horrors")
+        p.click("#btnOptions")
+        p.check("#rulePulpHp")
+        p.keyboard.press("Escape")
+        p.fill("#seed", "318")
+        p.click("#btnFinish")
+        log = self.text("#logBody")
+        p.click("#btnExpedition")
+        self.assertEqual(p.locator("[data-crew]").count(),3)
+        p.fill("#expSeed", "4294967296")
+        p.click("#expStart")
+        self.assertIn("种子", self.text("#expNotice"))
+        p.fill("#expSeed", "0")
+        p.click("#expStart")
+        self.assertEqual(p.locator("#expTeam [data-member]").count(),3)
+        self.assertEqual(p.locator("[data-road]").count(),2)
+        self.assertEqual(self.text("#expSupply"),"3")
+        self.assertTrue(p.is_disabled('[data-buy="medic"]'))
+        self.assertTrue(p.is_disabled("#expUndo"))
+        p.click('[data-member="flame"]')
+        p.click('[data-buy="armor"]')
+        self.assertEqual(self.text("#expSupply"),"1")
+        self.assertTrue(p.is_disabled('[data-buy="train"]'))
+        p.click("#expUndo")
+        self.assertEqual(self.text("#expSupply"),"3")
+        p.click('[data-member="scout"]')
+        p.click('[data-buy="train"]')
+        saved = self.archive()
+        self.assertEqual(saved["seed"],0)
+        self.assertEqual(saved["actions"],[{"type":"train","id":"scout"}])
+        p.keyboard.press("Escape")
+        self.assertEqual(p.input_value("#scenario"),"sky_horrors")
+        self.assertEqual(self.text("#logBody"),log)
+        self.assertEqual(p.input_value("#seed"),"318")
+        self.assertEqual(self.text("#optionsBadge"),"1")
+        p.reload()
+        p.click("#btnExpedition")
+        self.assertEqual(self.text("#expSupply"),"1")
+        self.assertEqual(self.archive(),saved)
+        p.click("#expNew")
+        p.click("#expCancelNew")
+        self.assertEqual(self.archive(),saved)
+
+    def test_fight_playback_step_skip_diary_and_load_record_in_arena(self):
+        p = self.p
+        self.embark(seed=6)
+        p.click('[data-road="1"]')
+        p.select_option("#expTactic","weakest")
+        p.click("#expFight")
+        p.click("#expPause")
+        before = self.text("#expCounter")
+        p.wait_for_timeout(850)
+        self.assertEqual(self.text("#expCounter"),before)
+        p.click("#expStep")
+        self.assertNotEqual(self.text("#expCounter"),before)
+        p.click("#expSpeed")
+        self.assertIn("2",self.text("#expSpeed"))
+        p.click("#expPause")
+        p.click("#expFinish")
+        self.assertTrue(p.is_visible("#expResult"))
+        saved = self.archive()
+        self.assertEqual(saved["actions"][-1],{"type":"fight","road":1,"tactic":"weakest"})
+        p.click('[data-diary="0"]')
+        self.assertIn("缉私仓库",self.text("#filmTitle"))
+        p.keyboard.press("Escape")
+        self.assertTrue(p.is_visible("#expResult"))
+        p.click('[data-diary="0"]')
+        p.click("#filmStart")
+        self.assertFalse(p.is_visible("#expeditionDialog"))
+        self.assertFalse(p.is_visible("#recordDialog"))
+        self.assertTrue(p.is_disabled("#btnExpedition"))
+        p.click("#btnFinish")
+        self.assertIn("缉私仓库",self.text("#logBody"))
+        p.click("#btnExpedition")
+        self.assertEqual(self.archive(),saved)
+
+    def test_full_mobile_voyage_recruitment_and_victory(self):
+        p = self.p
+        p.set_viewport_size({"width":375,"height":812})
+        self.embark(1928)
+        p.click('[data-buy="armor"]')
+        for level in range(4):
+            if level == 1:
+                count = p.locator("[data-member]").count()
+                p.locator("[data-recruit]").first.click()
+                self.assertEqual(p.locator("[data-member]").count(),count+1)
+            self.battle()
+            self.assertEqual(p.locator("[data-diary]").count(), level+1)
+            self.assertFalse(p.is_visible("#expRally"))
+            if level != 3:
+                p.click("#expContinue")
+        self.assertIn("灯塔重燃",self.text("#expResult"))
+        self.assertFalse(p.is_visible("#expContinue"))
+        self.assertIn("一鼓作气",self.text("#expHonors"))
+        self.assertIn("261",self.text("#expHonors"))
+        self.assertIn("爆破手",self.text("#expHonors"))
+        self.assertEqual(p.locator("#expHonors .exp-survivor").count(),4)
+        self.assertEqual(p.locator("#expHonors .gone").count(),2)
+        with p.expect_download() as file:
+            p.click("#expReport")
+        report = file.value.path().read_text(encoding="utf-8-sig")
+        for label in ["灯塔重燃","1928","特警","爆破手","调查员","一鼓作气","261","倾斜栈桥","废弃钟楼","黑礁船坞","螺旋塔梯"]:
+            self.assertIn(label,report)
+        p.click("#expLast summary")
+        self.assertIn("本战生还",self.text("#expLast"))
+        saved = self.archive()
+        self.assertEqual(len([a for a in saved["actions"] if a["type"]=="fight"]),4)
+        p.reload()
+        p.click("#btnExpedition")
+        self.assertIn("灯塔重燃",self.text("#expResult"))
+        p.click('[data-diary="3"]')
+        self.assertIn("螺旋塔梯",self.text("#filmTitle"))
+        p.keyboard.press("Escape")
+        p.keyboard.press("Escape")
+        self.assertEqual(self.text("#hudRound"),"00")
+        self.assertEqual(p.input_value("#scenario"),"harbor")
+
+    def test_rally_once_file_import_cancel_and_no_storage(self):
+        p = self.p
+        p.add_init_script("Object.defineProperty(window,'localStorage',{get(){throw new Error('denied')}})")
+        p.reload()
+        self.embark(3,"raven")
+        self.assertIn("存储",self.text("#expStorage"))
+        self.battle(1)
+        self.assertTrue(p.is_visible("#expRally"))
+        saved = self.archive()
+        p.click("#expRally")
+        self.assertEqual(p.locator("#expTeam [data-member]").count(),3)
+        self.assertEqual(self.text("#expSupply"),"3")
+        self.battle(1)
+        self.assertFalse(p.is_visible("#expRally"))
+        self.assertFalse(p.is_visible("#expContinue"))
+        self.assertIn("已重整",self.text('[data-diary="0"]'))
+        self.assertEqual(p.locator("#expHonors .exp-survivor").count(),3)
+        with p.expect_download() as file:
+            p.click("#expReport")
+        report = file.value.path().read_text(encoding="utf-8-sig")
+        self.assertIn("长夜未尽", report)
+        self.assertIn("已重整", report)
+        self.assertNotIn("灯塔重燃", report)
+        final = self.archive()
+        self.upload(dict(saved,actions=[{"type":"rally"}]))
+        p.wait_for_selector("#expNotice.hint-err")
+        self.assertEqual(self.archive(),final)
+        self.upload(saved)
+        p.click("#expCancelImport")
+        self.assertEqual(self.archive(),final)
+        self.upload(saved)
+        p.click("#expAccept")
+        self.assertTrue(p.is_visible("#expRally"))
+        self.assertEqual(self.archive(),saved)
+
+    def test_close_during_playback_records_one_battle_and_stops_timers(self):
+        p = self.p
+        self.embark(seed=1927)
+        p.click("#expFight")
+        p.wait_for_selector("#expLive")
+        p.keyboard.press("Escape")
+        p.click("#btnExpedition")
+        self.assertTrue(p.is_visible("#expResult"))
+        saved = self.archive()
+        self.assertEqual(len(saved["actions"]),1)
+        p.click("#expContinue")
+        p.wait_for_timeout(900)
+        self.assertTrue(p.is_visible("#expCamp"))
+        self.assertFalse(p.is_visible("#expLive"))
+        self.assertEqual(p.locator("[data-diary]").count(),1)
+
+    def test_expedition_geometry_across_widths(self):
+        p = self.p
+        for width in [320,360,390,540,768,912,1120,1440]:
+            with self.subTest(width=width):
+                p.set_viewport_size({"width":width,"height":790})
+                def fits():
+                    self.assertTrue(p.locator("#expeditionDialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
+                    self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),width)
+                p.click("#btnExpedition")
+                if p.is_visible("#expNew"):
+                    p.click("#expNew")
+                fits()
+                p.fill("#expSeed", "1927")
+                p.click("#expStart")
+                fits()
+                p.click('[data-road="1"]')
+                p.click("#expFight")
+                p.click("#expPause")
+                fits()
+                p.click("#expFinish")
+                fits()
+                p.keyboard.press("Escape")
+
+    def test_command_bar_fits_phone_widths_with_all_rule_indicators(self):
+        p = self.p
+        p.click("#btnOptions")
+        p.click('[data-red-dice="1"]')
+        p.click('[data-blue-dice="-1"]')
+        p.check("#ruleDodge")
+        p.check("#ruleWoundStun")
+        p.check("#rulePulpHp")
+        p.keyboard.press("Escape")
+        self.assertEqual(self.text("#optionsBadge"),"5")
+        for width in [320,330,352,376,379,380,390,405,430,440,460,510,640,641,768,981,1024,1171,1380]:
+            with self.subTest(width=width):
+                p.set_viewport_size({"width":width,"height":815})
+                self.assertTrue(p.locator(".command").evaluate(
+                    "e=>[e,e.querySelector('.tools')].every(s=>s.scrollWidth<=s.clientWidth+1)"))
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),width)
+                self.assertGreaterEqual(p.locator("#seed").bounding_box()["width"],78)
+
+    def test_plan_survives_reopen_reload_import_and_shared_sound_button(self):
+        p = self.p
+        self.embark(6)
+        p.click('[data-road="1"]')
+        p.select_option("#expTactic", "fastest")
+        draft = self.archive()
+        self.assertEqual(draft["actions"], [])
+        p.keyboard.press("Escape")
+        p.click("#btnExpedition")
+        self.assertEqual(p.input_value("#expTactic"), "fastest")
+        p.reload()
+        p.click("#btnExpedition")
+        self.assertIn("缉私仓库", self.text("#expFight"))
+        self.assertEqual(p.input_value("#expTactic"), "fastest")
+        p.click('[data-road="0"]')
+        p.select_option("#expTactic", "random")
+        self.upload(draft)
+        p.click("#expAccept")
+        p.click("#expFight")
+        p.click("#expPause")
+        p.click("#expSound")
+        self.assertEqual(p.get_attribute("#expSound", "aria-pressed"), "false")
+        self.assertEqual(p.get_attribute("#btnSound", "aria-pressed"), "false")
+        p.click("#expFinish")
+        self.assertEqual(self.archive()["actions"], [{"type":"fight","road":1,"tactic":"fastest"}])
+        p.click("#expRewatch")
+        self.assertEqual(p.get_attribute("#expSound", "aria-pressed"), "false")
+        p.click("#expSound")
+        self.assertEqual(p.get_attribute("#btnSound", "aria-pressed"), "true")
+
+    def test_wounded_custom_unit_preserves_entry_hp_after_edits_and_reset(self):
+        p = self.p
+        p.set_viewport_size({"width":360,"height":780})
+        p.locator("#redCards [data-edit]").first.click()
+        p.fill("#ufStartHp", "13")
+        p.click("#ufSubmitBtn")
+        self.assertTrue(p.is_visible("#unitDialog"))
+        self.assertIn("入场生命",self.text("#unitError"))
+        p.fill("#ufStartHp", "5")
+        p.click("#ufSubmitBtn")
+        hp = p.locator("#redCards .unit-card .hp-text").first
+        self.assertEqual(hp.inner_text(),"5 / 12")
+        p.click("#btnFinish")
+        p.click("#btnReset")
+        self.assertEqual(hp.inner_text(),"5 / 12")
+        self.assertNotIn("满值",self.text("#logBody"))
+        p.locator("#redCards [data-edit]").first.click()
+        self.assertEqual(p.input_value("#ufStartHp"),"5")
+        p.fill("#ufName","负伤的调查员")
+        p.click("#ufSubmitBtn")
+        p.click("#btnOptions")
+        p.check("#rulePulpHp")
+        p.keyboard.press("Escape")
+        self.assertEqual(hp.inner_text(),"10 / 24")
+        p.locator("#redCards [data-edit]").first.click()
+        p.fill("#ufStartHp", "")
+        p.click("#ufSubmitBtn")
+        self.assertEqual(hp.inner_text(),"24 / 24")
+
+    def test_camp_shows_tied_opening_targets_and_expandable_intel_on_phone(self):
+        p = self.p
+        p.set_viewport_size({"width":320,"height":720})
+        self.embark(1928)
+        p.select_option("#expTactic","fastest")
+        self.assertIn("食尸鬼 #2",self.text("#expFocus"))
+        self.assertIn("随机",self.text("#expFocus"))
+        p.click('[data-road="1"]')
+        p.select_option("#expTactic","weakest")
+        self.assertIn("咒术师",self.text("#expFocus"))
+        self.assertIn("调查员",self.text("#expFocus"))
+        p.locator(".intel-row").first.click()
+        self.assertIn("深潜者利爪与鱼叉",self.text(".exp-intel"))
+        self.assertIn("敏捷 55",self.text(".exp-intel"))
+        self.assertIn("+1D4",self.text(".exp-intel"))
+        self.assertTrue(p.locator("#expeditionDialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
+        self.assertEqual(self.archive()["actions"], [])
+
+    def test_other_tabs_refresh_progress_and_cancel_stale_pending_imports(self):
+        self.embark(1928)
+        p = self.p
+        old = self.archive()
+        other = self.context.new_page()
+        other.goto("http://localhost/")
+        other.click("#btnExpedition")
+        p.click('[data-buy="armor"]')
+        other.wait_for_function("document.querySelector('#expSupply')?.textContent==='1'")
+        self.upload(old)
+        p.wait_for_selector("#expImport")
+        other.click("#expFight")
+        p.wait_for_selector("#expResult")
+        self.assertTrue(p.is_hidden("#expImport"))
+        self.assertIn("标签页",self.text("#expNotice"))
+        self.assertFalse(p.locator("#expScene").evaluate("n=>n.inert"))
+        p.click("#expContinue")
+        other.wait_for_selector("#expCamp")
+        self.assertIn("穿城",other.inner_text("#expCamp"))
+        other.click('[data-road="1"]')
+        p.wait_for_function("document.querySelector('#expFight')?.innerText.includes('地窖暗道')")
+        p.reload()
+        p.click("#btnExpedition")
+        self.assertEqual(p.locator("[data-diary]").count(),1)
+        self.assertIn("地窖暗道",self.text("#expFight"))
+        self.assertEqual(self.text("#expSupply"),"4")
+        self.assertEqual([a["type"] for a in self.archive()["actions"]],["armor","fight","next"])
+
+    def test_corrupted_local_save_can_be_replaced_without_changing_the_arena(self):
+        p = self.p
+        p.evaluate("localStorage.setItem('coc7e-arena.expedition.v1','broken JSON')")
+        p.reload()
+        p.click("#btnExpedition")
+        self.assertIn("存档损坏",self.text("#expStorage"))
+        p.fill("#expSeed","4294967295")
+        p.click("#expStart")
+        self.assertTrue(p.is_hidden("#expStorage"))
+        data = self.archive()
+        self.assertEqual(data["seed"],4294967295)
+        self.upload(dict(data,plan={"road":1,"tactic":"constructor"}))
+        p.wait_for_selector("#expNotice.hint-err")
+        self.assertTrue(p.is_hidden("#expImport"))
+        self.assertEqual(self.archive(),data)
+        p.keyboard.press("Escape")
+        self.assertEqual(p.input_value("#scenario"),"harbor")
+        p.reload()
+        p.click("#btnExpedition")
+        self.assertEqual(self.archive(),data)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,44 @@
+{
+  "format": "coc7e-arena-expedition",
+  "version": 1,
+  "seed": 1928,
+  "crew": "watch",
+  "actions": [
+    {
+      "type": "armor",
+      "id": "guard"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest"
+    },
+    {
+      "type": "next"
+    },
+    {
+      "type": "recruit",
+      "id": "demo"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest"
+    },
+    {
+      "type": "next"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest"
+    },
+    {
+      "type": "next"
+    }
+  ],
+  "plan": {
+    "road": 0,
+    "tactic": "deadliest"
+  }
+}
