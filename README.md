@@ -4,11 +4,29 @@
 
 **[打开主战场](https://gehjaja.github.io/coc7e-arena/) · [图形沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox) · [纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)**
 
-现有 **50 张预置卡**、16 个剧本、104 件武器、7 个沙盒战局和一张空白场地。打开「部署 → 新卡」就能看到这次增加的 18 名人类与 18 名神话单位。主战场和沙盒都能按主题筛选，也可以搜索名字、武器或效果，例如 `燃烧`、`眩晕`、`灯塔 放电`。阵营可以自由混搭，场上最多 40 个单位。
+现有 **104 张预置卡**，人类和神话单位各 52 张。主战场有 22 个剧本，沙盒有 13 个预设战局和一张空白场地。两边可自由混编，场上最多 40 个单位。
 
-## 四组新卡
+## 六组新卡
 
-每组九张，点链接即可带着预设站位开局。[查看 36 张新卡的立绘、属性、打法和试算结果](docs/cards.md)。
+在主战场点「部署 → 新卡」，或在沙盒的「部署单位」里点「新卡」，就能看到本次新增的 **26 名人类和 28 名神话单位**。当前主题的卡优先显示。输入 `电塔 连击` 找铜线蜂，输入 `电塔 全自动` 找风暴队长和电台机枪手。也可按武器名称、`眩晕`、`燃烧`、`贯穿` 等关键词搜索。
+
+| 主题 | 沙盒目标 | 对局看点 | 直接试玩 |
+| --- | --- | --- | --- |
+| 纸灯夜市 | 4 对 5 争夺 | 飞镖客抢北点，游墨锦鲤冲向中路，试试只改选敌策略翻盘 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=market#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=market#sandbox-text) |
+| 雷暴电塔 | 3 对 6 歼灭 | 三名枪手顶住近身围攻，争取在被眩晕前打掉球状雷灵 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=tower#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=tower#sandbox-text) |
+| 日蚀修院 | 6 对 3 歼灭 | 圣器猎手牵制石龙，其余队友设法追上会游击的玫窗天使 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=eclipse#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=eclipse#sandbox-text) |
+| 极夜冰站 | 5 对 4 争夺 | 在冰隙间抢占三个据点，小心裂冰枭的先手连击 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=floe#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=floe#sandbox-text) |
+| 流沙古城 | 4 对 5 歼灭 | 驼队刀卫和镜甲圣虫短兵相接，南侧要防沙虫突袭 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=dunes#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=dunes#sandbox-text) |
+| 红岩快车 | 4 对 5 争夺 | 车厢隔开三条路线，巡轨骑警和锈蹄梦魇在南线竞速 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=rail#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=rail#sandbox-text) |
+
+**试一局**　打开[纸灯夜市](https://gehjaja.github.io/coc7e-arena/?pack=market#sandbox)，保留种子 `1928`，点「结算」。红方第 4 回合以 6 比 5 获胜。点「重新布阵」，只把蓝方选敌改为「最低生命」，再结算一次，蓝方就能在第 4 回合以 7 比 3 反胜。
+
+[![纸灯夜市开局。右侧新卡栏显示 54 张，当前主题九张排在前面](docs/market.jpg)](https://gehjaja.github.io/coc7e-arena/?pack=market#sandbox)
+
+[查看十组主题卡的立绘、属性、打法和 40,000 局试算结果](docs/cards.md)
+
+<details>
+<summary>往期主题与 18 对 18 存档</summary>
 
 | 主题 | 沙盒目标 | 对局看点 | 直接试玩 |
 | --- | --- | --- | --- |
@@ -17,24 +35,19 @@
 | 雨林遗迹 | 5 对 4 歼灭 | 猎象人在远处架枪，金刃螳螂从侧翼突进 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=canopy#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=canopy#sandbox-text) |
 | 午夜剧院 | 4 对 5 争夺 | 剑客和夜鸦抢先手，司仪每次施法都要消耗理智 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=masque#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=masque#sandbox-text) |
 
-**想一次看全 36 张？** 下载[新卡 18 对 18 存档](docs/sandbox-36.json)，在沙盒中点「导入」并确认。种子 `1928`，默认结算时红方在第 5 回合以 7 比 3 获胜。试试只改蓝方的选敌策略，让它夺回据点。
+下载[前四组主题卡的 18 对 18 存档](docs/sandbox-36.json)，在沙盒中点「导入」并确认。种子 `1928`，默认结算时红方在第 5 回合以 7 比 3 获胜。点「重新布阵」，只把蓝方选敌改为「最高生命」，蓝方在第 6 回合以 6 比 5 获胜。
 
-<details>
-<summary>查看一种翻盘方法</summary>
-
-点「重新布阵」，保留种子和站位，只把蓝方的「最近敌人」改为「最高生命」。再次结算，蓝方在第 6 回合以 6 比 5 获胜。
+[查看暗潮灯塔的开局与主题筛选](docs/shoal.jpg)
 
 </details>
 
 **节省流量**　直接进入纯文字沙盒只需页面和卡组脚本，不请求图片。图集放在 `assets/`，部署时请把它和 `index.html` 一起上传。详见[资源占用及复测方法](docs/performance.md)和[精简版打包](#生成精简版)。
 
-[![暗潮灯塔的开局站位。右侧部署栏已按主题筛选，列出五名人类和四名神话单位](docs/shoal.jpg)](https://gehjaja.github.io/coc7e-arena/?pack=shoal#sandbox)
-
 ## 沙盒对战
 
 点首页的「沙盒对战」即可开始。顶部的「图形」「纯文字」在布阵、播放、暂停和结算时都可切换。同一局的种子、单位、指令和回看位置保持不变。把 `#sandbox` 或 `#sandbox-text` 加到页面地址末尾可直达相应模式。纯文字模式不绘制棋盘、头像或动画，也不播放战斗音效。
 
-1. **选场地**　从四个新主题或「旧港遭遇战」「信标争夺」「仓库守夜」开始，也可以选「空白场地」自由搭建。「沿用阵容」会复制主战场的初始阵容、装备、策略和规则。新卡换头像后仍沿用自身的射程和步幅，换武器或改敏捷后会重新计算相应属性。打开沙盒会暂停正在进行的普通战斗。
+1. **选场地**　从十个主题或「旧港遭遇战」「信标争夺」「仓库守夜」开始，也可以选「空白场地」自由搭建。「沿用阵容」会复制主战场的初始阵容、装备、策略和规则。新卡换头像后仍沿用自身的射程和步幅，换武器或改敏捷后会重新计算相应属性。打开沙盒会暂停正在进行的普通战斗。
 2. **布阵**　选红蓝方和单位，连续点空格部署。选卡列表中的「射」为最大攻击格数，「步」为每回合移动格数。选中已有单位可调属性、复制或移动，也可在桌面拖动。纯文字下选择同样的工具，在「坐标」里输入 `B3` 等格号并按回车。总人数上限 40，布局可撤销、重做。
 3. **指挥**　点「先下令」从第 0 步指挥，或在战斗中点单位暂停。选定单位后可移动、集火、改战术或撤令。输入目标格，或点地图取坐标，最后点「下令」。双方都可指挥。切换战术会解除先前的移动或集火目标。
 4. **回看**　支持单步、0.5× 到 8× 播放和直接结算。拖动滑块可回到任一已发生的行动。在过去下令，会从该步改写之后的行动。「重新布阵」保留起始布局，清除本局进度。
@@ -93,7 +106,7 @@
 
 **想自己组队？** 选「自定义阵容」从空场开始。在两队的「部署」中连续添加预置单位，点卡片上的铅笔换装，或用「新建单位」自定义属性、天然武器和法术。双方各需至少一个单位，合计最多 40 个。战斗中锁定阵容、策略、距离和种子，先重置或结算即可修改。切换剧本会替换整支阵容，喜欢的配置可以提前存进「阵容档案」。
 
-「选项」会从全部 50 张卡中抽取单位，可以随机生成 3 对 3 或 5 对 5，对红方做镜像复制，或互换红蓝阵营。编辑单位时，单独填写「入场 HP」即可模拟带伤上阵，留空时使用生命上限。重置、同局复盘和胜率分析都从这份入场配置开始。
+「选项」会从全部 104 张卡中抽取单位，可以随机生成 3 对 3 或 5 对 5，对红方做镜像复制，或互换红蓝阵营。编辑单位时，单独填写「入场 HP」即可模拟带伤上阵，留空时使用生命上限。重置、同局复盘和胜率分析都从这份入场配置开始。
 
 | 剧本 | 可以观察什么 |
 | --- | --- |
@@ -192,7 +205,7 @@
 
 ## 开发与测试
 
-运行时使用 [index.html](index.html) 和 [assets/](assets/)，无需构建或后端。新增卡组集中在 [assets/cards.js](assets/cards.js)，每组对应一张同名的 3 × 3 WebP 图集。卡组中的 `key` 决定存档身份，顺序对应立绘位置。人类装备引用武器库中的完整名称，神话单位可以自带攻击。`cell`、`stance` 是主题战局的初始坐标和行动方式。
+运行时使用 [index.html](index.html) 和 [assets/](assets/)，无需构建或后端。新增卡组集中在 [assets/cards.js](assets/cards.js)，每组对应一张同名的 3 × 3 WebP 图集。`fresh: true` 将主题列入「新卡」，`key` 决定存档身份，卡片顺序对应立绘位置。更新卡组时同步修改 HTML 中脚本的版本参数，以便静态站刷新缓存。人类装备引用武器库中的完整名称，神话单位可以自带攻击。`cell`、`stance` 是主题战局的初始坐标和行动方式。
 
 `arena-engine` 负责共用战斗规则、数据校验和批量模拟。`sandbox-engine` 处理棋盘、寻路、指令和据点，`replay-engine` 负责回放与改选，`arena-challenges` 定义挑战，`expedition-engine` 管理路线、整备、重整、存档和全程战绩。`docs/` 和 `tests/` 无需部署。
 
@@ -206,6 +219,8 @@ node tests/sandbox.test.mjs
 node tests/cards.test.mjs
 ```
 
+用 `node tests/cards.balance.mjs` 可复测所有主题的主战场和沙盒胜率，结果与[图鉴中的试算表](docs/cards.md#试算结果)格式一致。
+
 回放测试会穷举每关的合法改选，检查即时伤害预览、闪避和唯一解。远征测试覆盖三支小队、两条终战路线、整备撤销、跨战伤势、重整、存档复算和战报。浏览器测试使用 Python、Playwright 和 Chromium，从磁盘读取实际页面，拦截外部请求，覆盖完整通关、回放交换、跨标签页进度、禁用存储、策略对照、移动布局及大阵容压力测试。
 
 ```sh
@@ -217,7 +232,7 @@ python tests/browser.py
 
 沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。运行 `node tests/arena.bench.mjs` 测量主战场批量分析，`node tests/sandbox.bench.mjs` 测量沙盒引擎。用 `python tests/benchmark.py --modes arena graph text` 测量三个入口的渲染进程 CPU，用 `--modes graph40 text40` 测量满员 8× 播放，或用 `--modes analysis` 测量浏览器内每档 500 场的胜率分析。Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
 
-本地预览可在项目根目录运行 `python -m http.server 3000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:3000/?pack=shoal#sandbox`。GitHub Pages 可直接发布仓库根目录。静态托管时保留 `assets/` 与 `index.html` 的相对位置。如果只看到 14 张经典卡，检查 `assets/cards.js` 是否和页面一起发布。
+本地预览可在项目根目录运行 `python -m http.server 3000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:3000/?pack=market#sandbox`。GitHub Pages 可直接发布仓库根目录。静态托管时保留 `assets/` 与 `index.html` 的相对位置。如果只看到 14 张经典卡，检查 `assets/cards.js` 是否和页面一起发布。
 
 ### 生成精简版
 

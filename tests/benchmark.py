@@ -127,7 +127,7 @@ def trial(play, path, mode, seconds):
         page.on("pageerror", lambda e: errors.append(str(e)))
 
         requested = set()
-        page.on("request", lambda request: requested.add(request.url))
+        page.on("request", lambda request: requested.add(request.url.partition("?")[0]))
         serve_local(page, path, errors)
         cdp = page.context.new_cdp_session(page)
         processes = browser.new_browser_cdp_session()
