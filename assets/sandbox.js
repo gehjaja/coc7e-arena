@@ -248,9 +248,11 @@ function sandboxModule(Arena) {
             const cell=queue[i];
             if (depth[cell]>limit || (nearest && dest>=0 && depth[cell]>depth[dest])) return dest;
             const value=score(cell);
+            // 据点和带掩体的射击格得 0 分，同层不会出现更优落点。
+            if (nearest && value===0) return cell;
             if (value<cost) { dest=cell; cost=value; }
           }
-          // 同一层还有掩体或更优落点，比较完整层后才能停止。
+          // 未找到最优分值时仍须比较完整层，避免遗漏同距离的掩体。
           if ((nearest && dest>=0) || depth[queue[count-1]]>=limit) break;
         } while (expand());
         return dest;
@@ -264,7 +266,7 @@ function sandboxModule(Arena) {
         route.push(coord(origin));
         return route.reverse();
       }
-      return {cover,clear,begin,walk,reachable,best,path,depth};
+      return {cover,clear,begin,walk,reachable,best,path,depth,neighbors};
     }
     function preview(layout,slot,units=layout.units) {
       const m=units[slot];
@@ -316,18 +318,25 @@ function sandboxModule(Arena) {
       // 不可达时保持待命。有人移动、倒下或当事人的指令和理智改变后才需重新寻路。
       const blocked=new WeakMap();
       let moves=0;
+      const enemies=[];
+      let contact;
       function move(actor,units,kills) {
         const origin=actor.pos;
         const orders=actor.goal!=null;
         if (!orders && actor.stance==='hold') return null;
         const wait=blocked.get(actor);
         if (wait && wait.moves===moves && wait.kills===kills && wait.insane===actor.insane) return null;
-        const enemies=units.filter(u=>u.alive && (actor.insane ? u!==actor : u.team!==actor.team));
-        const mark=!actor.insane && enemies.find(u=>u.slot===actor.focus);
+        let count=0,mark=null;
+        for (const u of units) if (u.alive && (actor.insane ? u!==actor : u.team!==actor.team)) {
+          enemies[count++]=u;
+          if (!actor.insane && u.slot===actor.focus) mark=u;
+        }
+        enemies.length=count;
         const pursue=mark ? [mark] : enemies;
         const claim=!mark && !actor.insane && layout.mode==='control' && actor.stance==='advance';
         if (!orders && claim && points.includes(origin)) return null;
-        const ready=pursue.some(u=>sees(actor,u));
+        let ready=false;
+        for (const other of pursue) if (sees(actor,other)) { ready=true; break; }
         if (!orders && !claim && ready && actor.stance==='advance') return null;
 
         g.begin(origin,units);
@@ -348,14 +357,23 @@ function sandboxModule(Arena) {
           }
           if (actor.stance!=='rush' && ready) return origin;
           const reach=actor.stance==='rush' ? 1 : actor.range;
-          const attackCell=(n,foes)=>{
-            for (const u of foes) if (gap(n,u.pos)<=reach && g.clear(n,u.pos)) return g.cover.has(n) ? 0 : 1;
-            return Infinity;
-          };
-          const firing=g.best(n=>attackCell(n,pursue),true);
+          function firingCell(foes) {
+            // 接触攻击只需标记敌人四周可通行的相邻格，无须逐格扫描全部对手。
+            if (reach===1) {
+              if (contact) contact.fill(0);
+              else contact=new Uint8Array(size);
+              for (const u of foes) for (const cell of g.neighbors[u.pos]) contact[cell]=1;
+              return g.best(n=>contact[n] ? (g.cover.has(n) ? 0 : 1) : Infinity,true);
+            }
+            return g.best(n=>{
+              for (const u of foes) if (gap(n,u.pos)<=reach && g.clear(n,u.pos)) return g.cover.has(n) ? 0 : 1;
+              return Infinity;
+            },true);
+          }
+          const firing=firingCell(pursue);
           if (firing>=0) return firing;
           if (mark) {
-            const alternative=g.best(n=>attackCell(n,enemies),true);
+            const alternative=firingCell(enemies);
             if (alternative>=0) return alternative;
           }
           // 队友堵住唯一进攻格时尽量接近，保留下一轮绕行的机会。
@@ -532,7 +550,7 @@ function sandboxModule(Arena) {
     els, state, DRIVE_NATIVE_WEAPONS, DIST_META, TEAMS, escapeHtml, icon,
     randomSeed, diceModLabel, activeRuleTags, message, writeText, grades, actions,
     motion, setSound, ensureAudio, releaseAudio, playSfx, readFile, download,
-    portraitArt, packNames, addPackOptions, cardTitle, paintCards, cardFilter,
+    portraitArt, packNames, addPackOptions, cardTitle, cardFilter,
     opening, getSetup, onClose
   }) {
     /* 图形视图只绘制当前局面。销毁视图不会动到引擎和播放时钟。 */
@@ -652,9 +670,9 @@ function sandboxModule(Arena) {
         }
         if (t.node.parentNode!==cell) cell.replaceChildren(t.node);
       }
-      function paint({layout,units,labels,selected,range,last,describe}) {
+      function paint({layout,units,labels,selected,range,last,describe,previous}) {
         if (!grid) mount();
-        const full=paintTerrain(layout);
+        const full=!previous && paintTerrain(layout);
         stopEffects();
         const living=new Map();
         tokens.length=units.length;
@@ -662,35 +680,49 @@ function sandboxModule(Arena) {
           if (u.alive!==false) living.set(u.cell,i);
           else tokens[i]=null;
         });
-        const walk=new Set(range.walk),fire=new Set(range.fire);
         const current=units[selected];
         const goal=current?.goal==null ? null : coord(current.goal);
-        // 地形不变时只复查本次和上次占用、选中或高亮的格子。
-        const next=new Set([...living.keys(),...walk,...fire]);
-        if (goal) next.add(goal);
-        if (last?.target!=null) next.add(last.to);
-        const dirty=marked;
-        for (const c of next) dirty.add(c);
-        marked=next;
+        let dirty,walk,fire;
+        if (previous) {
+          // 顺播只复查前后两次高亮。大失败还可能误伤第三个格子。
+          dirty=new Set([previous.from,previous.to,last.from,last.to]);
+          if (last.victim!=null) dirty.add(units[last.victim].cell);
+          if (last.path) {
+            marked.delete(last.from);
+            marked.add(last.to);
+          }
+        } else {
+          walk=new Set(range.walk);
+          fire=new Set(range.fire);
+          const next=new Set([...living.keys(),...walk,...fire]);
+          if (goal) next.add(goal);
+          if (last?.target!=null) next.add(last.to);
+          dirty=marked;
+          for (const c of next) dirty.add(c);
+          marked=next;
+        }
         for (const c of full ? coords : dirty) {
           const cell=cells[index(c)],slot=living.get(c),u=units[slot];
-          const title=describe(c,u,slot);
-          if (cell.title!==title) {
-            cell.title=title;
-            cell.setAttribute('aria-label',title);
+          // 高亮可能移走，但未参与这一步的单位无需更新头像、生命和说明。
+          if (!previous || !u || slot===last.actor || slot===last.victim) {
+            const title=describe(c,u,slot);
+            if (cell.title!==title) {
+              cell.title=title;
+              cell.setAttribute('aria-label',title);
+            }
+            if (u) place(cell,u,slot,labels[slot]);
+            else if (cell.firstChild) cell.replaceChildren();
           }
           const classes=['sb-space'];
           if (u) classes.push('sb-occupied');
-          if (fire.has(c)) classes.push(u && current && u.team!==current.team ? 'sb-threat':'sb-fire');
-          if (walk.has(c)) classes.push('sb-walk');
+          if (fire?.has(c)) classes.push(u && current && u.team!==current.team ? 'sb-threat':'sb-fire');
+          if (walk?.has(c)) classes.push('sb-walk');
           if (selected===slot) classes.push('sb-selected');
           if (goal===c) classes.push('sb-dest');
           if (last?.actor===slot && u) classes.push('sb-origin');
           if (last?.target!=null && last.to===c) classes.push('sb-mark');
           const name=classes.join(' ');
           if (name!==cell.className) cell.className=name;
-          if (u) place(cell,u,slot,labels[slot]);
-          else if (cell.firstChild) cell.replaceChildren();
         }
       }
       function animate(node,frames,timing,temporary=false) {
@@ -762,9 +794,8 @@ function sandboxModule(Arena) {
       const el=$(id);
       if (el.hidden!==!visible) el.hidden=!visible;
     };
-    const presets=Arena.presets(DRIVE_NATIVE_WEAPONS);
-    const game=Sandbox.build(presets);
-    const pieces=presets.map(p=>({...p,...game.stats(p)}));
+    const pieces=Arena.presets(DRIVE_NATIVE_WEAPONS);
+    const game=Sandbox.build(pieces);
     const pieceByKey=new Map(pieces.map(p=>[p.key,p]));
     let picker, paletteScene;
     const brushes={select:'选择单位查看属性，再点空格移动。',add:'连续点空格部署。',wall:'放置木箱路障，阻挡通行和射线。',
@@ -894,37 +925,50 @@ function sandboxModule(Arena) {
       download(`沙盒战报-${layout.seed}.txt`,lines.join('\n'),'text/plain');
     }
 
-    function renderScore() {
-      const counts={red:0,blue:0},teams={red:[],blue:[]};
-      labels=units().map(u=>{
-        teams[u.team].push(u);
-        return (u.team==='red'?'R':'B')+(++counts[u.team]);
-      });
+    function renderScore(patch) {
       const control=layout.mode==='control';
-      for (const key of ['red','blue']) {
-        const rows=teams[key], n=rows.filter(alive).length;
+      if (!patch || patch.amount || patch.gains) {
+        // 每队只维护一条计分栏，伤害和占点都保留已有节点。
+        const red={size:0,live:0,hp:0,total:0},blue={...red};
         const scale=!run && layout.rules.pulpHp ? 2 : 1;
-        const total=rows.reduce((sum,u)=>sum+u.maxHp,0)*scale;
-        const current=rows.reduce((sum,u)=>sum+hp(u),0)*scale;
-        const score=control ? `<em>${run?.battle.score[key] ?? 0} 分</em>` : '';
-        const node=$(key==='red'?'sbRed':'sbBlue');
-        const signature=[n,rows.length,total,current,score].join('/');
-        if (node.dataset.score===signature) continue;
-        node.dataset.score=signature;
-        node.innerHTML=`<div class="sb-row"><b>${TEAMS[key]}</b>${n}/${rows.length} ${score}
-          <span class="sb-flex"></span><small>HP ${current}/${total}</small></div>
-          <i style="--hp:${total ? current/total*100 : 0}%" aria-hidden="true"></i>`;
+        const rows=units();
+        if (!patch) labels.length=rows.length;
+        rows.forEach((u,i)=>{
+          const team=u.team==='red' ? red : blue;
+          team.size++;
+          if (alive(u)) team.live++;
+          team.hp+=hp(u)*scale;
+          team.total+=u.maxHp*scale;
+          if (!patch) labels[i]=(u.team==='red'?'R':'B')+team.size;
+        });
+        for (const key of ['red','blue']) {
+          const team=key==='red' ? red : blue;
+          const node=$(key==='red'?'sbRed':'sbBlue');
+          if (!node.firstElementChild) node.innerHTML=`<div class="sb-row"><b>${TEAMS[key]}</b><span></span><em></em>
+            <span class="sb-flex"></span><small></small></div><i aria-hidden="true"></i>`;
+          const row=node.firstElementChild;
+          writeText(row.querySelector('span'),team.live+'/'+team.size);
+          const score=row.querySelector('em');
+          if (score.hidden===control) score.hidden=!control;
+          writeText(score,control ? (run?.battle.score[key] ?? 0)+' 分' : '');
+          writeText(row.lastElementChild,`HP ${team.hp}/${team.total}`);
+          const percent=(team.total ? team.hp/team.total*100 : 0)+'%';
+          const bar=node.lastElementChild;
+          if (bar.style.getPropertyValue('--hp')!==percent) bar.style.setProperty('--hp',percent);
+        }
       }
       const win=run?.battle.winner;
       put('sbRound',win ? win==='draw'?'平局':TEAMS[win]+'获胜' :
         run ? `第 ${run.battle.round} 回合` : '布阵阶段');
       put('sbGoal',control ? '争夺据点 · 6 分' : '歼灭战 · 40 回合');
     }
-    function renderText(range,focus) {
-      const terrain=['路障 '+(layout.walls.join(' ') || '无'),'掩体 '+(layout.cover.join(' ') || '无')];
-      if (layout.mode==='control') terrain.push('据点 '+game.beacons.join(' '));
-      if (!run && layout.rules.pulpHp) terrain.push('开战后生命翻倍');
-      put('sbTerrain',terrain.join('　'));
+    function renderText(range,focus,patch) {
+      if (!patch) {
+        const terrain=['路障 '+(layout.walls.join(' ') || '无'),'掩体 '+(layout.cover.join(' ') || '无')];
+        if (layout.mode==='control') terrain.push('据点 '+game.beacons.join(' '));
+        if (!run && layout.rules.pulpHp) terrain.push('开战后生命翻倍');
+        put('sbTerrain',terrain.join('　'));
+      }
       const body=$('sbRows');
       // 每次只改变化的字段，保留表内键盘焦点和滚动位置。
       const rows=units();
@@ -933,6 +977,7 @@ function sandboxModule(Arena) {
         if (body.rows[0]?.cells.length===1) body.replaceChildren();
         while (body.rows.length>rows.length) body.deleteRow(-1);
         rows.forEach((u,i)=>{
+          if (patch && patch.actor!==i && patch.victim!==i) return;
           const row=body.rows[i] || body.insertRow();
           if (!row.cells.length) {
             row.insertCell().innerHTML=`<button data-unit="${i}"></button>`;
@@ -957,15 +1002,16 @@ function sandboxModule(Arena) {
       put('sbRanges',actor && alive(actor) ?
         `${labels[focus]} · 可达 ${range.walk.join(' ') || '无'}　射界内目标 ${foes.map(u=>u.cell).join(' ') || '无'}` : '');
     }
-    function renderField(event) {
+    function renderField(event,patch) {
       const focus=playing ? -1 : selected;
       const last=run?.events.at(-1);
       const range=focus<0 ? {walk:[],fire:[]} : game.preview(layout,focus,units());
       const graph=view==='graph';
       if (graph) {
-        map.paint({layout,units:units(),labels,selected:focus,range,last,describe});
+        const previous=patch && run.events.at(-2);
+        map.paint({layout,units:units(),labels,selected:focus,range,last,describe,previous});
         if (event) map.effect(event,units(),speed());
-      } else renderText(range,focus);
+      } else renderText(range,focus,patch);
       if (run) {
         $('sbNow').textContent=last ? `#${last.step}  ${eventText(last,true)}` : '已回到起点，可以下达指令或播放。';
       } else if (focus>=0 && tool!=='copy') {
@@ -980,6 +1026,45 @@ function sandboxModule(Arena) {
     function resetPickerScroll() {
       $('sbPanel').scrollTop=0;
       $('sbPalette').scrollTop=0;
+    }
+    // 所有卡名都可搜索和键盘聚焦。仅为可见按钮创建图层，留白尺寸由 CSS 保持。
+    let portraits, pressedCard;
+    function clearPalette() {
+      portraits?.disconnect();
+      portraits=pressedCard=null;
+      paletteView='';
+      $('sbPalette').replaceChildren();
+    }
+    function renderPalette() {
+      clearPalette();
+      paletteScene=layout.scene;
+      paletteView=view;
+      const list=$('sbPalette');
+      picker.render(pieces,layout.scene,u=>{
+        const {range,stride}=game.stats(u);
+        const stats=`射 ${range} · 步 ${stride}`;
+        const name=escapeHtml(cardTitle(u));
+        const title=[u.name,u.weapon.name,u.weapon.damage,'生命 '+u.maxHp,'敏捷 '+u.dex,'护甲 '+u.armor,'技能 '+u.skill+'%'].join(' · ');
+        return `<button data-piece="${u.key}" aria-pressed="false" title="${escapeHtml(title)}" aria-label="${name} ${stats}"><b data-stats="${stats}">${name}</b></button>`;
+      });
+      if (view!=='graph') return;
+      function reveal(button) {
+        const u=pieceByKey.get(button.dataset.piece);
+        button.insertAdjacentHTML('afterbegin',`<span class="portrait">${portraitArt(u.icon)}</span>`);
+      }
+      if (!window.IntersectionObserver) {
+        list.querySelectorAll('[data-piece]').forEach(reveal);
+        return;
+      }
+      portraits=new IntersectionObserver(entries=>{
+        for (const {target,isIntersecting} of entries) {
+          if (!target.isConnected) continue;
+          const picture=target.querySelector('.portrait');
+          if (!isIntersecting) picture?.remove();
+          else if (!picture) reveal(target);
+        }
+      });
+      for (const button of list.children) if (button.dataset.piece) portraits.observe(button);
     }
     function renderEditor() {
       $('sbScene').value=layout.scene;
@@ -997,15 +1082,16 @@ function sandboxModule(Arena) {
       });
       if (paletteView!==view || paletteScene!==layout.scene) {
         if (paletteScene!==layout.scene) resetPickerScroll();
-        paletteScene=layout.scene;
-        paletteView=view;
-        picker.render(pieces,layout.scene,u=>`<button data-piece="${u.key}"
-          title="${escapeHtml([u.name, u.weapon.name, u.weapon.damage, '生命 '+u.maxHp, '敏捷 '+u.dex, '护甲 '+u.armor, '技能 '+u.skill+'%'].join(' · '))}">
-          ${view==='graph'?`<span class="portrait">${portraitArt(u.icon)}</span>`:''}
-          <span><b>${cardTitle(u)}</b><small>射 ${u.range} · 步 ${u.stride}</small></span></button>`);
+        renderPalette();
       }
-      $('sbPalette').className='custom-scroll '+side;
-      on('[data-piece]',b=>pressed(b,tool==='add' && b.dataset.piece===piece));
+      const list=$('sbPalette');
+      list.className='custom-scroll '+side;
+      const currentButton=tool==='add' ? list.querySelector(`[data-piece="${piece}"]`) : null;
+      if (pressedCard!==currentButton) {
+        if (pressedCard) pressed(pressedCard,false);
+        if (currentButton) pressed(currentButton,true);
+        pressedCard=currentButton;
+      }
       on('[data-tool]',b=>pressed(b,b.dataset.tool===tool));
       on('[data-side]',b=>pressed(b,b.dataset.side===side));
       const u=layout.units[selected];
@@ -1022,7 +1108,7 @@ function sandboxModule(Arena) {
       }
       inspector=u;
     }
-    function renderOrders() {
+    function renderOrders(patch) {
       const list=units();
       const live=list.filter(alive);
       const actor=live.find(u=>u.slot===selected) || live[0];
@@ -1041,9 +1127,11 @@ function sandboxModule(Arena) {
         if (el.length>choices.length) el.length=choices.length;
         if (el.value!==previous && choices.some(u=>String(u.slot)===previous)) el.value=previous;
       }
-      populate($('sbActor'),live);
-      if ($('sbActor').value!==String(actor.slot)) $('sbActor').value=actor.slot;
-      populate($('sbTarget'),live.filter(u=>u.team!==actor.team));
+      if (!patch || patch.path) {
+        populate($('sbActor'),live);
+        if ($('sbActor').value!==String(actor.slot)) $('sbActor').value=actor.slot;
+        populate($('sbTarget'),live.filter(u=>u.team!==actor.team));
+      }
       const detail=[`HP ${actor.hp}/${actor.maxHp}`,`甲 ${actor.armor}`,`技能 ${actor.skill}%`];
       if (actor.ammo!=null) detail.push(`弹 ${actor.ammo}/${actor.maxAmmo}`);
       if (actor.san!=null) detail.push(`SAN ${actor.san}`);
@@ -1056,7 +1144,7 @@ function sandboxModule(Arena) {
       put('sbOrderCount',playing?'选择单位暂停':`指令 ${run.orderCount}`);
       show('sbBranch',run.limit!==step());
     }
-    function renderHistory() {
+    function renderHistory(patch) {
       const gameState=run.battle;
       const done=!!gameState.winner;
       show('sbReport',done);
@@ -1065,7 +1153,7 @@ function sandboxModule(Arena) {
         $('sbResult').textContent=verdict();
         $('sbStats').innerHTML=units().map((u,i)=>`<button class="${u.team}" data-unit="${i}" title="${escapeHtml(caption(i))} · 命中 ${u.hits}/${u.checks} · HP ${u.hp}/${u.maxHp}">
           <b>${escapeHtml(caption(i))}</b><small>伤害 ${u.totalDamageDealt} · 击倒 ${u.kills}</small></button>`).join('');
-      } else renderOrders();
+      } else renderOrders(patch);
       const log=$('sbLog');
       const last=run.events.at(-1);
       if (lastRow===last && last) return;
@@ -1127,11 +1215,15 @@ function sandboxModule(Arena) {
     }
     function render(event=null) {
       if (!event || $('sbTimeline').hidden) renderControls();
-      renderScore();
-      if (run) renderHistory();
+      // 连续行动通常只改动出手者和受伤者。减员会影响集火，
+      // 回放中的指令可改动其他单位，选中时还要重算射界，这些情况均完整核对。
+      const patch=event && lastRow && lastRow===run.events.at(-2) && selected<0 &&
+        !event.killed && run.orders[run.orderCount-1]?.step!==event.step ? event : null;
+      renderScore(patch);
+      if (run) renderHistory(patch);
       else renderEditor();
       renderPlayback();
-      renderField(event);
+      renderField(event,patch);
     }
 
     function chooseTool(next) {
@@ -1290,8 +1382,7 @@ function sandboxModule(Arena) {
       selected=-1;
       inspector=null;
       lastRow=null;
-      paletteView='';
-      paintCards($('sbPalette'));
+      clearPalette();
       $('sbOrder').value='move';
       $('sbOrderCell').value='';
       $('sbPanel').scrollTop=0;
@@ -1363,6 +1454,7 @@ function sandboxModule(Arena) {
       if (!pending) return;
       revision++;
       ({layout,run}=pending);
+      if (run) clearPalette();
       setPending(null);
       seedDraft=String(layout.seed);
       before.length=after.length=0;
@@ -1391,8 +1483,7 @@ function sandboxModule(Arena) {
         releaseAudio();
         map.clear();
         drag=null;
-        paintCards($('sbPalette'));
-        paletteView='';
+        if (run) clearPalette();
       } else {
         if (playing && speed()<=2) ensureAudio();
         $('sbRows').replaceChildren();
@@ -1620,9 +1711,8 @@ function sandboxModule(Arena) {
       cancelDrag();
       releaseAudio();
       map.clear();
-      paintCards($('sbPalette'));
+      clearPalette();
       map=pending=lastRow=inspector=picker=null;
-      paletteView='';
       dialog.replaceChildren();
       document.documentElement.classList.remove('sb-front');
       if (sandboxRoute()) route('');

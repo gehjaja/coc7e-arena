@@ -505,7 +505,7 @@ function arenaModule(Arena) {
         let x0=stageW,y0=stageH,x1=0,y1=0;
         for (const e of this.effects) {
           const r=e.type==='ring' ? e.maxR+32 : e.type==='particle' ? 20 :
-            e.type==='lock' || e.type==='tracer' ? 32 : e.type==='muzzle' ? 76 : 60;
+            e.type==='lock' || e.type==='tracer' ? 32 : e.type==='muzzle' ? e.size*1.25+30 : 60;
           const ax=e.x1 ?? e.x, ay=e.y1 ?? e.y, bx=e.x2 ?? ax, by=e.y2 ?? ay;
           x0=Math.min(x0,ax-r,bx-r);
           y0=Math.min(y0,ay-r,by-r);
@@ -518,8 +518,8 @@ function arenaModule(Arena) {
         x1=Math.min(stageW,x1);
         y1=Math.min(clipBottom,y1);
         if (x1<=x0 || y1<=y0) return false;
-        // 按 128 像素分档并留出运动余量，避免粒子每动一帧就重分配。
-        const extent=n=>Math.max(128,Math.ceil((n+32)/128)*128);
+        // 按 64 像素分档，给粒子留出移动余量，避免为短弹道和余焰占用大块空白。
+        const extent=n=>Math.max(128,Math.ceil((n+32)/64)*64);
         const w=Math.min(stageW,extent(x1-x0)),h=Math.min(clipBottom-clipTop,extent(y1-y0));
         if (!this.fitNext && x0>=this.left && y0>=this.top && x1<=this.left+this.w && y1<=this.top+this.h
             && this.w*this.h<=w*h*4) return true;
@@ -574,7 +574,8 @@ function arenaModule(Arena) {
           clearTimeout(this.releaseTimer);
           this.resize();
           this.lastTs = performance.now();
-          this.rafId = requestAnimationFrame((ts) => this.tick(ts));
+          this.frame ??= ts=>this.tick(ts);
+          this.rafId = requestAnimationFrame(this.frame);
         }
       },
 
@@ -751,7 +752,7 @@ function arenaModule(Arena) {
         this.lastTs = ts;
         const ctx = this.ctx;
         // 先更新位置，再决定画布范围。onDone 新加的特效也会在本帧进入循环。
-        let count=0;
+        let count=0, fast=state.speed>1;
         for (const e of this.effects) {
           e.t += dt;
           if (e.t >= e.dur) {
@@ -763,16 +764,23 @@ function arenaModule(Arena) {
             e.x += e.vx * dt;
             e.y += e.vy * dt;
           }
+          if (e.type==='lightning' || (e.type==='tracer' && e.t<e.dur*.8)) fast=true;
           this.effects[count++]=e;
         }
         this.effects.length=count;
-        if (count && this.scrolled) this.resize();
+        // 仍按每帧更新物理和命中时间。飞行弹道、电光及加速播放按 60 Hz 绘制，
+        // 低速准星和余焰按 30 Hz 绘制。滚动、调整尺寸及清空时立即重绘。
+        if (count) {
+          this.rafId=requestAnimationFrame(this.frame);
+          if (this.scrolled) this.resize();
+          const interval=1000/(fast ? 60 : 30);
+          if (!this.fitNext && ts-this.lastPaint<interval-.5) return;
+          this.lastPaint=this.fitNext || ts-this.lastPaint>=2*interval ? ts : this.lastPaint+interval;
+        }
         const visible=count && this.fit();
         if (this.w) ctx.clearRect(this.left,this.top,this.w,this.h);
         if (visible) for (const e of this.effects) if (e.t>=0) this.drawEffect(ctx,e,e.t/e.dur);
-        if (this.effects.length > 0) {
-          this.rafId = requestAnimationFrame((t2) => this.tick(t2));
-        } else {
+        if (!count) {
           this.rafId = 0;
           // 相邻行动复用缓冲区。停播后将画布归零，避免长时间持有像素内存。
           this.releaseTimer = setTimeout(()=>this.clear(),1100);
@@ -856,18 +864,17 @@ function arenaModule(Arena) {
         } else if (e.type === 'lightning') {
           ctx.globalAlpha = 1 - p;
           const segs = 10;
-          const pts = [];
-          for (let i = 0; i <= segs; i++) {
+          ctx.beginPath();
+          ctx.moveTo(e.x1, e.y1);
+          for (let i = 1; i <= segs; i++) {
             const f = i / segs;
-            const jitter = (i === 0 || i === segs) ? 0 : (Math.random() - 0.5) * 28;
-            pts.push({ x: e.x1 + (e.x2 - e.x1) * f, y: e.y1 + (e.y2 - e.y1) * f + jitter });
+            const jitter = i === segs ? 0 : (Math.random() - 0.5) * 28;
+            ctx.lineTo(e.x1 + (e.x2 - e.x1) * f, e.y1 + (e.y2 - e.y1) * f + jitter);
           }
           ctx.strokeStyle = e.color;
           ctx.lineWidth = 4.5;
           ctx.shadowColor = e.color;
           ctx.shadowBlur = 14;
-          ctx.beginPath();
-          pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
           ctx.stroke();
           ctx.strokeStyle = e.core;
           ctx.lineWidth = 1.6;
@@ -978,12 +985,14 @@ function arenaModule(Arena) {
       els.sourceBadgeText.textContent = weapons.length;
       const description = `${label} · ${weapons.length} 件武器`;
       els.btnOpenData.title = description;
-      els.dataDialogStatus.textContent = description;
       els.sourceCaption.dataset.mode = mode;
       els.sourceCaption.textContent = description;
       console.info(`[CoC 7e 模拟器] 当前武器数据源: ${label} (mode=${mode}, 共 ${weapons.length} 条记录)`);
-      els.dataTableSearch.value = '';
-      if (els.dataDialog.open) renderDataPreviewTable();
+      if (els.dataDialog) {
+        els.dataDialogStatus.textContent=description;
+        els.dataTableSearch.value='';
+        if (els.dataDialog.open) renderDataPreviewTable();
+      }
     }
 
     async function changeSource(load, mode, label) {
@@ -1043,6 +1052,7 @@ function arenaModule(Arena) {
     }
     function openDeployment(team) {
       if (active()) return;
+      mountDeployDialog();
       deployTeam = team;
       deployCards = getPresetDefinitions();
       // 首次部署会将剧本改成自定义，本次选卡期间仍保持原主题在前。
@@ -1157,6 +1167,7 @@ function arenaModule(Arena) {
         notify(`战场最多容纳 ${Arena.MAX_UNITS} 个单位`);
         return;
       }
+      mountUnitDialog();
       editing = index;
       const u = state.roster[editing];
       els.unitForm.reset();
@@ -1808,6 +1819,7 @@ function arenaModule(Arena) {
       }
     }
     function openArchive() {
+      mountArchiveDialog();
       els.setupName.value = state.name;
       els.archiveMsg.textContent = '';
       els.exportSetup.disabled = els.saveSetup.disabled = !state.roster.length;
@@ -1880,6 +1892,7 @@ function arenaModule(Arena) {
       </table>`;
     }
     function showSummary() {
+      mountSummaryDialog();
       els.finalScore.textContent = `${els.victoryText.textContent} · 种子 ${state.battle.seed ?? '实时随机'}`;
       els.scoreSummary.innerHTML = scoreTable(['剩余 HP','命中 / 检定','输出','击杀'], u =>
         [u.hp, `${u.hits} / ${u.checks}`,u.totalDamageDealt,u.kills]);
@@ -1931,6 +1944,7 @@ function arenaModule(Arena) {
         return;
       }
       lab = comparison = null;
+      mountAnalysisDialog();
       updateBaseline();
       els.firstSeed.textContent = `起始种子 ${labSeed}`;
       els.labHint.textContent = state.record?.orders.length ? '分析由双方策略自动选敌，不沿用回放中的单次改选。'+labHelp : labHelp;
@@ -2130,6 +2144,7 @@ function arenaModule(Arena) {
       els.galleryTitle.focus({preventScroll:true});
     }
     function openGallery(mode = libraryMode) {
+      mountRecordDialog();
       ++filmRequest;
       film = null;
       libraryMode = mode;
@@ -2389,6 +2404,7 @@ function arenaModule(Arena) {
     }
 
     function openFilm(record, mission = null, startStep = null, trial = null) {
+      mountRecordDialog();
       ++filmRequest;
       film = {record,mission,trial,...Replay.inspect(record)};
       const {frames} = film;
@@ -2431,117 +2447,26 @@ function arenaModule(Arena) {
         openFilm(branch,mission,step,{source:record,step});
       } catch (error) { filmMessage(error.message,true); }
     }
-    function bindArenaControls() {
-      els.btnSandbox.addEventListener('click',()=>openSandbox());
-      window.addEventListener('storage',event=>{
-        if (event.key === FILM_KEY || event.key === null) {
-          savedFilms = null;
-          if (els.recordDialog.open && film) updateStar();
-          else if (els.recordDialog.open && libraryMode === 'history') renderLibrary();
-        }
-        if (solved && (event.key === PROGRESS_KEY || event.key === null)) {
-          if (event.newValue === null) solved.clear();
-          for (const id of readProgress()) solved.add(id);
-          if (els.recordDialog.open && !film && libraryMode === 'missions') renderMissions();
+    /* 这些列表都由数据重新生成。close 是异步事件，快速重开时保留新内容。 */
+    function clearOnClose(dialog,...lists) {
+      dialog.addEventListener('close',()=>{
+        if (!dialog.open) for (const list of lists) {
+          releaseObserver(list);
+          list.replaceChildren();
         }
       });
+    }
 
+    function bindArenaControls() {
+      els.btnSandbox.addEventListener('click',()=>openSandbox());
       els.btnHistory.addEventListener('click',()=>openGallery('history'));
       els.btnChallenges.addEventListener('click',()=>openGallery('missions'));
       els.btnReview.addEventListener('click',()=>{
         libraryMode = 'history';
         openFilm(state.record);
       });
-      els.filmBack.addEventListener('click',()=>openGallery());
-      els.showHistory.addEventListener('click',()=>openGallery('history'));
-      els.showMissions.addEventListener('click',()=>openGallery('missions'));
-      els.recordDialog.addEventListener('close',()=>{
-        if (els.recordDialog.open) return;
-        filmRequest++;
-        film=null;
-      });
-      els.filmFile.addEventListener('change',importFilm);
-      els.filmImport.addEventListener('click',()=>els.filmFile.click());
-      els.filmExport.addEventListener('click',exportFilm);
-      els.filmStar.addEventListener('click',toggleFavorite);
-      els.filmLibrary.addEventListener('click',event=>{
-        const btn = event.target.closest('[data-film]');
-        if (!btn) return;
-        try {
-          const collection = els.savedFilms.contains(btn) ? getFavorites() : recentFilms;
-          const target = collection[Number(btn.dataset.film)];
-          if (!target) return renderLibrary();
-          openFilm(target);
-        } catch {
-          renderLibrary();
-          filmMessage('本机收藏读取失败，请检查浏览器存储或使用导入/导出回放文件。',true);
-        }
-      });
-      els.missionList.addEventListener('click',event=>{
-        const button = event.target.closest('[data-mission]');
-        if (button) openMission(missions.find(m=>m.id===button.dataset.mission));
-      });
-      els.hintToggle.addEventListener('click',()=>{
-        els.missionClue.hidden = !els.missionClue.hidden;
-        els.hintToggle.setAttribute('aria-expanded',String(!els.missionClue.hidden));
-        els.hintToggle.textContent = els.missionClue.hidden ? '查看提示' : '收起提示';
-      });
-      els.lifeGraph.addEventListener('click',event=>{
-        const rect = els.lifeGraph.getBoundingClientRect();
-        const count = film.frames.length;
-        const step = Math.round((event.clientX-rect.left)*count/rect.width);
-        chooseStep(Math.min(count,Math.max(1,step)));
-      });
-      els.filmPrev.addEventListener('click',()=>chooseStep(film.step-1));
-      els.filmNext.addEventListener('click',()=>chooseStep(film.step+1));
-      els.filmStep.addEventListener('input',()=>chooseStep(els.filmStep.valueAsNumber));
-      els.filmFilter.addEventListener('change',updateList);
-      els.filmActions.addEventListener('click',event=>{
-        const b = event.target.closest('button');
-        if (!b) return;
-        if (b.dataset.page) {
-          film.offset += Number(b.dataset.page)*framePageSize;
-          listFrames();
-        } else chooseStep(Number(b.dataset.filmStep));
-      });
-      els.targetList.addEventListener('click',event=>{
-        const b = event.target.closest('[data-target-slot]');
-        if (!b || b.disabled) return;
-        film.target = Number(b.dataset.targetSlot);
-        els.targetList.querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',String(btn===b)));
-        els.tryTarget.disabled = false;
-        els.tryTarget.scrollIntoView({block:'nearest'});
-      });
-      els.tryTarget.addEventListener('click',tryChange);
-      els.retryChange.addEventListener('click',()=>openFilm(film.trial.source,film.mission,film.trial.step));
-      els.adoptChange.addEventListener('click',()=>openFilm(film.record,null,film.step));
-      els.nextMission.addEventListener('click',()=>{
-        const next = missions[missions.indexOf(film.mission)+1];
-        if (next) openMission(next);
-        else openGallery('missions');
-      });
-      els.filmStart.addEventListener('click',()=>playFilm(1));
-      els.filmJump.addEventListener('click',()=>playFilm(film.step));
-
-      /* 这些列表都由数据重新生成。close 是异步事件，快速重开时保留新内容。 */
-      function clearOnClose(dialog,...lists) {
-        dialog.addEventListener('close',()=>{
-          if (!dialog.open) for (const list of lists) {
-            releaseObserver(list);
-            list.replaceChildren();
-          }
-        });
-      }
-      clearOnClose(els.unitDialog,els.ufWeaponCat,els.ufWeaponSelect,els.ufWeaponSpec,els.palette);
-      clearOnClose(els.deployDialog,els.deployOptions);
-      clearOnClose(els.archiveDialog,els.savedSetups);
-      clearOnClose(els.summaryDialog,els.scoreSummary);
-      clearOnClose(els.recordDialog,els.savedFilms,els.recentList,els.missionList,els.filmActions,
-        els.shotDetail,els.fateList,els.targetList);
-      clearOnClose(els.analysisDialog,els.unitResults,els.sampleList,els.rangeResults);
 
       /* 控件与快捷操作 */
-      document.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click',() => b.closest('dialog').close()));
       els.btnStart.addEventListener('click',()=>play('auto'));
       els.btnPause.addEventListener('click',pauseOrResume);
       els.btnStep.addEventListener('click',()=>play('step'));
@@ -2552,6 +2477,7 @@ function arenaModule(Arena) {
       els.btnSummary.addEventListener('click',showSummary);
       els.btnRules.addEventListener('click',() => {
         if (active() && !state.paused) pauseOrResume();
+        if (!els.rulesDialog) insert(rulesMarkup());
         els.rulesDialog.showModal();
       });
       for (const button of [els.btnSound,els.expSound]) button.addEventListener('click',() => {
@@ -2592,16 +2518,6 @@ function arenaModule(Arena) {
 
       els.btnAddRed.addEventListener('click',()=>openDeployment('red'));
       els.btnAddBlue.addEventListener('click',()=>openDeployment('blue'));
-      deployPicker=cardFilter('deploy',els.deployFilter,els.deployOptions,renderDeployOptions);
-      els.deployDialog.addEventListener('close',()=>{ if (!els.deployDialog.open) deployCards=null; });
-      els.deployOptions.addEventListener('click',e=>{
-        const b = e.target.closest('[data-preset]');
-        if (b) deployPreset(Number(b.dataset.preset));
-      });
-      els.newForTeam.addEventListener('click',() => {
-        els.deployDialog.close();
-        openUnitModal(-1,deployTeam);
-      });
 
       function syncOptionsUI() {
         document.querySelectorAll('[data-red-dice]').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.redDice) === state.rules.redDice)));
@@ -2614,6 +2530,10 @@ function arenaModule(Arena) {
       }
       function openOptions() {
         if (active()) return;
+        if (!els.optionsDialog) {
+          insert(optionsMarkup());
+          bindOptions();
+        }
         syncOptionsUI();
         els.optionsDialog.showModal();
       }
@@ -2637,7 +2557,7 @@ function arenaModule(Arena) {
           name:`随机大乱斗 ${perSide}v${perSide}`, units,
           tactics:{...state.tactics}, distance:state.distance, seed:readSeed(), rules:state.rules
         }, 'custom');
-        if (els.optionsDialog.open) els.optionsDialog.close();
+        if (els.optionsDialog?.open) els.optionsDialog.close();
         notify(`已生成 ${perSide}v${perSide} 随机大乱斗阵容`);
       }
       function quickMirror() {
@@ -2662,7 +2582,7 @@ function arenaModule(Arena) {
           name:'镜像对决', units,
           tactics:{...state.tactics}, distance:state.distance, seed:readSeed(), rules:state.rules
         }, 'custom');
-        if (els.optionsDialog.open) els.optionsDialog.close();
+        if (els.optionsDialog?.open) els.optionsDialog.close();
         notify(`已生成 ${source.length}v${source.length} 镜像对决阵容`);
       }
       function quickSwap() {
@@ -2672,27 +2592,29 @@ function arenaModule(Arena) {
         state.rules = Arena.readRules({...state.rules, redDice:state.rules.blueDice, blueDice:state.rules.redDice});
         syncOptionsUI();
         rosterChanged('已互换红蓝阵营、策略与奖惩骰。');
-        if (els.optionsDialog.open) els.optionsDialog.close();
+        if (els.optionsDialog?.open) els.optionsDialog.close();
         notify('已互换红蓝双方阵营');
       }
 
       els.btnOptions.addEventListener('click', openOptions);
-      document.querySelectorAll('[data-red-dice]').forEach(b => b.addEventListener('click', () => {
-        const val = Number(b.dataset.redDice);
-        if (val !== state.rules.redDice) updateRules({redDice:val}, `红方检定调整为${diceModLabel(val)}。`);
-      }));
-      document.querySelectorAll('[data-blue-dice]').forEach(b => b.addEventListener('click', () => {
-        const val = Number(b.dataset.blueDice);
-        if (val !== state.rules.blueDice) updateRules({blueDice:val}, `蓝方检定调整为${diceModLabel(val)}。`);
-      }));
-      els.ruleDodge.addEventListener('change', () => updateRules({dodge:els.ruleDodge.checked}, `CoC 7e 闪避对抗已${els.ruleDodge.checked ? '开启' : '关闭'}。`));
-      els.ruleWoundStun.addEventListener('change', () => updateRules({majorWoundStun:els.ruleWoundStun.checked}, `重伤休克检定已${els.ruleWoundStun.checked ? '开启' : '关闭'}。`));
-      els.rulePulpHp.addEventListener('change', () => updateRules({pulpHp:els.rulePulpHp.checked}, `低俗克苏鲁双倍生命已${els.rulePulpHp.checked ? '开启' : '关闭'}。`));
-      els.btnResetRules.addEventListener('click', () => updateRules({...Arena.DEFAULT_RULES}, '已恢复标准 CoC 7e 规则。'));
-      els.btnQuickBrawl3.addEventListener('click', () => quickRandomBrawl(3));
-      els.btnQuickBrawl5.addEventListener('click', () => quickRandomBrawl(5));
-      els.btnQuickMirror.addEventListener('click', quickMirror);
-      els.btnQuickSwap.addEventListener('click', quickSwap);
+      function bindOptions() {
+        document.querySelectorAll('[data-red-dice]').forEach(b => b.addEventListener('click', () => {
+          const val = Number(b.dataset.redDice);
+          if (val !== state.rules.redDice) updateRules({redDice:val}, `红方检定调整为${diceModLabel(val)}。`);
+        }));
+        document.querySelectorAll('[data-blue-dice]').forEach(b => b.addEventListener('click', () => {
+          const val = Number(b.dataset.blueDice);
+          if (val !== state.rules.blueDice) updateRules({blueDice:val}, `蓝方检定调整为${diceModLabel(val)}。`);
+        }));
+        els.ruleDodge.addEventListener('change', () => updateRules({dodge:els.ruleDodge.checked}, `CoC 7e 闪避对抗已${els.ruleDodge.checked ? '开启' : '关闭'}。`));
+        els.ruleWoundStun.addEventListener('change', () => updateRules({majorWoundStun:els.ruleWoundStun.checked}, `重伤休克检定已${els.ruleWoundStun.checked ? '开启' : '关闭'}。`));
+        els.rulePulpHp.addEventListener('change', () => updateRules({pulpHp:els.rulePulpHp.checked}, `低俗克苏鲁双倍生命已${els.rulePulpHp.checked ? '开启' : '关闭'}。`));
+        els.btnResetRules.addEventListener('click', () => updateRules({...Arena.DEFAULT_RULES}, '已恢复标准 CoC 7e 规则。'));
+        els.btnQuickBrawl3.addEventListener('click', () => quickRandomBrawl(3));
+        els.btnQuickBrawl5.addEventListener('click', () => quickRandomBrawl(5));
+        els.btnQuickMirror.addEventListener('click', quickMirror);
+        els.btnQuickSwap.addEventListener('click', quickSwap);
+      }
       els.btnFooterRandom.addEventListener('click', () => quickRandomBrawl(3));
       els.btnFooterMirror.addEventListener('click', quickMirror);
 
@@ -2721,47 +2643,11 @@ function arenaModule(Arena) {
       });
 
       els.btnNewUnit.addEventListener('click',()=>openUnitModal());
-      els.ufWeaponCat.addEventListener('change',()=>refreshWeaponSelectOptions());
-      els.ufWeaponSearch.addEventListener('input',()=>refreshWeaponSelectOptions());
-      els.ufWeaponSelect.addEventListener('change',renderSelectedWeaponSpec);
-      els.customWeaponFields.addEventListener('input',renderSelectedWeaponSpec);
-      els.unitForm.addEventListener('submit',submitUnit);
-      els.unitForm.addEventListener('input',()=>{ els.unitError.textContent = ''; });
-      els.palette.addEventListener('click',event=>{
-        const option = event.target.closest('[data-emoji]');
-        if (option) {
-          els.ufIcon.value = option.dataset.emoji;
-          syncPalette();
-        }
-      });
-      els.ufIcon.addEventListener('input',syncPalette);
-
       els.btnOpenData.addEventListener('click',()=>{
+        mountDataDialog();
         renderDataPreviewTable(weaponPage);
         els.dataDialog.showModal();
       });
-      els.dataDialog.addEventListener('close',()=>{
-        sourceRequest++;
-        els.dataOpMsg.textContent = '';
-        if (!els.dataDialog.open) els.dataTableBody.replaceChildren();
-      });
-      els.dataTableSearch.addEventListener('input',()=>renderDataPreviewTable());
-      els.dataPrev.addEventListener('click',()=>renderDataPreviewTable(weaponPage-1));
-      els.dataNext.addEventListener('click',()=>renderDataPreviewTable(weaponPage+1));
-      els.btnUseDriveNative.addEventListener('click',()=>changeSource(()=>DRIVE_NATIVE_WEAPONS,'drive','Drive 原生数据'));
-      els.btnUseFallback.addEventListener('click',()=>changeSource(()=>FALLBACK_WEAPONS,'fallback','兜底内置数据'));
-      els.btnTryFetchDrive.addEventListener('click',()=>changeSource(async()=>{
-        const res = await fetch(`https://drive.google.com/uc?export=download&id=${DRIVE_FILE_ID}`);
-        if (!res.ok) throw new Error(`云盘请求失败 HTTP ${res.status}`);
-        return parseJSON(await res.text());
-      },'online','Drive 在线拉取'));
-      els.jsonFileInput.addEventListener('change',()=>{
-        const file = els.jsonFileInput.files[0];
-        els.jsonFileInput.value = '';
-        if (file) changeSource(()=>readFile(file),'local',file.name);
-      });
-      els.btnParsePaste.addEventListener('click',()=>changeSource(()=>parseJSON(els.jsonPasteArea.value),'paste','粘贴数据'));
-
       els.reviewStep.addEventListener('input',()=>{ els.reviewIndex.textContent = `${els.reviewStep.value} / ${state.furthest}`; });
       els.reviewStep.addEventListener('change',()=>seek(els.reviewStep.valueAsNumber));
       els.prevReview.addEventListener('click',()=>seek(state.step - 1));
@@ -2770,36 +2656,7 @@ function arenaModule(Arena) {
       els.btnClearLog.addEventListener('click',()=>{ screenFrom = logLines.length; renderLog(); });
       els.btnExportLog.addEventListener('click',exportLog);
       els.btnArchive.addEventListener('click',openArchive);
-      els.archiveDialog.addEventListener('close',()=>{ archiveRequest++; });
-      els.saveSetup.addEventListener('click',()=>saveSetup(false));
-      els.exportSetup.addEventListener('click',()=>saveSetup(true));
-      els.chooseSetup.addEventListener('click',()=>els.importSetup.click());
-      els.importSetup.addEventListener('change',importSetup);
-      els.savedSetups.addEventListener('click',handleSavedClick);
       els.btnAnalysis.addEventListener('click',openAnalysis);
-      els.runAnalysis.addEventListener('click',runAnalysis);
-      els.sampleSize.addEventListener('change',()=>{
-        els.labResults.hidden = true;
-        els.labHint.textContent = labHelp;
-      });
-      els.analysisDialog.addEventListener('close',()=>{
-        if (els.analysisDialog.open) return;
-        stopAnalysis();
-        lab=comparison=null;
-      });
-      els.pinBaseline.addEventListener('click',pinBaseline);
-      els.clearBaseline.addEventListener('click',clearBaseline);
-      els.exportAnalysis.addEventListener('click',exportAnalysis);
-      els.rangeResults.addEventListener('click',event=>{
-        const row = event.target.closest('[data-result-distance]');
-        if (row) renderAnalysis(row.dataset.resultDistance);
-      });
-      els.sampleList.addEventListener('click',event=>{
-        const b = event.target.closest('[data-sample-seed]');
-        if (!b) return;
-        els.analysisDialog.close();
-        replay(Number(b.dataset.sampleSeed), b.dataset.range);
-      });
     }
 
     /* 雾港远征独立运行，只有主动载入单场回放才交给主战场。 */
@@ -3376,9 +3233,725 @@ function arenaModule(Arena) {
       badge();
     }
 
-    // 本地静态模板，容器只挂载一次。
-    const template = document.createElement('template');
-    template.innerHTML = `
+    function mountRecordDialog() {
+      if (els.recordDialog) return;
+      insert(`
+  <dialog id="recordDialog" aria-labelledby="galleryTitle" closedby="any">
+    <div class="dialog-head">
+      <div class="gallery-caption">
+        <button class="icon-btn" id="filmBack" title="返回列表" aria-label="返回列表" hidden><svg class="ic"><use href="#i-left"/></svg></button>
+        <h2 id="galleryTitle" tabindex="-1">战局回放</h2>
+      </div>
+      <div class="seg" id="galleryTabs" role="group" aria-label="查看内容">
+        <button id="showHistory" aria-pressed="true">战局回放</button>
+        <button id="showMissions" aria-pressed="false">逆转挑战</button>
+      </div>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div id="filmMessage" role="status"></div>
+      <section id="filmLibrary">
+        <div class="shelf-head">
+          <div><h3>最近战局</h3><span class="hint-dim">本页保留最近 12 局。收藏后可在本机再次打开。</span></div>
+          <button class="btn accent" id="filmImport"><svg class="ic"><use href="#i-import"/></svg>导入回放</button>
+          <input type="file" id="filmFile" accept=".json,application/json" hidden />
+        </div>
+        <div id="recentList" class="film-list custom-scroll"></div>
+        <div class="shelf-head">
+          <h3>本机收藏</h3><span class="hint-dim">打开回放后可取消收藏</span>
+        </div>
+        <div id="savedFilms" class="film-list custom-scroll"></div>
+        <p class="fine-print">回放文件包含初始阵容、固定种子或实时投骰记录，以及所有改选指令。打开回顾不会改变场上的阵容。</p>
+      </section>
+      <section id="missionLibrary" hidden>
+        <div class="shelf-head">
+          <div><h3>一次改选，扭转败局</h3><span class="hint-dim">从红方命中过的行动中挑一次，改变它的目标。每关只有一种解法，可以反复尝试。</span></div>
+          <strong id="missionCount"></strong>
+        </div>
+        <div id="missionList"></div>
+        <p class="fine-print">进阶关还需保护指定队员。挑战使用内置装备和固定种子，通关进度保存在本机。</p>
+      </section>
+      <section id="filmView" hidden>
+        <div class="film-head">
+          <div>
+            <h3 id="filmTitle"></h3>
+            <div id="filmMeta"></div>
+          </div>
+          <div class="tools">
+            <button type="button" id="filmStar" class="btn plain" aria-pressed="false"></button>
+            <button type="button" id="filmExport" class="btn"><svg class="ic"><use href="#i-down"/></svg>导出回放</button>
+          </div>
+        </div>
+        <div id="missionPanel" hidden>
+          <div class="mission-content">
+            <strong id="missionGoal"></strong>
+            <p id="missionStory"></p>
+          </div>
+          <button class="btn" id="hintToggle" aria-expanded="false" aria-controls="missionClue">查看提示</button>
+          <p id="missionClue" hidden></p>
+        </div>
+        <div id="changePanel" hidden>
+          <div role="status"><strong id="changeTitle"></strong><p id="changeSummary"></p></div>
+          <div class="tools">
+            <button id="retryChange" class="btn">回到原局</button>
+            <button id="adoptChange" class="btn accent">继续改选</button>
+            <button id="nextMission" class="btn btn-go">下一关</button>
+          </div>
+        </div>
+        <div class="plot-wrap">
+          <div class="plot-caption">
+            <strong>双方剩余生命</strong>
+            <span id="plotRed" class="red"></span><span id="plotBlue" class="blue"></span>
+            <span id="filmRound"></span><output for="filmStep" id="filmIndex"></output>
+          </div>
+          <div class="plot-body">
+            <div class="scale-labels" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+            <div id="lifeGraph" title="点击曲线定位行动">
+              <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="fillRed" x2="0" y2="1"><stop stop-color="#ff7568" stop-opacity=".13"/><stop offset="1" stop-color="#ff7568" stop-opacity=".01"/></linearGradient>
+                  <linearGradient id="fillBlue" x2="0" y2="1"><stop stop-color="#69b9fa" stop-opacity=".14"/><stop offset="1" stop-color="#69b9fa" stop-opacity=".01"/></linearGradient>
+                </defs>
+                <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#35383e" vector-effect="non-scaling-stroke"/>
+                <path id="areaRed" fill="url(#fillRed)"/><path id="areaBlue" fill="url(#fillBlue)"/>
+                <path id="curveRed" stroke="var(--red-team)" fill="none" vector-effect="non-scaling-stroke"/>
+                <path id="curveBlue" stroke="var(--blue-team)" fill="none" vector-effect="non-scaling-stroke"/>
+              </svg>
+              <div id="graphCursor"><i class="red"></i><i class="blue"></i></div>
+            </div>
+          </div>
+          <div class="scrubber">
+            <button class="icon-btn" id="filmPrev" aria-label="上一步"><svg class="ic"><use href="#i-step"/></svg></button>
+            <div id="filmRail">
+              <input id="filmStep" type="range" min="1" max="1" value="1" aria-label="回顾行动" />
+            </div>
+            <button class="icon-btn" id="filmNext" aria-label="下一步"><svg class="ic"><use href="#i-step"/></svg></button>
+          </div>
+        </div>
+        <div class="film-grid">
+          <section class="event-picker">
+            <div class="picker-head">
+              <h3 id="actionTitle">行动</h3>
+              <select id="filmFilter" aria-label="选择行动类型">
+                <option value="choice">可以改选</option><option value="death">阵亡</option>
+                <option value="highlight">关键事件</option><option value="all">全部行动</option>
+              </select>
+            </div>
+            <div id="filmActions" class="custom-scroll"></div>
+          </section>
+          <section id="shotPanel">
+            <div id="shotDetail" aria-live="polite"></div>
+            <div id="targetTitle"></div>
+            <div id="fateList" class="custom-scroll" hidden></div>
+            <div id="targetList" class="custom-scroll" role="group" aria-label="改选攻击目标"></div>
+            <button id="tryTarget" class="btn btn-go" disabled>改选目标并推演</button>
+          </section>
+        </div>
+        <div class="film-foot">
+          <span id="filmNote" class="fine-print"></span>
+          <div class="tools">
+            <button class="btn" id="filmStart"><svg class="ic"><use href="#i-history"/></svg>从头回放</button>
+            <button class="btn accent" id="filmJump"><svg class="ic"><use href="#i-step"/></svg>载入此步</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </dialog>
+      `);
+      window.addEventListener('storage',event=>{
+        if (event.key === FILM_KEY || event.key === null) {
+          savedFilms = null;
+          if (els.recordDialog.open && film) updateStar();
+          else if (els.recordDialog.open && libraryMode === 'history') renderLibrary();
+        }
+        if (solved && (event.key === PROGRESS_KEY || event.key === null)) {
+          if (event.newValue === null) solved.clear();
+          for (const id of readProgress()) solved.add(id);
+          if (els.recordDialog.open && !film && libraryMode === 'missions') renderMissions();
+        }
+      });
+      els.filmBack.addEventListener('click',()=>openGallery());
+      els.showHistory.addEventListener('click',()=>openGallery('history'));
+      els.showMissions.addEventListener('click',()=>openGallery('missions'));
+      els.recordDialog.addEventListener('close',()=>{
+        if (els.recordDialog.open) return;
+        filmRequest++;
+        film=null;
+      });
+      els.filmFile.addEventListener('change',importFilm);
+      els.filmImport.addEventListener('click',()=>els.filmFile.click());
+      els.filmExport.addEventListener('click',exportFilm);
+      els.filmStar.addEventListener('click',toggleFavorite);
+      els.filmLibrary.addEventListener('click',event=>{
+        const btn = event.target.closest('[data-film]');
+        if (!btn) return;
+        try {
+          const collection = els.savedFilms.contains(btn) ? getFavorites() : recentFilms;
+          const target = collection[Number(btn.dataset.film)];
+          if (!target) return renderLibrary();
+          openFilm(target);
+        } catch {
+          renderLibrary();
+          filmMessage('本机收藏读取失败，请检查浏览器存储或使用导入/导出回放文件。',true);
+        }
+      });
+      els.missionList.addEventListener('click',event=>{
+        const button = event.target.closest('[data-mission]');
+        if (button) openMission(missions.find(m=>m.id===button.dataset.mission));
+      });
+      els.hintToggle.addEventListener('click',()=>{
+        els.missionClue.hidden = !els.missionClue.hidden;
+        els.hintToggle.setAttribute('aria-expanded',String(!els.missionClue.hidden));
+        els.hintToggle.textContent = els.missionClue.hidden ? '查看提示' : '收起提示';
+      });
+      els.lifeGraph.addEventListener('click',event=>{
+        const rect = els.lifeGraph.getBoundingClientRect();
+        const count = film.frames.length;
+        const step = Math.round((event.clientX-rect.left)*count/rect.width);
+        chooseStep(Math.min(count,Math.max(1,step)));
+      });
+      els.filmPrev.addEventListener('click',()=>chooseStep(film.step-1));
+      els.filmNext.addEventListener('click',()=>chooseStep(film.step+1));
+      els.filmStep.addEventListener('input',()=>chooseStep(els.filmStep.valueAsNumber));
+      els.filmFilter.addEventListener('change',updateList);
+      els.filmActions.addEventListener('click',event=>{
+        const b = event.target.closest('button');
+        if (!b) return;
+        if (b.dataset.page) {
+          film.offset += Number(b.dataset.page)*framePageSize;
+          listFrames();
+        } else chooseStep(Number(b.dataset.filmStep));
+      });
+      els.targetList.addEventListener('click',event=>{
+        const b = event.target.closest('[data-target-slot]');
+        if (!b || b.disabled) return;
+        film.target = Number(b.dataset.targetSlot);
+        els.targetList.querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',String(btn===b)));
+        els.tryTarget.disabled = false;
+        els.tryTarget.scrollIntoView({block:'nearest'});
+      });
+      els.tryTarget.addEventListener('click',tryChange);
+      els.retryChange.addEventListener('click',()=>openFilm(film.trial.source,film.mission,film.trial.step));
+      els.adoptChange.addEventListener('click',()=>openFilm(film.record,null,film.step));
+      els.nextMission.addEventListener('click',()=>{
+        const next = missions[missions.indexOf(film.mission)+1];
+        if (next) openMission(next);
+        else openGallery('missions');
+      });
+      els.filmStart.addEventListener('click',()=>playFilm(1));
+      els.filmJump.addEventListener('click',()=>playFilm(film.step));
+      clearOnClose(els.recordDialog,els.savedFilms,els.recentList,els.missionList,els.filmActions,
+        els.shotDetail,els.fateList,els.targetList);
+    }
+
+    function mountDeployDialog() {
+      if (els.deployDialog) return;
+      insert(`
+  <dialog id="deployDialog" aria-labelledby="deployTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="deployTitle">部署单位</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="card-filter" id="deployFilter"></div>
+      <div class="deploy-options custom-scroll" id="deployOptions"></div>
+      <div class="dialog-actions">
+        <span id="deployMsg" class="hint-dim" role="status"></span>
+        <button id="newForTeam" class="btn">新建单位</button>
+        <button class="btn btn-go" data-close-dialog>完成</button>
+      </div>
+    </div>
+  </dialog>
+      `);
+      deployPicker=cardFilter('deploy',els.deployFilter,els.deployOptions,renderDeployOptions);
+      els.deployDialog.addEventListener('close',()=>{ if (!els.deployDialog.open) deployCards=null; });
+      els.deployOptions.addEventListener('click',e=>{
+        const b = e.target.closest('[data-preset]');
+        if (b) deployPreset(Number(b.dataset.preset));
+      });
+      els.newForTeam.addEventListener('click',() => {
+        els.deployDialog.close();
+        openUnitModal(-1,deployTeam);
+      });
+      clearOnClose(els.deployDialog,els.deployOptions);
+    }
+
+    function optionsMarkup() {
+      return `
+  <dialog id="optionsDialog" aria-labelledby="optionsTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="optionsTitle">战局选项与快捷开局</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <section class="options-section">
+        <h3>快捷整活开局</h3>
+        <div class="quick-grid">
+          <button type="button" id="btnQuickBrawl3" class="btn"><svg class="ic"><use href="#i-shuffle"/></svg>随机大乱斗 3v3</button>
+          <button type="button" id="btnQuickBrawl5" class="btn"><svg class="ic"><use href="#i-shuffle"/></svg>随机大混战 5v5</button>
+          <button type="button" id="btnQuickMirror" class="btn accent"><svg class="ic"><use href="#i-swap"/></svg>镜像对决（复制红方）</button>
+          <button type="button" id="btnQuickSwap" class="btn"><svg class="ic"><use href="#i-swap"/></svg>互换红蓝阵营</button>
+        </div>
+      </section>
+      <section class="options-section">
+        <div class="options-head">
+          <h3>CoC 7e 进阶规则</h3>
+          <button type="button" id="btnResetRules" class="text-btn">恢复默认规则</button>
+        </div>
+        <div class="rule-row">
+          <div>
+            <strong class="red">红方奖惩骰</strong>
+            <small>掷多枚十位骰：奖励取最小，惩罚取最大</small>
+          </div>
+          <div class="seg" role="group" aria-label="红方奖惩骰">
+            <button type="button" data-red-dice="-2" aria-pressed="false">−2罚</button>
+            <button type="button" data-red-dice="-1" aria-pressed="false">−1罚</button>
+            <button type="button" data-red-dice="0" aria-pressed="true">标准</button>
+            <button type="button" data-red-dice="1" aria-pressed="false">+1奖</button>
+            <button type="button" data-red-dice="2" aria-pressed="false">+2奖</button>
+          </div>
+        </div>
+        <div class="rule-row">
+          <div>
+            <strong class="blue">蓝方奖惩骰</strong>
+            <small>与 CoC 7e 奖惩骰规则一致，00 视为 100</small>
+          </div>
+          <div class="seg" role="group" aria-label="蓝方奖惩骰">
+            <button type="button" data-blue-dice="-2" aria-pressed="false">−2罚</button>
+            <button type="button" data-blue-dice="-1" aria-pressed="false">−1罚</button>
+            <button type="button" data-blue-dice="0" aria-pressed="true">标准</button>
+            <button type="button" data-blue-dice="1" aria-pressed="false">+1奖</button>
+            <button type="button" data-blue-dice="2" aria-pressed="false">+2奖</button>
+          </div>
+        </div>
+        <label class="rule-toggle" for="ruleDodge">
+          <div>
+            <strong>闪避对抗（DEX / 2）</strong>
+            <small>受击方未受眩晕或压制时检定闪避，成功等级 ≥ 攻击等级即闪过本击</small>
+          </div>
+          <input id="ruleDodge" type="checkbox" switch />
+          <span class="switch-mark" aria-hidden="true"></span>
+        </label>
+        <label class="rule-toggle" for="ruleWoundStun">
+          <div>
+            <strong>重伤休克检定（CON 50%）</strong>
+            <small>单次受伤 ≥ 半血触发重伤时额外检定 50% 体质，失败则下回合眩晕</small>
+          </div>
+          <input id="ruleWoundStun" type="checkbox" switch />
+          <span class="switch-mark" aria-hidden="true"></span>
+        </label>
+        <label class="rule-toggle" for="rulePulpHp">
+          <div>
+            <strong>低俗克苏鲁（Pulp 双倍生命）</strong>
+            <small>全员初始与上限 HP 翻倍，拉长高火力对轰回合，适合重武器整活</small>
+          </div>
+          <input id="rulePulpHp" type="checkbox" switch />
+          <span class="switch-mark" aria-hidden="true"></span>
+        </label>
+        <p class="hint-dim">进阶规则会随「阵容档案」「战局回放」和「胜率分析」一起保存与生效；恢复默认后与标准模式完全兼容。</p>
+      </section>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-go" data-close-dialog>完成</button>
+      </div>
+    </div>
+  </dialog>
+      `;
+    }
+
+    function mountArchiveDialog() {
+      if (els.archiveDialog) return;
+      insert(`
+  <dialog id="archiveDialog" aria-labelledby="archiveTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="archiveTitle">阵容档案</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="form-field">
+        <label for="setupName">当前阵容名称</label>
+        <input id="setupName" maxlength="40" placeholder="给阵容命名" />
+      </div>
+      <div class="tools">
+        <button class="btn btn-go" id="saveSetup">保存到此浏览器</button>
+        <button class="btn" id="exportSetup">导出 JSON</button>
+        <button class="btn" id="chooseSetup">导入 JSON</button>
+        <input type="file" id="importSetup" accept=".json,application/json" hidden />
+      </div>
+      <p class="hint-dim">档案包含双方初始属性、武器、策略、距离和种子。载入会替换当前阵容。跨设备使用时请导出 JSON。</p>
+      <div id="archiveMsg" role="status"></div>
+      <h3>本机档案</h3>
+      <div id="savedSetups"></div>
+    </div>
+  </dialog>
+      `);
+      els.archiveDialog.addEventListener('close',()=>{ archiveRequest++; });
+      els.saveSetup.addEventListener('click',()=>saveSetup(false));
+      els.exportSetup.addEventListener('click',()=>saveSetup(true));
+      els.chooseSetup.addEventListener('click',()=>els.importSetup.click());
+      els.importSetup.addEventListener('change',importSetup);
+      els.savedSetups.addEventListener('click',handleSavedClick);
+      clearOnClose(els.archiveDialog,els.savedSetups);
+    }
+
+    function mountAnalysisDialog() {
+      if (els.analysisDialog) return;
+      insert(`
+  <dialog id="analysisDialog" aria-labelledby="analysisTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="analysisTitle">胜率分析</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="batch-controls">
+        <label>每档场数
+          <select id="sampleSize"><option value="100">100 场</option><option value="500" selected>500 场</option><option value="1000">1,000 场</option></select>
+        </label>
+        <span id="firstSeed"></span>
+        <button id="runAnalysis" class="btn btn-go">开始分析</button>
+      </div>
+      <div class="baseline" id="baselineInfo" hidden>
+        <span id="baselineName"></span>
+        <button class="text-btn" id="clearBaseline">清除对照</button>
+      </div>
+      <p id="labHint" class="hint-dim" role="status">用同一组种子对比三个距离。各场沿用设定的入场生命，100 回合未分胜负记为平局。</p>
+      <progress id="labProgress" hidden aria-label="分析进度"></progress>
+      <div id="labResults" hidden>
+        <div class="result-legend"><span class="red">红方胜</span><span>平局</span><span class="blue">蓝方胜</span></div>
+        <div id="rangeResults"></div>
+        <div class="report-head"><h3 id="sampleTitle"></h3><span id="sampleRounds"></span></div>
+        <div class="score-table" id="unitResults"></div>
+        <div class="report-head"><h3>单局复盘</h3><span>从第一步查看示例战局</span></div>
+        <div class="tools" id="sampleList"></div>
+        <div class="report-actions">
+          <button class="btn" id="pinBaseline" title="本页内保留此阵容，下次分析时按相同种子和场数重算">设为对照</button>
+          <button class="btn" id="exportAnalysis">导出分析 JSON</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+      `);
+      labHelp=els.labHint.textContent;
+      els.runAnalysis.addEventListener('click',runAnalysis);
+      els.sampleSize.addEventListener('change',()=>{
+        els.labResults.hidden = true;
+        els.labHint.textContent = labHelp;
+      });
+      els.analysisDialog.addEventListener('close',()=>{
+        if (els.analysisDialog.open) return;
+        stopAnalysis();
+        lab=comparison=null;
+      });
+      els.pinBaseline.addEventListener('click',pinBaseline);
+      els.clearBaseline.addEventListener('click',clearBaseline);
+      els.exportAnalysis.addEventListener('click',exportAnalysis);
+      els.rangeResults.addEventListener('click',event=>{
+        const row = event.target.closest('[data-result-distance]');
+        if (row) renderAnalysis(row.dataset.resultDistance);
+      });
+      els.sampleList.addEventListener('click',event=>{
+        const b = event.target.closest('[data-sample-seed]');
+        if (!b) return;
+        els.analysisDialog.close();
+        replay(Number(b.dataset.sampleSeed), b.dataset.range);
+      });
+      clearOnClose(els.analysisDialog,els.unitResults,els.sampleList,els.rangeResults);
+    }
+
+    function mountSummaryDialog() {
+      if (els.summaryDialog) return;
+      insert(`
+  <dialog id="summaryDialog" aria-labelledby="summaryTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="summaryTitle">战绩明细</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div id="finalScore"></div>
+      <div class="score-table" id="scoreSummary"></div>
+      <p class="hint-dim">命中按攻击检定计数。输出和击杀只统计对敌人造成的实际生命损失，包含燃烧，排除溢出伤害。</p>
+    </div>
+  </dialog>
+      `);
+      clearOnClose(els.summaryDialog,els.scoreSummary);
+    }
+
+    function rulesMarkup() {
+      return `
+  <dialog id="rulesDialog" aria-labelledby="rulesTitle" closedby="any">
+    <div class="dialog-head">
+      <h2 id="rulesTitle">推演规则</h2>
+      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body rules">
+      <p>这是基于 CoC 7 版的简化自动战斗。选择剧本，或为两队部署单位，点击「开始推演」。</p>
+      <h3>行动顺序与目标</h3>
+      <p>每轮按 DEX 从高到低行动，同敏捷随机决定先后。两方可独立选择目标策略，同优先级随机选敌。邪教徒施法消耗 1D4+2 点 SAN，归零后可能误伤友军。</p>
+      <h3>检定与伤害</h3>
+      <p>掷 1D100，01 为大成功，技能的 1/5 以内为极难，1/2 以内为困难，技能值以内为普通成功。大成功和极难造成满伤，可贯穿武器额外再掷一次伤害。</p>
+      <p>骰点大于武器故障值触发哑弹或卡壳。技能低于 50 时 96–100 为大失败，其他情况仅 100 为大失败。大失败优先于故障结算。</p>
+      <h3>距离与弹药</h3>
+      <p>距离只切换分档伤害，如霰弹枪的 4D6 / 2D6 / 1D6。单段武器和近战仍可行动。单段优先使用武器库的 dmg_expr 字段。全自动逐发扣甲，极难以上全部命中，向上取半数子弹享受满伤或贯穿。</p>
+      <p>弹匣打空后消耗一回合装填。慢速武器在冷却期内同时装填。单位编辑器可设定入场 HP，留空使用上限。生命归零即阵亡，100 回合未决记为平局。</p>
+      <h3>复盘与保存</h3>
+      <p>「单步」推进一发、一次齐射或一次状态结算。「结算」直接跳到结局。暂停或结束后可拖动战报上方的进度条，回看已发生的行动。</p>
+      <p>种子留空时每次投骰使用实时随机。结算后可点「战局回顾」查看生命曲线，点「收藏」保存到本机，或导出回放文件。未收藏的最近 12 局只在当前页面保留。仅保存阵容不会记录实时骰点。</p>
+      <h3>改选目标与逆转挑战</h3>
+      <p>在回顾中选择「可以改选」的行动，再选一个目标。要求攻击者未陷入疯狂、原攻击命中且至少两名敌人存活。当次攻击沿用原检定，按新目标重新判定闪避和伤害。实时记录不足时预览会标明「待续掷」。从更早一步改选会取消后续指令。</p>
+      <p>「逆转挑战」每关只能改选一次红方的命中。让红方获胜，并留意是否需要保护特定单位。可以反复尝试，也能查看提示。只有主动载入回放才会替换场上的阵容。</p>
+      <h3>雾港远征</h3>
+      <p>带一支小队连闯四站。每站可选路线、整备队员、查看敌情和双方开局首选。伤势和物资一路保留，失败后可重整一次。远征有独立的装备、规则与存档。更多说明见远征手册。</p>
+      <h3>胜率分析</h3>
+      <p>分析按双方的自动选敌策略模拟，不采用回放中的改选指令。设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
+      <h3>进阶规则与快捷开局</h3>
+      <p>点击「选项」可随机开局、复制红方组成镜像对决或互换阵营。双方可独立设置 −2 至 +2 奖惩骰。额外掷十位骰，奖励取最小、惩罚取最大，00 视为 100。</p>
+      <p>开启「闪避对抗」后，目标用 DEX/2 检定，成功等级不低于攻击等级即可闪过。眩晕或受压制时无法闪避。「重伤休克」在首次受到重伤时检定 50% 体质，失败则眩晕。「双倍生命」同时翻倍入场 HP 和上限。进阶规则会随档案、回放与胜率分析一起保存。</p>
+    </div>
+  </dialog>
+      `;
+    }
+
+    function mountUnitDialog() {
+      if (els.unitDialog) return;
+      insert(`
+  <dialog id="unitDialog" closedby="any" aria-labelledby="unitDialogTitle">
+    <div class="dialog-head">
+      <h1 id="unitDialogTitle">新建战斗单位</h1>
+      <button type="button" class="btn plain" data-close-dialog="unitDialog">关闭</button>
+    </div>
+
+    <form id="unitForm" class="dialog-body">
+      <div class="form-grid">
+        <div class="form-field span-2">
+          <label for="ufName">单位名称 *</label>
+          <input id="ufName" type="text" required maxlength="40" placeholder="例：持霰弹枪的老侦探 / 深潜者" autofocus />
+        </div>
+        <div class="form-field">
+          <label for="ufTeam">阵营 *</label>
+          <select id="ufTeam">
+            <option value="red">红方 (ALPHA)</option>
+            <option value="blue">蓝方 (OMEGA)</option>
+          </select>
+        </div>
+
+        <div class="hp-fields">
+          <div class="form-field">
+            <label for="ufHp">HP 上限 *</label>
+            <input id="ufHp" type="number" min="1" max="9999" value="14" required />
+          </div>
+          <div class="form-field">
+            <label for="ufStartHp">入场 HP</label>
+            <input id="ufStartHp" type="number" min="1" max="9999" placeholder="满值" title="可设为带伤入场。留空时使用 HP 上限" />
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="ufSan">理智值 (SAN，留空=无)</label>
+          <input id="ufSan" type="number" min="0" max="99" placeholder="非人/机械留空" value="60" />
+        </div>
+        <div class="form-field">
+          <label for="ufArmor">护甲 (Armor) *</label>
+          <input id="ufArmor" type="number" min="0" max="999" value="0" required />
+        </div>
+
+        <div class="form-field">
+          <label for="ufDex">敏捷 (DEX) *</label>
+          <input id="ufDex" type="number" min="1" max="999" value="60" required />
+        </div>
+        <div class="form-field">
+          <label for="ufSkill">技能 (%) *</label>
+          <input id="ufSkill" type="number" min="1" max="99" value="65" required />
+        </div>
+        <div class="form-field">
+          <label for="ufDb">伤害加值 (DB)</label>
+          <input id="ufDb" maxlength="32" type="text" list="dbPresets" value="0" placeholder="0 / +1D4 / -1" />
+          <datalist id="dbPresets">
+            <option value="-2"></option><option value="-1"></option><option value="0"></option>
+            <option value="+1D4"></option><option value="+1D6"></option><option value="+2D6"></option>
+            <option value="+3D6"></option><option value="+4D6"></option>
+          </datalist>
+        </div>
+
+        <div class="form-field span-2">
+          <label for="ufIcon">头像代号或表情</label>
+          <input id="ufIcon" type="text" maxlength="32" value="SVG:INVESTIGATOR" />
+          <div class="emoji-palette" id="palette"></div>
+        </div>
+
+        <div class="form-field">
+          <label for="ufSpecial">特殊机制</label>
+          <select id="ufSpecial">
+            <option value="none">无（标准单位）</option>
+            <option value="cultist">禁忌施法（扣SAN，归零疯狂）</option>
+            <option value="shoggoth">旧日压制（35%概率压制）</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="ufWeaponCat">武器分类筛选</label>
+          <select id="ufWeaponCat"></select>
+        </div>
+        <div class="form-field span-2">
+          <label for="ufWeaponSearch">搜索武器（名称 / 技能 / 年代 / 伤害）</label>
+          <input id="ufWeaponSearch" type="search" placeholder="输入 AK / 霰弹 / 120mm / 左轮 / 电锯 / 巴雷特..." />
+        </div>
+
+        <div class="form-field full">
+          <label for="ufWeaponSelect">选择装备武器</label>
+          <select id="ufWeaponSelect"></select>
+        </div>
+
+        <div id="customWeaponFields" class="form-field full" hidden>
+          <div class="form-grid">
+            <div class="form-field span-2">
+              <label for="cwName">自定义武器/法术名称</label>
+              <input id="cwName" maxlength="100" type="text" value="帕祖祖之怒 / 天然利爪" />
+            </div>
+            <div class="form-field">
+              <label for="cwExpr">伤害表达式（支持DB与/分档）</label>
+              <input id="cwExpr" maxlength="96" type="text" value="3D6" />
+            </div>
+            <div class="form-field">
+              <label for="cwImpale">可贯穿</label>
+              <select id="cwImpale"><option value="×">×（满点）</option><option value="√">√（满伤+再掷）</option></select>
+            </div>
+            <div class="form-field">
+              <label for="cwAttacks">每轮攻击</label>
+              <input id="cwAttacks" type="text" value="1" placeholder="1 / 1(2) / 全自动" />
+            </div>
+            <div class="form-field">
+              <label for="cwAmmo">装弹量（——为无限）</label>
+              <input id="cwAmmo" type="text" value="——" maxlength="32" />
+            </div>
+            <div class="form-field">
+              <label for="cwMalfunction">故障值（留空为无）</label>
+              <input id="cwMalfunction" type="text" inputmode="numeric" maxlength="3" placeholder="1–100" />
+            </div>
+          </div>
+        </div>
+
+        <div class="form-field full">
+          <div id="ufWeaponSpec" class="weapon-spec-box"></div>
+        </div>
+      </div>
+
+      <div class="hint-err" id="unitError" role="alert"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn plain" data-close-dialog="unitDialog">取消</button>
+        <button type="submit" id="ufSubmitBtn" class="btn btn-go">确认部署</button>
+      </div>
+    </form>
+  </dialog>
+      `);
+      els.ufWeaponCat.addEventListener('change',()=>refreshWeaponSelectOptions());
+      els.ufWeaponSearch.addEventListener('input',()=>refreshWeaponSelectOptions());
+      els.ufWeaponSelect.addEventListener('change',renderSelectedWeaponSpec);
+      els.customWeaponFields.addEventListener('input',renderSelectedWeaponSpec);
+      els.unitForm.addEventListener('submit',submitUnit);
+      els.unitForm.addEventListener('input',()=>{ els.unitError.textContent = ''; });
+      els.palette.addEventListener('click',event=>{
+        const option = event.target.closest('[data-emoji]');
+        if (option) {
+          els.ufIcon.value = option.dataset.emoji;
+          syncPalette();
+        }
+      });
+      els.ufIcon.addEventListener('input',syncPalette);
+      clearOnClose(els.unitDialog,els.ufWeaponCat,els.ufWeaponSelect,els.ufWeaponSpec,els.palette);
+    }
+
+    function mountDataDialog() {
+      if (els.dataDialog) return;
+      insert(`
+  <dialog id="dataDialog" closedby="any" aria-labelledby="dataDialogTitle">
+    <div class="dialog-head">
+      <h1 id="dataDialogTitle">武器库</h1>
+      <button type="button" class="btn plain" data-close-dialog="dataDialog">关闭</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="data-card">
+        <div>当前数据源：<strong id="dataDialogStatus"></strong></div>
+        <div class="hint-dim">
+          原始数据：<a href="https://drive.google.com/file/d/1WmUdPSTrErJIJCjDcnvq_BE-v1evJe6e/view?usp=drivesdk" target="_blank" rel="noopener" style="color:var(--blue-team);">Google Drive / weapons_coc7.json</a>
+          <br>切换数据源只影响后续选装。预置武器缺失时沿用完整内置库。
+        </div>
+        <div class="tools">
+          <button type="button" id="btnUseDriveNative" class="btn btn-go">Drive 原生数据 (104件)</button>
+          <button type="button" id="btnUseFallback" class="btn btn-amber">兜底内置数据 (19件)</button>
+          <button type="button" id="btnTryFetchDrive" class="btn plain">从云盘更新</button>
+        </div>
+        <div id="dataOpMsg" role="status" class="hint-ok"></div>
+      </div>
+
+      <div class="data-card">
+        <label for="jsonFileInput"><strong>导入本地 JSON</strong></label>
+        <input id="jsonFileInput" type="file" accept=".json,application/json" />
+      </div>
+
+      <div class="data-card">
+        <label for="jsonPasteArea"><strong>粘贴 JSON 数组</strong></label>
+        <textarea id="jsonPasteArea" maxlength="2097152" rows="4" class="custom-scroll" placeholder='粘贴 [{"name":"...","skill":"...","damage":"...","dmg_expr":"..."}] 格式 JSON'></textarea>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="button" id="btnParsePaste" class="btn btn-go">导入粘贴内容</button>
+        </div>
+      </div>
+
+      <div class="data-card">
+        <div class="data-toolbar">
+          <strong>武器数据预览</strong>
+          <input id="dataTableSearch" type="search" placeholder="筛选武器..." aria-label="筛选武器" />
+        </div>
+        <div class="data-table-wrap custom-scroll">
+          <table class="data-table">
+            <thead>
+              <tr><th>#</th><th>name</th><th>type</th><th>skill</th><th>damage</th><th>dmg_expr</th><th>range</th><th>impale</th><th>attacks</th><th>ammo</th><th>malfunction</th><th>era</th></tr>
+            </thead>
+            <tbody id="dataTableBody"></tbody>
+          </table>
+        </div>
+        <div id="dataPages" hidden>
+          <span id="dataRange" role="status"></span>
+          <button id="dataPrev" class="btn">上一页</button>
+          <button id="dataNext" class="btn">下一页</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+      `);
+      els.dataDialogStatus.textContent=els.btnOpenData.title;
+      els.dataDialog.addEventListener('close',()=>{
+        sourceRequest++;
+        els.dataOpMsg.textContent = '';
+        if (!els.dataDialog.open) els.dataTableBody.replaceChildren();
+      });
+      els.dataTableSearch.addEventListener('input',()=>renderDataPreviewTable());
+      els.dataPrev.addEventListener('click',()=>renderDataPreviewTable(weaponPage-1));
+      els.dataNext.addEventListener('click',()=>renderDataPreviewTable(weaponPage+1));
+      els.btnUseDriveNative.addEventListener('click',()=>changeSource(()=>DRIVE_NATIVE_WEAPONS,'drive','Drive 原生数据'));
+      els.btnUseFallback.addEventListener('click',()=>changeSource(()=>FALLBACK_WEAPONS,'fallback','兜底内置数据'));
+      els.btnTryFetchDrive.addEventListener('click',()=>changeSource(async()=>{
+        const res = await fetch(`https://drive.google.com/uc?export=download&id=${DRIVE_FILE_ID}`);
+        if (!res.ok) throw new Error(`云盘请求失败 HTTP ${res.status}`);
+        return parseJSON(await res.text());
+      },'online','Drive 在线拉取'));
+      els.jsonFileInput.addEventListener('change',()=>{
+        const file = els.jsonFileInput.files[0];
+        els.jsonFileInput.value = '';
+        if (file) changeSource(()=>readFile(file),'local',file.name);
+      });
+      els.btnParsePaste.addEventListener('click',()=>changeSource(()=>parseJSON(els.jsonPasteArea.value),'paste','粘贴数据'));
+    }
+
+    // 只解析本地固定模板。每个弹窗首次使用时才创建控件和监听器。
+    function insert(markup) {
+      const template=document.createElement('template');
+      template.innerHTML=markup;
+      for (const node of template.content.querySelectorAll('[id]')) els[node.id]=node;
+      for (const b of template.content.querySelectorAll('[data-close-dialog]')) {
+        b.addEventListener('click',()=>b.closest('dialog').close());
+      }
+      els.sandboxDialog.before(template.content);
+    }
+    insert(`
   <header class="mast">
     <div id="mastRow" class="wrap mast-row">
       <div class="brand">
@@ -3641,514 +4214,9 @@ function arenaModule(Arena) {
     </section>
     <div id="expScene"></div>
   </dialog>
-
-  <dialog id="recordDialog" aria-labelledby="galleryTitle" closedby="any">
-    <div class="dialog-head">
-      <div class="gallery-caption">
-        <button class="icon-btn" id="filmBack" title="返回列表" aria-label="返回列表" hidden><svg class="ic"><use href="#i-left"/></svg></button>
-        <h2 id="galleryTitle" tabindex="-1">战局回放</h2>
-      </div>
-      <div class="seg" id="galleryTabs" role="group" aria-label="查看内容">
-        <button id="showHistory" aria-pressed="true">战局回放</button>
-        <button id="showMissions" aria-pressed="false">逆转挑战</button>
-      </div>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body">
-      <div id="filmMessage" role="status"></div>
-      <section id="filmLibrary">
-        <div class="shelf-head">
-          <div><h3>最近战局</h3><span class="hint-dim">本页保留最近 12 局。收藏后可在本机再次打开。</span></div>
-          <button class="btn accent" id="filmImport"><svg class="ic"><use href="#i-import"/></svg>导入回放</button>
-          <input type="file" id="filmFile" accept=".json,application/json" hidden />
-        </div>
-        <div id="recentList" class="film-list custom-scroll"></div>
-        <div class="shelf-head">
-          <h3>本机收藏</h3><span class="hint-dim">打开回放后可取消收藏</span>
-        </div>
-        <div id="savedFilms" class="film-list custom-scroll"></div>
-        <p class="fine-print">回放文件包含初始阵容、固定种子或实时投骰记录，以及所有改选指令。打开回顾不会改变场上的阵容。</p>
-      </section>
-      <section id="missionLibrary" hidden>
-        <div class="shelf-head">
-          <div><h3>一次改选，扭转败局</h3><span class="hint-dim">从红方命中过的行动中挑一次，改变它的目标。每关只有一种解法，可以反复尝试。</span></div>
-          <strong id="missionCount"></strong>
-        </div>
-        <div id="missionList"></div>
-        <p class="fine-print">进阶关还需保护指定队员。挑战使用内置装备和固定种子，通关进度保存在本机。</p>
-      </section>
-      <section id="filmView" hidden>
-        <div class="film-head">
-          <div>
-            <h3 id="filmTitle"></h3>
-            <div id="filmMeta"></div>
-          </div>
-          <div class="tools">
-            <button type="button" id="filmStar" class="btn plain" aria-pressed="false"></button>
-            <button type="button" id="filmExport" class="btn"><svg class="ic"><use href="#i-down"/></svg>导出回放</button>
-          </div>
-        </div>
-        <div id="missionPanel" hidden>
-          <div class="mission-content">
-            <strong id="missionGoal"></strong>
-            <p id="missionStory"></p>
-          </div>
-          <button class="btn" id="hintToggle" aria-expanded="false" aria-controls="missionClue">查看提示</button>
-          <p id="missionClue" hidden></p>
-        </div>
-        <div id="changePanel" hidden>
-          <div role="status"><strong id="changeTitle"></strong><p id="changeSummary"></p></div>
-          <div class="tools">
-            <button id="retryChange" class="btn">回到原局</button>
-            <button id="adoptChange" class="btn accent">继续改选</button>
-            <button id="nextMission" class="btn btn-go">下一关</button>
-          </div>
-        </div>
-        <div class="plot-wrap">
-          <div class="plot-caption">
-            <strong>双方剩余生命</strong>
-            <span id="plotRed" class="red"></span><span id="plotBlue" class="blue"></span>
-            <span id="filmRound"></span><output for="filmStep" id="filmIndex"></output>
-          </div>
-          <div class="plot-body">
-            <div class="scale-labels" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
-            <div id="lifeGraph" title="点击曲线定位行动">
-              <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
-                <defs>
-                  <linearGradient id="fillRed" x2="0" y2="1"><stop stop-color="#ff7568" stop-opacity=".13"/><stop offset="1" stop-color="#ff7568" stop-opacity=".01"/></linearGradient>
-                  <linearGradient id="fillBlue" x2="0" y2="1"><stop stop-color="#69b9fa" stop-opacity=".14"/><stop offset="1" stop-color="#69b9fa" stop-opacity=".01"/></linearGradient>
-                </defs>
-                <path d="M0 0H1000 M0 50H1000 M0 100H1000" stroke="#35383e" vector-effect="non-scaling-stroke"/>
-                <path id="areaRed" fill="url(#fillRed)"/><path id="areaBlue" fill="url(#fillBlue)"/>
-                <path id="curveRed" stroke="var(--red-team)" fill="none" vector-effect="non-scaling-stroke"/>
-                <path id="curveBlue" stroke="var(--blue-team)" fill="none" vector-effect="non-scaling-stroke"/>
-              </svg>
-              <div id="graphCursor"><i class="red"></i><i class="blue"></i></div>
-            </div>
-          </div>
-          <div class="scrubber">
-            <button class="icon-btn" id="filmPrev" aria-label="上一步"><svg class="ic"><use href="#i-step"/></svg></button>
-            <div id="filmRail">
-              <input id="filmStep" type="range" min="1" max="1" value="1" aria-label="回顾行动" />
-            </div>
-            <button class="icon-btn" id="filmNext" aria-label="下一步"><svg class="ic"><use href="#i-step"/></svg></button>
-          </div>
-        </div>
-        <div class="film-grid">
-          <section class="event-picker">
-            <div class="picker-head">
-              <h3 id="actionTitle">行动</h3>
-              <select id="filmFilter" aria-label="选择行动类型">
-                <option value="choice">可以改选</option><option value="death">阵亡</option>
-                <option value="highlight">关键事件</option><option value="all">全部行动</option>
-              </select>
-            </div>
-            <div id="filmActions" class="custom-scroll"></div>
-          </section>
-          <section id="shotPanel">
-            <div id="shotDetail" aria-live="polite"></div>
-            <div id="targetTitle"></div>
-            <div id="fateList" class="custom-scroll" hidden></div>
-            <div id="targetList" class="custom-scroll" role="group" aria-label="改选攻击目标"></div>
-            <button id="tryTarget" class="btn btn-go" disabled>改选目标并推演</button>
-          </section>
-        </div>
-        <div class="film-foot">
-          <span id="filmNote" class="fine-print"></span>
-          <div class="tools">
-            <button class="btn" id="filmStart"><svg class="ic"><use href="#i-history"/></svg>从头回放</button>
-            <button class="btn accent" id="filmJump"><svg class="ic"><use href="#i-step"/></svg>载入此步</button>
-          </div>
-        </div>
-      </section>
-    </div>
-  </dialog>
-
-  <dialog id="deployDialog" aria-labelledby="deployTitle" closedby="any">
-    <div class="dialog-head">
-      <h2 id="deployTitle">部署单位</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body">
-      <div class="card-filter" id="deployFilter"></div>
-      <div class="deploy-options custom-scroll" id="deployOptions"></div>
-      <div class="dialog-actions">
-        <span id="deployMsg" class="hint-dim" role="status"></span>
-        <button id="newForTeam" class="btn">新建单位</button>
-        <button class="btn btn-go" data-close-dialog>完成</button>
-      </div>
-    </div>
-  </dialog>
-
-  <dialog id="optionsDialog" aria-labelledby="optionsTitle" closedby="any">
-    <div class="dialog-head">
-      <h2 id="optionsTitle">战局选项与快捷开局</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body">
-      <section class="options-section">
-        <h3>快捷整活开局</h3>
-        <div class="quick-grid">
-          <button type="button" id="btnQuickBrawl3" class="btn"><svg class="ic"><use href="#i-shuffle"/></svg>随机大乱斗 3v3</button>
-          <button type="button" id="btnQuickBrawl5" class="btn"><svg class="ic"><use href="#i-shuffle"/></svg>随机大混战 5v5</button>
-          <button type="button" id="btnQuickMirror" class="btn accent"><svg class="ic"><use href="#i-swap"/></svg>镜像对决（复制红方）</button>
-          <button type="button" id="btnQuickSwap" class="btn"><svg class="ic"><use href="#i-swap"/></svg>互换红蓝阵营</button>
-        </div>
-      </section>
-      <section class="options-section">
-        <div class="options-head">
-          <h3>CoC 7e 进阶规则</h3>
-          <button type="button" id="btnResetRules" class="text-btn">恢复默认规则</button>
-        </div>
-        <div class="rule-row">
-          <div>
-            <strong class="red">红方奖惩骰</strong>
-            <small>掷多枚十位骰：奖励取最小，惩罚取最大</small>
-          </div>
-          <div class="seg" role="group" aria-label="红方奖惩骰">
-            <button type="button" data-red-dice="-2" aria-pressed="false">−2罚</button>
-            <button type="button" data-red-dice="-1" aria-pressed="false">−1罚</button>
-            <button type="button" data-red-dice="0" aria-pressed="true">标准</button>
-            <button type="button" data-red-dice="1" aria-pressed="false">+1奖</button>
-            <button type="button" data-red-dice="2" aria-pressed="false">+2奖</button>
-          </div>
-        </div>
-        <div class="rule-row">
-          <div>
-            <strong class="blue">蓝方奖惩骰</strong>
-            <small>与 CoC 7e 奖惩骰规则一致，00 视为 100</small>
-          </div>
-          <div class="seg" role="group" aria-label="蓝方奖惩骰">
-            <button type="button" data-blue-dice="-2" aria-pressed="false">−2罚</button>
-            <button type="button" data-blue-dice="-1" aria-pressed="false">−1罚</button>
-            <button type="button" data-blue-dice="0" aria-pressed="true">标准</button>
-            <button type="button" data-blue-dice="1" aria-pressed="false">+1奖</button>
-            <button type="button" data-blue-dice="2" aria-pressed="false">+2奖</button>
-          </div>
-        </div>
-        <label class="rule-toggle" for="ruleDodge">
-          <div>
-            <strong>闪避对抗（DEX / 2）</strong>
-            <small>受击方未受眩晕或压制时检定闪避，成功等级 ≥ 攻击等级即闪过本击</small>
-          </div>
-          <input id="ruleDodge" type="checkbox" switch />
-          <span class="switch-mark" aria-hidden="true"></span>
-        </label>
-        <label class="rule-toggle" for="ruleWoundStun">
-          <div>
-            <strong>重伤休克检定（CON 50%）</strong>
-            <small>单次受伤 ≥ 半血触发重伤时额外检定 50% 体质，失败则下回合眩晕</small>
-          </div>
-          <input id="ruleWoundStun" type="checkbox" switch />
-          <span class="switch-mark" aria-hidden="true"></span>
-        </label>
-        <label class="rule-toggle" for="rulePulpHp">
-          <div>
-            <strong>低俗克苏鲁（Pulp 双倍生命）</strong>
-            <small>全员初始与上限 HP 翻倍，拉长高火力对轰回合，适合重武器整活</small>
-          </div>
-          <input id="rulePulpHp" type="checkbox" switch />
-          <span class="switch-mark" aria-hidden="true"></span>
-        </label>
-        <p class="hint-dim">进阶规则会随「阵容档案」「战局回放」和「胜率分析」一起保存与生效；恢复默认后与标准模式完全兼容。</p>
-      </section>
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-go" data-close-dialog>完成</button>
-      </div>
-    </div>
-  </dialog>
-
-  <dialog id="archiveDialog" aria-labelledby="archiveTitle" closedby="any">
-    <div class="dialog-head">
-      <h2 id="archiveTitle">阵容档案</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body">
-      <div class="form-field">
-        <label for="setupName">当前阵容名称</label>
-        <input id="setupName" maxlength="40" placeholder="给阵容命名" />
-      </div>
-      <div class="tools">
-        <button class="btn btn-go" id="saveSetup">保存到此浏览器</button>
-        <button class="btn" id="exportSetup">导出 JSON</button>
-        <button class="btn" id="chooseSetup">导入 JSON</button>
-        <input type="file" id="importSetup" accept=".json,application/json" hidden />
-      </div>
-      <p class="hint-dim">档案包含双方初始属性、武器、策略、距离和种子。载入会替换当前阵容。跨设备使用时请导出 JSON。</p>
-      <div id="archiveMsg" role="status"></div>
-      <h3>本机档案</h3>
-      <div id="savedSetups"></div>
-    </div>
-  </dialog>
-
-  <dialog id="analysisDialog" aria-labelledby="analysisTitle" closedby="any">
-    <div class="dialog-head">
-      <h2 id="analysisTitle">胜率分析</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body">
-      <div class="batch-controls">
-        <label>每档场数
-          <select id="sampleSize"><option value="100">100 场</option><option value="500" selected>500 场</option><option value="1000">1,000 场</option></select>
-        </label>
-        <span id="firstSeed"></span>
-        <button id="runAnalysis" class="btn btn-go">开始分析</button>
-      </div>
-      <div class="baseline" id="baselineInfo" hidden>
-        <span id="baselineName"></span>
-        <button class="text-btn" id="clearBaseline">清除对照</button>
-      </div>
-      <p id="labHint" class="hint-dim" role="status">用同一组种子对比三个距离。各场沿用设定的入场生命，100 回合未分胜负记为平局。</p>
-      <progress id="labProgress" hidden aria-label="分析进度"></progress>
-      <div id="labResults" hidden>
-        <div class="result-legend"><span class="red">红方胜</span><span>平局</span><span class="blue">蓝方胜</span></div>
-        <div id="rangeResults"></div>
-        <div class="report-head"><h3 id="sampleTitle"></h3><span id="sampleRounds"></span></div>
-        <div class="score-table" id="unitResults"></div>
-        <div class="report-head"><h3>单局复盘</h3><span>从第一步查看示例战局</span></div>
-        <div class="tools" id="sampleList"></div>
-        <div class="report-actions">
-          <button class="btn" id="pinBaseline" title="本页内保留此阵容，下次分析时按相同种子和场数重算">设为对照</button>
-          <button class="btn" id="exportAnalysis">导出分析 JSON</button>
-        </div>
-      </div>
-    </div>
-  </dialog>
-
-  <dialog id="summaryDialog" aria-labelledby="summaryTitle" closedby="any">
-    <div class="dialog-head">
-      <h2 id="summaryTitle">战绩明细</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body">
-      <div id="finalScore"></div>
-      <div class="score-table" id="scoreSummary"></div>
-      <p class="hint-dim">命中按攻击检定计数。输出和击杀只统计对敌人造成的实际生命损失，包含燃烧，排除溢出伤害。</p>
-    </div>
-  </dialog>
-
-  <dialog id="rulesDialog" aria-labelledby="rulesTitle" closedby="any">
-    <div class="dialog-head">
-      <h2 id="rulesTitle">推演规则</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
-    </div>
-    <div class="dialog-body rules">
-      <p>这是基于 CoC 7 版的简化自动战斗。选择剧本，或为两队部署单位，点击「开始推演」。</p>
-      <h3>行动顺序与目标</h3>
-      <p>每轮按 DEX 从高到低行动，同敏捷随机决定先后。两方可独立选择目标策略，同优先级随机选敌。邪教徒施法消耗 1D4+2 点 SAN，归零后可能误伤友军。</p>
-      <h3>检定与伤害</h3>
-      <p>掷 1D100，01 为大成功，技能的 1/5 以内为极难，1/2 以内为困难，技能值以内为普通成功。大成功和极难造成满伤，可贯穿武器额外再掷一次伤害。</p>
-      <p>骰点大于武器故障值触发哑弹或卡壳。技能低于 50 时 96–100 为大失败，其他情况仅 100 为大失败。大失败优先于故障结算。</p>
-      <h3>距离与弹药</h3>
-      <p>距离只切换分档伤害，如霰弹枪的 4D6 / 2D6 / 1D6。单段武器和近战仍可行动。单段优先使用武器库的 dmg_expr 字段。全自动逐发扣甲，极难以上全部命中，向上取半数子弹享受满伤或贯穿。</p>
-      <p>弹匣打空后消耗一回合装填。慢速武器在冷却期内同时装填。单位编辑器可设定入场 HP，留空使用上限。生命归零即阵亡，100 回合未决记为平局。</p>
-      <h3>复盘与保存</h3>
-      <p>「单步」推进一发、一次齐射或一次状态结算。「结算」直接跳到结局。暂停或结束后可拖动战报上方的进度条，回看已发生的行动。</p>
-      <p>种子留空时每次投骰使用实时随机。结算后可点「战局回顾」查看生命曲线，点「收藏」保存到本机，或导出回放文件。未收藏的最近 12 局只在当前页面保留。仅保存阵容不会记录实时骰点。</p>
-      <h3>改选目标与逆转挑战</h3>
-      <p>在回顾中选择「可以改选」的行动，再选一个目标。要求攻击者未陷入疯狂、原攻击命中且至少两名敌人存活。当次攻击沿用原检定，按新目标重新判定闪避和伤害。实时记录不足时预览会标明「待续掷」。从更早一步改选会取消后续指令。</p>
-      <p>「逆转挑战」每关只能改选一次红方的命中。让红方获胜，并留意是否需要保护特定单位。可以反复尝试，也能查看提示。只有主动载入回放才会替换场上的阵容。</p>
-      <h3>雾港远征</h3>
-      <p>带一支小队连闯四站。每站可选路线、整备队员、查看敌情和双方开局首选。伤势和物资一路保留，失败后可重整一次。远征有独立的装备、规则与存档。更多说明见远征手册。</p>
-      <h3>胜率分析</h3>
-      <p>分析按双方的自动选敌策略模拟，不采用回放中的改选指令。设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
-      <h3>进阶规则与快捷开局</h3>
-      <p>点击「选项」可随机开局、复制红方组成镜像对决或互换阵营。双方可独立设置 −2 至 +2 奖惩骰。额外掷十位骰，奖励取最小、惩罚取最大，00 视为 100。</p>
-      <p>开启「闪避对抗」后，目标用 DEX/2 检定，成功等级不低于攻击等级即可闪过。眩晕或受压制时无法闪避。「重伤休克」在首次受到重伤时检定 50% 体质，失败则眩晕。「双倍生命」同时翻倍入场 HP 和上限。进阶规则会随档案、回放与胜率分析一起保存。</p>
-    </div>
-  </dialog>
-
-  <!-- 新建 / 编辑单位 Modal Dialog -->
-  <dialog id="unitDialog" closedby="any" aria-labelledby="unitDialogTitle">
-    <div class="dialog-head">
-      <h1 id="unitDialogTitle">新建战斗单位</h1>
-      <button type="button" class="btn plain" data-close-dialog="unitDialog">关闭</button>
-    </div>
-
-    <form id="unitForm" class="dialog-body">
-      <div class="form-grid">
-        <div class="form-field span-2">
-          <label for="ufName">单位名称 *</label>
-          <input id="ufName" type="text" required maxlength="40" placeholder="例：持霰弹枪的老侦探 / 深潜者" autofocus />
-        </div>
-        <div class="form-field">
-          <label for="ufTeam">阵营 *</label>
-          <select id="ufTeam">
-            <option value="red">红方 (ALPHA)</option>
-            <option value="blue">蓝方 (OMEGA)</option>
-          </select>
-        </div>
-
-        <div class="hp-fields">
-          <div class="form-field">
-            <label for="ufHp">HP 上限 *</label>
-            <input id="ufHp" type="number" min="1" max="9999" value="14" required />
-          </div>
-          <div class="form-field">
-            <label for="ufStartHp">入场 HP</label>
-            <input id="ufStartHp" type="number" min="1" max="9999" placeholder="满值" title="可设为带伤入场。留空时使用 HP 上限" />
-          </div>
-        </div>
-        <div class="form-field">
-          <label for="ufSan">理智值 (SAN，留空=无)</label>
-          <input id="ufSan" type="number" min="0" max="99" placeholder="非人/机械留空" value="60" />
-        </div>
-        <div class="form-field">
-          <label for="ufArmor">护甲 (Armor) *</label>
-          <input id="ufArmor" type="number" min="0" max="999" value="0" required />
-        </div>
-
-        <div class="form-field">
-          <label for="ufDex">敏捷 (DEX) *</label>
-          <input id="ufDex" type="number" min="1" max="999" value="60" required />
-        </div>
-        <div class="form-field">
-          <label for="ufSkill">技能 (%) *</label>
-          <input id="ufSkill" type="number" min="1" max="99" value="65" required />
-        </div>
-        <div class="form-field">
-          <label for="ufDb">伤害加值 (DB)</label>
-          <input id="ufDb" maxlength="32" type="text" list="dbPresets" value="0" placeholder="0 / +1D4 / -1" />
-          <datalist id="dbPresets">
-            <option value="-2"></option><option value="-1"></option><option value="0"></option>
-            <option value="+1D4"></option><option value="+1D6"></option><option value="+2D6"></option>
-            <option value="+3D6"></option><option value="+4D6"></option>
-          </datalist>
-        </div>
-
-        <div class="form-field span-2">
-          <label for="ufIcon">头像代号或表情</label>
-          <input id="ufIcon" type="text" maxlength="32" value="SVG:INVESTIGATOR" />
-          <div class="emoji-palette" id="palette"></div>
-        </div>
-
-        <div class="form-field">
-          <label for="ufSpecial">特殊机制</label>
-          <select id="ufSpecial">
-            <option value="none">无（标准单位）</option>
-            <option value="cultist">禁忌施法（扣SAN，归零疯狂）</option>
-            <option value="shoggoth">旧日压制（35%概率压制）</option>
-          </select>
-        </div>
-
-        <div class="form-field">
-          <label for="ufWeaponCat">武器分类筛选</label>
-          <select id="ufWeaponCat"></select>
-        </div>
-        <div class="form-field span-2">
-          <label for="ufWeaponSearch">搜索武器（名称 / 技能 / 年代 / 伤害）</label>
-          <input id="ufWeaponSearch" type="search" placeholder="输入 AK / 霰弹 / 120mm / 左轮 / 电锯 / 巴雷特..." />
-        </div>
-
-        <div class="form-field full">
-          <label for="ufWeaponSelect">选择装备武器</label>
-          <select id="ufWeaponSelect"></select>
-        </div>
-
-        <div id="customWeaponFields" class="form-field full" hidden>
-          <div class="form-grid">
-            <div class="form-field span-2">
-              <label for="cwName">自定义武器/法术名称</label>
-              <input id="cwName" maxlength="100" type="text" value="帕祖祖之怒 / 天然利爪" />
-            </div>
-            <div class="form-field">
-              <label for="cwExpr">伤害表达式（支持DB与/分档）</label>
-              <input id="cwExpr" maxlength="96" type="text" value="3D6" />
-            </div>
-            <div class="form-field">
-              <label for="cwImpale">可贯穿</label>
-              <select id="cwImpale"><option value="×">×（满点）</option><option value="√">√（满伤+再掷）</option></select>
-            </div>
-            <div class="form-field">
-              <label for="cwAttacks">每轮攻击</label>
-              <input id="cwAttacks" type="text" value="1" placeholder="1 / 1(2) / 全自动" />
-            </div>
-            <div class="form-field">
-              <label for="cwAmmo">装弹量（——为无限）</label>
-              <input id="cwAmmo" type="text" value="——" maxlength="32" />
-            </div>
-            <div class="form-field">
-              <label for="cwMalfunction">故障值（留空为无）</label>
-              <input id="cwMalfunction" type="text" inputmode="numeric" maxlength="3" placeholder="1–100" />
-            </div>
-          </div>
-        </div>
-
-        <div class="form-field full">
-          <div id="ufWeaponSpec" class="weapon-spec-box"></div>
-        </div>
-      </div>
-
-      <div class="hint-err" id="unitError" role="alert"></div>
-      <div class="dialog-actions">
-        <button type="button" class="btn plain" data-close-dialog="unitDialog">取消</button>
-        <button type="submit" id="ufSubmitBtn" class="btn btn-go">确认部署</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- 数据源 / JSON 导入与粘贴 Modal Dialog -->
-  <dialog id="dataDialog" closedby="any" aria-labelledby="dataDialogTitle">
-    <div class="dialog-head">
-      <h1 id="dataDialogTitle">武器库</h1>
-      <button type="button" class="btn plain" data-close-dialog="dataDialog">关闭</button>
-    </div>
-
-    <div class="dialog-body">
-      <div class="data-card">
-        <div>当前数据源：<strong id="dataDialogStatus"></strong></div>
-        <div class="hint-dim">
-          原始数据：<a href="https://drive.google.com/file/d/1WmUdPSTrErJIJCjDcnvq_BE-v1evJe6e/view?usp=drivesdk" target="_blank" rel="noopener" style="color:var(--blue-team);">Google Drive / weapons_coc7.json</a>
-          <br>切换数据源只影响后续选装。预置武器缺失时沿用完整内置库。
-        </div>
-        <div class="tools">
-          <button type="button" id="btnUseDriveNative" class="btn btn-go">Drive 原生数据 (104件)</button>
-          <button type="button" id="btnUseFallback" class="btn btn-amber">兜底内置数据 (19件)</button>
-          <button type="button" id="btnTryFetchDrive" class="btn plain">从云盘更新</button>
-        </div>
-        <div id="dataOpMsg" role="status" class="hint-ok"></div>
-      </div>
-
-      <div class="data-card">
-        <label for="jsonFileInput"><strong>导入本地 JSON</strong></label>
-        <input id="jsonFileInput" type="file" accept=".json,application/json" />
-      </div>
-
-      <div class="data-card">
-        <label for="jsonPasteArea"><strong>粘贴 JSON 数组</strong></label>
-        <textarea id="jsonPasteArea" maxlength="2097152" rows="4" class="custom-scroll" placeholder='粘贴 [{"name":"...","skill":"...","damage":"...","dmg_expr":"..."}] 格式 JSON'></textarea>
-        <div style="display:flex; justify-content:flex-end;">
-          <button type="button" id="btnParsePaste" class="btn btn-go">导入粘贴内容</button>
-        </div>
-      </div>
-
-      <div class="data-card">
-        <div class="data-toolbar">
-          <strong>武器数据预览</strong>
-          <input id="dataTableSearch" type="search" placeholder="筛选武器..." aria-label="筛选武器" />
-        </div>
-        <div class="data-table-wrap custom-scroll">
-          <table class="data-table">
-            <thead>
-              <tr><th>#</th><th>name</th><th>type</th><th>skill</th><th>damage</th><th>dmg_expr</th><th>range</th><th>impale</th><th>attacks</th><th>ammo</th><th>malfunction</th><th>era</th></tr>
-            </thead>
-            <tbody id="dataTableBody"></tbody>
-          </table>
-        </div>
-        <div id="dataPages" hidden>
-          <span id="dataRange" role="status"></span>
-          <button id="dataPrev" class="btn">上一页</button>
-          <button id="dataNext" class="btn">下一页</button>
-        </div>
-      </div>
-    </div>
-  </dialog>
-    `;
-    for (const node of template.content.querySelectorAll('[id]')) els[node.id] = node;
-    els.sandboxDialog.before(template.content);
+    `);
     addPackOptions(els.scenario,els.scenario.querySelector('[value="custom"]'));
     missions=Challenges.build(Arena.presets(DRIVE_NATIVE_WEAPONS));
-    labHelp=els.labHint.textContent;
     bindArenaControls();
     setSound(state.soundEnabled);
     initExpedition();

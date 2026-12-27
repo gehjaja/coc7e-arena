@@ -1705,6 +1705,96 @@ class ExpeditionTests(BrowserCase):
         self.assertEqual(self.archive(),data)
 
 class FootprintTests(BrowserCase):
+    def test_small_arena_visual_effects_coalesce_extra_refreshes(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","1928")
+        # Drive the visual clock at 120 Hz for the same opening attack as a 60 Hz screen.
+        # Count redraws, without relying on the speed of the machine running the test.
+        result = p.evaluate("""() => {
+          const request=window.requestAnimationFrame, proto=CanvasRenderingContext2D.prototype;
+          const clear=proto.clearRect, random=Math.random;
+          const frames=[];
+          let draws=0,peak=0;
+          try {
+            Math.random=()=>.5;
+            window.requestAnimationFrame=fn=>frames.push(fn);
+            proto.clearRect=function(...args){
+              if (this.canvas===vfxCanvas) {
+                draws++;
+                peak=Math.max(peak,vfxCanvas.width*vfxCanvas.height);
+              }
+              return clear.apply(this,args);
+            };
+            btnStep.click();
+            const start=performance.now();
+            for (let i=1;i<=120 && frames.length;i++) {
+              const callbacks=frames.splice(0);
+              callbacks.forEach(fn=>fn(start+i*1000/120));
+            }
+            return [draws,peak,frames.length,reviewIndex.textContent];
+          } finally {
+            Math.random=random;
+            proto.clearRect=clear;
+            window.requestAnimationFrame=request;
+          }
+        }""")
+        draws,peak,pending,step=result
+        self.assertGreater(draws,10)
+        self.assertLess(draws,45)
+        # The old, coarse canvas allocated 1024 × 384 pixels for this shot.
+        self.assertGreater(peak,0)
+        self.assertLess(peak,1024*384)
+        self.assertEqual(pending,0)
+        self.assertEqual(step,"1 / 1")
+
+    def test_small_match_does_not_mount_unused_dialogs(self):
+        p = self.p
+        def mounted():
+            return sorted(p.locator("dialog").evaluate_all("nodes=>nodes.map(el=>el.id)"))
+        initial = ["expeditionDialog", "sandboxDialog"]
+        self.assertEqual(mounted(), initial)
+        p.fill("#seed","1928")
+        p.click("#btnStep")
+        p.click("#btnFinish")
+        self.assertEqual(mounted(), initial)
+        for button, dialog in [("btnSummary","summaryDialog"), ("btnReview","recordDialog"),
+                               ("btnNewUnit","unitDialog"), ("btnOpenData","dataDialog")]:
+            initial.append(dialog)
+            for _ in range(2):
+                p.click("#"+button)
+                p.wait_for_selector("#"+dialog+"[open]")
+                self.assertEqual(mounted(), sorted(initial))
+                p.keyboard.press("Escape")
+                p.wait_for_selector("#"+dialog, state="hidden")
+        self.assertIn("104", p.text_content("#dataDialogStatus"))
+
+    def test_sandbox_limits_portrait_nodes_and_clears_picker_on_progress_import(self):
+        p = self.p
+        p.goto("http://localhost/#sandbox")
+        p.wait_for_selector("#sbPalette .portrait-art")
+        cards = p.locator("#sbPalette [data-piece]")
+        self.assertEqual(cards.count(), 104)
+        self.assertLess(p.locator("#sbPalette .portrait").count(), 40)
+        height = p.eval_on_selector("#sbPalette","el=>el.scrollHeight")
+        last = cards.last
+        last.focus()
+        last.scroll_into_view_if_needed()
+        last.locator(".portrait-art").wait_for()
+        self.assertEqual(p.eval_on_selector("#sbPalette","el=>el.scrollHeight"),height)
+        self.assertLess(p.locator("#sbPalette .portrait").count(),40)
+        p.keyboard.press("Enter")
+        self.assertEqual(last.get_attribute("aria-pressed"),"true")
+        p.click("#sbViewText")
+        self.assertEqual(cards.count(),104)
+        self.assertEqual(p.locator("#sbPalette .portrait").count(),0)
+        p.set_input_files("#sbFile", ROOT/"docs/sandbox-1928.json")
+        p.click("#sbAcceptImport")
+        p.wait_for_selector("#sbReset")
+        self.assertEqual(cards.count(),0)
+        p.click("#sbReset")
+        self.assertEqual(cards.count(),104)
+
     def test_themed_board_loads_classic_art_only_on_demand(self):
         p = self.p
         p.set_viewport_size({"width":390, "height":740})
@@ -2032,6 +2122,28 @@ class FootprintTests(BrowserCase):
         self.assertEqual(self.text("#victoryText"),winner)
 
 class SandboxTests(BrowserCase):
+    def test_small_fight_reuses_live_score_and_skips_untouched_text_rows(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.click("#sbViewText")
+        p.fill("#sbSeed","1928")
+        p.click("#sbPrepare")
+        # First six actions include a blue wound. No one dies or changes teams.
+        check = p.evaluate("""() => {
+            const bars = [sbRed, sbBlue].map(team => team.querySelector("i"));
+            const totals = [sbRed, sbBlue].map(team => team.querySelector("small"));
+            const before = totals.map(n=>n.textContent);
+            for (let i=0;i<6;i++) sbStep.click();
+            return [bars.every(n=>n.isConnected), totals.every(n=>n.isConnected),
+                before[1]!==totals[1].textContent, sbRows.rows[5].cells[1].textContent];
+        }""")
+        self.assertEqual(check, [True, True, True, "J9"])
+        # Rebuilding the view must show exactly the same HP, ammo, positions and flags.
+        rows = self.text("#sbRows")
+        p.click("#sbViewGraph")
+        p.click("#sbViewText")
+        self.assertEqual(self.text("#sbRows"),rows)
+
     def setUp(self):
         super().setUp()
         self.context.set_default_timeout(4800)
