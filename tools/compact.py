@@ -1,4 +1,4 @@
-"""Build a smaller offline copy of index.html. Only packaging needs the Terser CLI."""
+"""Build a smaller static site with its sibling assets. Only packaging needs Terser."""
 import argparse
 import re
 import shutil
@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "index.html"
-# The HTML and WebP style templates are data. Only the classic, executable scripts go to Terser.
+ASSETS = SOURCE.parent / "assets"
+# Leave inert HTML templates intact. The card pack and artwork are separate static files.
 SCRIPT = re.compile(r'^(  <script(?: id="[\w-]+")?>)\n(.*?)^  </script>', re.S | re.M)
 
 
@@ -30,17 +31,23 @@ def compact(html, terser):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="Path to the smaller .html file")
+    parser.add_argument("output", type=Path, help="Output HTML path (assets/ is copied alongside)")
     args = parser.parse_args()
     if args.output.resolve() == SOURCE or (args.output.exists() and args.output.samefile(SOURCE)):
         parser.error("Choose a separate output file to keep index.html editable")
+    if ASSETS in args.output.resolve().parents:
+        parser.error("Choose a path outside the source assets directory")
     terser = shutil.which("terser")
     if not terser:
         parser.error("Install Terser or run with npm exec --package=terser@5.44.1 -- python tools/compact.py OUTPUT.html")
     html = compact(SOURCE.read_text(encoding="utf-8"), terser)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    target = args.output.parent / "assets"
+    if target.resolve() != ASSETS:
+        shutil.copytree(ASSETS, target, dirs_exist_ok=True)
     size = args.output.write_bytes(html.encode("utf-8"))
     original = SOURCE.stat().st_size
-    print(f"{args.output}  {size:,} bytes  ({100*(original-size)/original:.1f}% smaller)")
+    print(f"{args.output}  {size:,} bytes  ({100*(original-size)/original:.1f}% smaller HTML) + {target}/")
 
 
 if __name__ == "__main__":
