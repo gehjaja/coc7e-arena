@@ -2,7 +2,11 @@
 
 把调查员、特警和神话生物编成两队，在「沙盒对战」里布阵、占点、临场下令。也可以在普通竞技场比较胜率、试着改写一场败局，或带队闯过「雾港远征」的四站。
 
-**只需下载 [index.html](index.html)，用现代浏览器打开即可离线玩。** 在 GitHub 文件页点「Download raw file」即可保存。单文件约 1.37 MiB，包含 14 种预置单位、12 个剧本、104 件武器、沙盒、远征、六关逆转挑战及全部素材。无需构建、服务器或账号。详见[资源占用与测试方法](docs/performance.md)。
+**只需下载 [index.html](index.html)，用现代浏览器打开即可离线玩。** 在 GitHub 文件页点「Download raw file」即可保存。单文件约 1.39 MiB，包含 14 种预置单位、12 个剧本、104 件武器、沙盒、远征、六关逆转挑战及全部素材。无需构建、服务器或账号。
+
+**降低占用**　把 `#sandbox-text` 加到地址末尾可直达纯文字沙盒，跳过主战场界面、图集和音效初始化。对局中随时可切回图形。也可[生成 1.27 MiB 精简版](#生成精简版)。
+
+在同一场「旧港遭遇战」中，图形和纯文字沙盒的页面内存分别约为 87 和 63 MiB，播放 CPU 约为单核的 7.0% 和 1.4%。这是 Linux 无头 Chromium 以 1× 播放时的渲染进程读数，取 5 次中位数。浏览器整体开销、满员压力测试及限制见[资源占用报告](docs/performance.md)。
 
 ![沙盒对战中途暂停，蓝方拜亚基刚占领北侧据点，可切换到纯文字继续指挥](docs/sandbox.jpg)
 
@@ -15,6 +19,8 @@
 3. **指挥**　点「先下令」从第 0 步指挥，或在战斗中点单位暂停。选定单位后可移动、集火、改战术或撤令。输入目标格，或点地图取坐标，最后点「下令」。双方都可指挥。切换战术会解除先前的移动或集火目标。
 4. **回看**　支持单步、0.5× 到 8× 播放和直接结算。拖动滑块可回到任一已发生的行动。在过去下令，会从该步改写之后的行动。「重新布阵」保留起始布局，清除本局进度。
 5. **试算百局**　布阵时从当前种子连续模拟 100 局自动战斗。点胜率可回看对应的样本。种子 `0` 的默认旧港布局测得红胜 56 局、蓝胜 44 局。小样本只反映这组种子的结果。
+
+要直接体验满员对战，可以下载[40 人混编阵容](docs/sandbox-40.json)，在沙盒中点「导入」并确认。红蓝各 20 人，种子 `1928`。不下令时红方在第 7 回合、第 155 步获胜。这个阵容也用于[8× 播放压力测试](docs/performance.md)。
 
 ### 试一次转败为胜
 
@@ -180,9 +186,21 @@ node tests/sandbox.test.mjs
 ```sh
 python -m pip install playwright
 python -m playwright install chromium
+python -B tests/test_benchmark.py
 python tests/browser.py
 ```
 
-沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。运行 `node tests/sandbox.bench.mjs` 测量引擎耗时，或用 `python tests/benchmark.py` 测量页面占用。
+沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。运行 `node tests/arena.bench.mjs` 测量主战场批量分析，`node tests/sandbox.bench.mjs` 测量沙盒引擎。用 `python tests/benchmark.py --modes arena graph text` 测量三个入口的渲染进程 CPU，用 `--modes graph40 text40` 测量满员 8× 播放，或用 `--modes analysis` 测量浏览器内每档 500 场的胜率分析。Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
 
 如需通过 HTTP 本地访问，可运行 `python -m http.server 8000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:8000/`。也可以将包含 `index.html` 的分支根目录用作 GitHub Pages 的发布来源。
+
+### 生成精简版
+
+精简版只压缩可执行 JavaScript，保留全部图像、玩法和存档格式。第一次打包时 npm 需要获取 Terser，游玩时无需安装任何依赖。下面的命令会另存一份 HTML 并对它运行相同的浏览器测试。
+
+```sh
+npm exec --yes --package=terser@5.44.1 -- python tools/compact.py /tmp/coc7e-arena-compact.html
+ARENA_HTML=/tmp/coc7e-arena-compact.html python tests/browser.py
+```
+
+如果本地已有 `terser` 命令，也可以直接运行 `python tools/compact.py /tmp/coc7e-arena-compact.html`。开发时继续编辑 `index.html`。
