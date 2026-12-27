@@ -66,7 +66,26 @@ class MeasurementTests(unittest.TestCase):
             self.assertEqual(order, ["a", "b", "b", "a", "a", "b"])
             for build, page, median in [("before", old, 4), ("current", new, 3)]:
                 self.assertEqual(report[build]["sha256"], sha256(page.read_bytes()).hexdigest())
+                self.assertEqual(report[build]["viewports"], {"arena": "1366x768 @1x"})
                 self.assertEqual(report[build]["median"]["arena"]["pss_MiB"], median)
+
+    def test_mobile_profile_records_viewport_and_external_assets(self):
+        with TemporaryDirectory() as tmp:
+            page, output = Path(tmp)/"index.html", Path(tmp)/"result.json"
+            page.write_text("test")
+            assets = page.parent/"assets"
+            assets.mkdir()
+            for name in ("sandbox.js", "cards.js", "sandbox.css", "board.webp"):
+                (assets/name).write_bytes(b"abc")
+            args = ["benchmark.py", "--page", str(page), "--modes", "market", "text",
+                    "--samples", "1", "--output", str(output)]
+            with patch("sys.argv", args), patch.object(benchmark, "trial", return_value=("test", {"pss_MiB": 10})), \
+                    redirect_stdout(StringIO()), patch.object(benchmark, "sync_playwright", nullcontext):
+                benchmark.main()
+            report = json.loads(output.read_text())
+            self.assertEqual(report["viewports"], {"market": "390x740 @1x", "text": "1366x768 @1x"})
+            self.assertEqual(len(report["assets"]),4)
+            self.assertEqual(report["assets"]["assets/sandbox.css"]["bytes"],3)
 
     def test_changed_card_pack_invalidates_the_measurement(self):
         with TemporaryDirectory() as tmp:

@@ -1,0 +1,135 @@
+{
+  "chromium": "156.0.8078.79",
+  "trials": {
+    "before": {
+      "text": [
+        {
+          "roster_ms": 790,
+          "last_response_ms": 698,
+          "bytes": 150133,
+          "files": 2,
+          "images": 0
+        },
+        {
+          "roster_ms": 752,
+          "last_response_ms": 697,
+          "bytes": 150133,
+          "files": 2,
+          "images": 0
+        },
+        {
+          "roster_ms": 755,
+          "last_response_ms": 696,
+          "bytes": 150133,
+          "files": 2,
+          "images": 0
+        }
+      ],
+      "market": [
+        {
+          "roster_ms": 768,
+          "last_response_ms": 3114,
+          "bytes": 719843,
+          "files": 6,
+          "images": 4
+        },
+        {
+          "roster_ms": 770,
+          "last_response_ms": 3120,
+          "bytes": 719843,
+          "files": 6,
+          "images": 4
+        },
+        {
+          "roster_ms": 804,
+          "last_response_ms": 3133,
+          "bytes": 719843,
+          "files": 6,
+          "images": 4
+        }
+      ]
+    },
+    "current": {
+      "text": [
+        {
+          "roster_ms": 470,
+          "last_response_ms": 398,
+          "bytes": 72736,
+          "files": 4,
+          "images": 0
+        },
+        {
+          "roster_ms": 457,
+          "last_response_ms": 388,
+          "bytes": 72736,
+          "files": 4,
+          "images": 0
+        },
+        {
+          "roster_ms": 522,
+          "last_response_ms": 466,
+          "bytes": 72736,
+          "files": 4,
+          "images": 0
+        }
+      ],
+      "market": [
+        {
+          "roster_ms": 483,
+          "last_response_ms": 1464,
+          "bytes": 304192,
+          "files": 6,
+          "images": 2
+        },
+        {
+          "roster_ms": 485,
+          "last_response_ms": 1454,
+          "bytes": 304192,
+          "files": 6,
+          "images": 2
+        },
+        {
+          "roster_ms": 459,
+          "last_response_ms": 1452,
+          "bytes": 304192,
+          "files": 6,
+          "images": 2
+        }
+      ]
+    }
+  },
+  "median": {
+    "before": {
+      "text": {
+        "roster_ms": 755,
+        "last_response_ms": 697,
+        "bytes": 150133,
+        "files": 2,
+        "images": 0
+      },
+      "market": {
+        "roster_ms": 770,
+        "last_response_ms": 3120,
+        "bytes": 719843,
+        "files": 6,
+        "images": 4
+      }
+    },
+    "current": {
+      "text": {
+        "roster_ms": 470,
+        "last_response_ms": 398,
+        "bytes": 72736,
+        "files": 4,
+        "images": 0
+      },
+      "market": {
+        "roster_ms": 483,
+        "last_response_ms": 1454,
+        "bytes": 304192,
+        "files": 6,
+        "images": 2
+      }
+    }
+  }
+}

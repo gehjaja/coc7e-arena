@@ -18,6 +18,8 @@ from static_site import SITE, serve_local, site_files
 MIB = 1024 * 1024
 FULL_ROSTER = Path(__file__).resolve().parents[1]/"docs/sandbox-40.json"
 STRESS_VIEWS = {"graph40": "graph", "text40": "text"}
+VIEWPORTS = {"market": (390, 740)}
+DESKTOP = (1366, 768)
 
 
 def frame_pid(cdp, page):
@@ -121,7 +123,8 @@ def assets(index):
 def trial(play, path, mode, seconds):
     browser = play.chromium.launch(executable_path=shutil.which("chromium"))
     try:
-        page = browser.new_page(viewport={"width": 1366, "height": 768}, device_scale_factor=1, locale="zh-CN")
+        width, height = VIEWPORTS.get(mode, DESKTOP)
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1, locale="zh-CN")
         page.set_default_timeout(12000)
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -131,13 +134,17 @@ def trial(play, path, mode, seconds):
         serve_local(page, path, errors)
         cdp = page.context.new_cdp_session(page)
         processes = browser.new_browser_cdp_session()
-        view = STRESS_VIEWS.get(mode, mode)
+        view = "graph" if mode == "market" else STRESS_VIEWS.get(mode, mode)
         sandbox = view in ("graph", "text")
-        page.goto(SITE + {"graph": "#sandbox", "text": "#sandbox-text"}.get(view, ""))
+        query = "?pack=market" if mode == "market" else ""
+        page.goto(SITE + query + {"graph": "#sandbox", "text": "#sandbox-text"}.get(view, ""))
         if sandbox:
             page.wait_for_selector("#sandboxDialog[open]")
             assert page.locator("#sbGraphic").is_visible() == (view == "graph")
             assert page.locator("#sbText").is_visible() == (view == "text")
+            if mode == "market":
+                assert page.input_value("#sbScene") == "market"
+                assert page.locator("#sbGrid .sb-token").count() == 9
             if mode in STRESS_VIEWS:
                 page.set_input_files("#sbFile", FULL_ROSTER)
                 page.click("#sbAcceptImport")
@@ -211,9 +218,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
     cli.add_argument("--compare", type=Path, help="Compare with a trusted local HTML file, alternating which build runs first")
-    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "analysis", *STRESS_VIEWS),
+    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "market", "analysis", *STRESS_VIEWS),
                      default=["home", "graph", "text"],
-                     help="arena plays the main battle, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
+                     help="market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
     cli.add_argument("--samples", type=int, default=3)
     cli.add_argument("--seconds", type=float, default=4.0)
     cli.add_argument("--output", type=Path)
@@ -232,7 +239,8 @@ def main():
             cli.error("Choose a separate output file for the measurements")
         reports[name] = {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                          "assets": assets(path),
-                         "os": platform.system(), "interval_s": args.seconds, "viewport": "1366x768 @1x",
+                         "os": platform.system(), "interval_s": args.seconds,
+                         "viewports": {mode: "%dx%d @1x" % VIEWPORTS.get(mode, DESKTOP) for mode in args.modes},
                          "trials": {mode: [] for mode in args.modes}}
         if stress:
             reports[name]["roster_sha256"] = hashlib.sha256(FULL_ROSTER.read_bytes()).hexdigest()

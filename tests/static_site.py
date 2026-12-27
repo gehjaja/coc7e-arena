@@ -4,7 +4,8 @@ SITE = "http://localhost/"
 
 def site_files(index):
     yield "", index, "text/html; charset=utf-8"
-    types = {".js": "text/javascript; charset=utf-8", ".webp": "image/webp"}
+    types = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+             ".webp": "image/webp"}
     for path in sorted((index.parent / "assets").glob("*")):
         if path.suffix in types and path.is_file():
             yield "assets/" + path.name, path, types[path.suffix]

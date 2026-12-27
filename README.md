@@ -41,7 +41,7 @@
 
 </details>
 
-**节省流量**　直接进入纯文字沙盒只需页面和卡组脚本，不请求图片。图集放在 `assets/`，部署时请把它和 `index.html` 一起上传。详见[资源占用及复测方法](docs/performance.md)和[精简版打包](#生成精简版)。
+**节省流量**　[直接打开纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)，可从 104 张卡中搜索并部署单位，也可以点「沿用阵容」。这些操作都无需加载主战场、棋盘和头像。纯文字首屏文件从 548.3 KiB 降至 **239.8 KiB**（未压缩）。[查看资源占用与实测方法](docs/performance.md)
 
 ## 沙盒对战
 
@@ -205,9 +205,17 @@
 
 ## 开发与测试
 
-运行时使用 [index.html](index.html) 和 [assets/](assets/)，无需构建或后端。新增卡组集中在 [assets/cards.js](assets/cards.js)，每组对应一张同名的 3 × 3 WebP 图集。`fresh: true` 将主题列入「新卡」，`key` 决定存档身份，卡片顺序对应立绘位置。更新卡组时同步修改 HTML 中脚本的版本参数，以便静态站刷新缓存。人类装备引用武器库中的完整名称，神话单位可以自带攻击。`cell`、`stance` 是主题战局的初始坐标和行动方式。
+静态部署只需 [index.html](index.html) 和完整的 [assets/](assets/)，无需构建或后端。主战场、沙盒按入口分别加载脚本和样式。同一页再次进入会复用已经下载的文件。切换时如果网络中断，点「重新加载」可重试失败的文件，页面内的战局仍然保留。
 
-`arena-engine` 负责共用战斗规则、数据校验和批量模拟。`sandbox-engine` 处理棋盘、寻路、指令和据点，`replay-engine` 负责回放与改选，`arena-challenges` 定义挑战，`expedition-engine` 管理路线、整备、重整、存档和全程战绩。`docs/` 和 `tests/` 无需部署。
+新增卡组集中在 [assets/cards.js](assets/cards.js)，每组对应一张同名的 3 × 3 WebP 图集。`fresh: true` 将主题列入「新卡」，`key` 决定存档身份，卡片顺序对应立绘位置。人类装备引用武器库中的完整名称，神话单位可以自带攻击。`cell`、`stance` 是主题战局的初始坐标和行动方式。
+
+| 文件 | 职责 |
+| --- | --- |
+| [index.html](index.html) | 共用战斗规则、武器数据、卡片筛选、音效和入口切换 |
+| [arena.js](assets/arena.js) 和 [arena.css](assets/arena.css) | 主战场、批量分析、回放、改选、挑战和雾港远征 |
+| [sandbox.js](assets/sandbox.js) 和 [sandbox.css](assets/sandbox.css) | 棋盘、寻路、指令、据点、图形和文字两种视图 |
+
+更新卡组时同步修改 HTML 中 `cards.js` 的版本参数。更新界面脚本或样式时修改 `view-loader` 中的版本参数，方便静态站刷新缓存。`docs/` 和 `tests/` 无需部署。
 
 在仓库根目录使用 Node.js 18 或更高版本运行规则测试，无需安装 npm 依赖。
 
@@ -230,13 +238,15 @@ python -B tests/test_benchmark.py
 python tests/browser.py
 ```
 
-沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。运行 `node tests/arena.bench.mjs` 测量主战场批量分析，`node tests/sandbox.bench.mjs` 测量沙盒引擎。用 `python tests/benchmark.py --modes arena graph text` 测量三个入口的渲染进程 CPU，用 `--modes graph40 text40` 测量满员 8× 播放，或用 `--modes analysis` 测量浏览器内每档 500 场的胜率分析。Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
+沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。[前后版本对照](docs/performance.md#复测方法)还会逐步比较 2,048 局中的走位、战果、指令和回放。
+
+运行 `node tests/arena.bench.mjs` 测主战场批量分析，`node tests/sandbox.bench.mjs` 测沙盒单局耗时。用 `python tests/benchmark.py --modes arena graph text market` 比较三个默认入口和手机尺寸下的纸灯夜市，`--modes graph40 text40` 测满员 8× 播放，`--modes analysis` 测浏览器内每档 500 场的胜率分析。在 Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
 
 本地预览可在项目根目录运行 `python -m http.server 3000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:3000/?pack=market#sandbox`。GitHub Pages 可直接发布仓库根目录。静态托管时保留 `assets/` 与 `index.html` 的相对位置。如果只看到 14 张经典卡，检查 `assets/cards.js` 是否和页面一起发布。
 
 ### 生成精简版
 
-精简版压缩 HTML 内的可执行 JavaScript，把卡组脚本和图集原样复制到输出目录的 `assets/`。请使用独立的输出目录。第一次打包时 npm 需要获取 Terser，游玩时无需安装依赖。
+精简版压缩页面里的 JavaScript、两套界面脚本和卡组脚本，样式与图集原样复制到输出目录的 `assets/`。请使用独立的输出目录。第一次打包时 npm 需要获取 Terser，游玩时无需安装依赖。
 
 ```sh
 npm exec --yes --package=terser@5.44.1 -- python tools/compact.py /tmp/coc7e-arena-compact/index.html

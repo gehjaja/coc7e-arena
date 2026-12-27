@@ -1281,6 +1281,7 @@ class ChronicleTests(BrowserCase):
         self.assertFalse(p.is_visible('#deployFilter [data-deploy-group="new"]'))
         p.click("#deployDialog .btn-go")
         p.click("#btnSandbox")
+        p.wait_for_selector("#sbGraphic")
         self.assertEqual(p.locator("#sbPalette [data-piece]").count(),14)
         p.click("#sbFinish")
         self.assertTrue(self.text("#sbResult"))
@@ -1308,7 +1309,7 @@ class ChronicleTests(BrowserCase):
         p.click("#btnAddRed")
         art = p.locator("#deployOptions [data-preset] .portrait-art")
         self.assertEqual(art.count(),104)
-        for i in range(14,104,9):
+        for i in [0, 6, *range(14,104,9)]:
             art.nth(i).scroll_into_view_if_needed()
             p.wait_for_function("el=>getComputedStyle(el).backgroundImage!=='none'", arg=art.nth(i).element_handle())
         info = art.evaluate_all("""async nodes=>{
@@ -1704,6 +1705,93 @@ class ExpeditionTests(BrowserCase):
         self.assertEqual(self.archive(),data)
 
 class FootprintTests(BrowserCase):
+    def test_themed_board_loads_classic_art_only_on_demand(self):
+        p = self.p
+        p.set_viewport_size({"width":390, "height":740})
+        pictures = set()
+        p.on("request", lambda r: pictures.add(r.url.split("/")[-1]) if r.resource_type=="image" else None)
+        p.goto("http://localhost/?pack=market#sandbox")
+        p.wait_for_load_state("networkidle")
+        self.assertEqual(pictures, {"board.webp", "market.webp"})
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),104)
+        # Scroll the filtered result into view, without exposing other rows first.
+        p.eval_on_selector("#sbSearch", "n=>{n.value='狙击手'; n.dispatchEvent(new Event('input'))}")
+        p.locator('[data-piece="sniper_m82"]').scroll_into_view_if_needed()
+        p.wait_for_function("performance.getEntriesByName('http://localhost/assets/coast.webp').length")
+        self.assertNotIn("people.webp", pictures)
+        p.fill("#sbSearch", "特警")
+        p.wait_for_function("performance.getEntriesByName('http://localhost/assets/people.webp').length")
+        self.assertEqual(pictures, {"board.webp", "market.webp", "coast.webp", "people.webp"})
+
+    def test_late_sandbox_response_cannot_override_newer_navigation(self):
+        p = self.p
+        pending = []
+        p.route("**/assets/sandbox.js*", lambda r: pending.append(r))
+        with p.expect_request("**/assets/sandbox.js*"):
+            p.evaluate("location.hash='sandbox-text'")
+        p.evaluate("""() => new Promise(resolve => {
+            window.addEventListener('hashchange', () => resolve(), {once:true});
+            location.hash='';
+        })""")
+        pending[0].fulfill(path=INDEX.parent/"assets/sandbox.js", content_type="text/javascript")
+        p.wait_for_function("typeof sandboxModule === 'function'")
+        self.assertTrue(p.is_visible("#btnSandbox"))
+        self.assertFalse(p.is_visible("#sandboxDialog"))
+        self.assertFalse(p.is_visible("#viewStatus"))
+        p.click("#btnSandbox")
+        p.wait_for_selector("#sbGraphic")
+        self.assertEqual(len(pending),1)
+
+    def test_each_entry_loads_only_its_own_view_and_caches_it(self):
+        p = self.p
+        def views():
+            return sorted(p.evaluate("""() => performance.getEntriesByType('resource')
+                .map(r=>new URL(r.name).pathname.split('/').pop())
+                .filter(f=>/^(arena|sandbox)\\.(js|css)$/.test(f))"""))
+        self.assertEqual(views(), ["arena.css", "arena.js"])
+        p.click("#btnSandbox")
+        p.wait_for_selector("#sbGraphic")
+        for _ in range(2):
+            p.click("#sbClose")
+            p.click("#btnSandbox")
+            p.wait_for_selector("#sbGraphic")
+        self.assertEqual(views(), ["arena.css", "arena.js", "sandbox.css", "sandbox.js"])
+        p.goto("http://localhost/?pack=tower#sandbox-text")
+        p.wait_for_selector("#sbText")
+        self.assertEqual(views(), ["sandbox.css", "sandbox.js"])
+        p.click("#sbAdopt")
+        self.assertEqual(p.locator("#sbRows tr").count(), 9)
+        self.assertIn("风暴队长", self.text("#sbRows"))
+        self.assertEqual(views(), ["sandbox.css", "sandbox.js"])
+        self.assertEqual(p.locator("main, canvas").count(), 0)
+        self.assertFalse(p.evaluate("performance.getEntriesByType('resource').some(r=>r.name.includes('.webp'))"))
+        p.click("#sbClose")
+        p.wait_for_selector("#btnStart")
+        self.assertEqual(p.input_value("#scenario"), "tower")
+        self.assertEqual(views(), ["arena.css", "arena.js", "sandbox.css", "sandbox.js"])
+
+    def test_failed_view_download_can_retry_without_losing_either_game(self):
+        p = self.p
+        p.fill("#seed", "871")
+        p.click("#btnStep")
+        before = self.text("#logBody")
+        p.route("**/assets/sandbox.js*", lambda r: r.abort(), times=1)
+        p.click("#btnSandbox")
+        p.click("#retryView")
+        p.click("#sbStep")
+        p.click("#sbClose")
+        p.wait_for_selector("#btnStep")
+        self.assertEqual(self.text("#logBody"), before)
+        self.assertEqual(p.input_value("#seed"), "871")
+        p.click("#btnSandbox")
+        self.assertEqual(self.text("#sbStepCount"), "1")
+        p.route("**/assets/sandbox.css*", lambda r: r.abort(), times=1)
+        p.goto("http://localhost/?pack=floe#sandbox-text")
+        p.click("#retryView")
+        p.wait_for_selector("#sbText")
+        self.assertEqual(p.input_value("#sbScene"), "floe")
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(), 104)
+
     def test_weapon_table_is_created_on_demand_and_drops_nodes_on_close(self):
         p = self.p
         self.assertEqual(p.locator("#dataTableBody tr").count(), 0)
@@ -1852,6 +1940,51 @@ class FootprintTests(BrowserCase):
         p.click("#btnSandbox")
         self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"),0)
 
+    def test_offscreen_arena_releases_effects_and_resumes_without_losing_turns(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.set_viewport_size({"width": 1280, "height": 280})
+        p.fill("#seed","47")
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        p.evaluate("window.scrollTo(0,document.body.scrollHeight)")
+        p.wait_for_function("arenaStage.getBoundingClientRect().bottom < 0")
+        p.wait_for_function("vfxCanvas.width===0", timeout=1200)
+        p.evaluate("btnStep.click()")
+        p.wait_for_timeout(100)
+        self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"), 0)
+        self.assertTrue(self.text("#reviewIndex").startswith("2 /"))
+        p.locator("#btnStep").scroll_into_view_if_needed()
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        self.assertTrue(self.text("#reviewIndex").startswith("3 /"))
+
+    def test_tall_arena_limits_cross_screen_volleys_to_visible_height(self):
+        p = self.p
+        p.set_viewport_size({"width":390, "height":740})
+        p.emulate_media(reduced_motion="no-preference")
+        p.click("#btnArchive")
+        with p.expect_download() as saved:
+            p.click("#exportSetup")
+        setup = json.loads(saved.value.path().read_text())
+        setup.update(seed=47, units=[
+            dict(setup["units"][0], team="blue" if i==39 else "red", name=f"守卫 {i}",
+                 dex=99 if i==38 else 40, skill=88)
+            for i in range(40)
+        ])
+        p.set_input_files("#importSetup", {
+            "name":"tall.json", "mimeType":"application/json", "buffer":json.dumps(setup).encode(),
+        })
+        p.wait_for_selector("#archiveDialog",state="hidden")
+        self.assertGreater(p.evaluate("arenaStage.clientHeight"), 3*740)
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        self.assertLessEqual(p.evaluate("vfxCanvas.height"), 740+130)
+        self.assertTrue(p.evaluate("""() => {
+            const rect=vfxCanvas.getBoundingClientRect();
+            return rect.bottom>0 && rect.top<innerHeight && vfxCanvas.width<=innerWidth
+        }"""))
+
     def test_large_weapon_source_only_fills_the_editor_while_open(self):
         p = self.p
         p.set_default_timeout(10000)
@@ -1970,7 +2103,7 @@ class SandboxTests(BrowserCase):
     def test_switch_live_and_rewind_without_rerolling(self):
         p = self.p
         p.click("#btnSandbox")
-        self.assertTrue(p.is_visible("#sandboxDialog[open] #sbGraphic"))
+        p.wait_for_selector("#sandboxDialog[open] #sbGraphic")
         self.assertEqual(p.locator("#sbGrid [data-cell]").count(), 135)
         self.assertEqual(p.locator("#sbGrid .sb-token").count(), 7)
         p.fill("#sbSeed", "0")
@@ -2614,9 +2747,10 @@ class SandboxTests(BrowserCase):
         self.assertNotIn(base+"assets/masque.webp",art)
         self.assertIn("assets/board.webp",p.evaluate("getComputedStyle(sbGrid).backgroundImage"))
         self.assertEqual(p.locator("main, canvas, dialog:not(#sandboxDialog)").count(),0)
-        # The first request for the home roster mounts the arena behind the dialog, just once.
+        # Reuse the default roster without loading the arena or its art.
         p.click("#sbAdopt")
         self.assertEqual(len(self.archive()["units"]),6)
+        self.assertEqual(p.locator("main, canvas").count(),0)
         p.click("#sbClose")
         p.wait_for_selector("main .unit-card")
         self.assertEqual(p.locator(".unit-card").count(),6)
