@@ -18,3 +18,10 @@ export function sandboxBuild(path, {packs=false}={}) {
   const presets=Arena.presets(weapons);
   return {game:Sandbox.build(presets),presets};
 }
+
+// Keep the terrain and starting cells of the first 1 or 2 units on each side.
+export function smallQuay(game,side) {
+  const map=game.make('quay');
+  const units=['red','blue'].flatMap(team=>map.units.filter(u=>u.team===team).slice(0,side));
+  return game.read({...map,units});
+}

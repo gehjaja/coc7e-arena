@@ -1,0 +1,198 @@
+{
+  "node": "v24.22.3",
+  "warmup": 20,
+  "scenes": {
+    "duel": {
+      "side": 1,
+      "gamesPerMap": 1400,
+      "before": [
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 67860536,
+          "negativeDeltas": 0,
+          "bytesPerGame": 48472
+        },
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 68959008,
+          "negativeDeltas": 0,
+          "bytesPerGame": 49256
+        },
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 68464856,
+          "negativeDeltas": 0,
+          "bytesPerGame": 48903
+        },
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 68850976,
+          "negativeDeltas": 0,
+          "bytesPerGame": 49179
+        }
+      ],
+      "current": [
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 50272016,
+          "negativeDeltas": 0,
+          "bytesPerGame": 35909
+        },
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 50070040,
+          "negativeDeltas": 0,
+          "bytesPerGame": 35764
+        },
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 50037424,
+          "negativeDeltas": 0,
+          "bytesPerGame": 35741
+        },
+        {
+          "games": 1400,
+          "steps": 7719,
+          "bytes": 53459624,
+          "negativeDeltas": 0,
+          "bytesPerGame": 38185
+        }
+      ]
+    },
+    "pairs": {
+      "side": 2,
+      "gamesPerMap": 1400,
+      "before": [
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 111300136,
+          "negativeDeltas": 0,
+          "bytesPerGame": 79500
+        },
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 112283904,
+          "negativeDeltas": 0,
+          "bytesPerGame": 80203
+        },
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 112820752,
+          "negativeDeltas": 1,
+          "bytesPerGame": 80586
+        },
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 111285728,
+          "negativeDeltas": 0,
+          "bytesPerGame": 79490
+        }
+      ],
+      "current": [
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 78364344,
+          "negativeDeltas": 0,
+          "bytesPerGame": 55975
+        },
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 79024672,
+          "negativeDeltas": 0,
+          "bytesPerGame": 56446
+        },
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 78656624,
+          "negativeDeltas": 0,
+          "bytesPerGame": 56183
+        },
+        {
+          "games": 1400,
+          "steps": 17456,
+          "bytes": 76298480,
+          "negativeDeltas": 0,
+          "bytesPerGame": 54499
+        }
+      ]
+    },
+    "presets": {
+      "side": 0,
+      "gamesPerMap": 140,
+      "before": [
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 336315832,
+          "negativeDeltas": 0,
+          "bytesPerGame": 184789
+        },
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 335826776,
+          "negativeDeltas": 0,
+          "bytesPerGame": 184520
+        },
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 335154328,
+          "negativeDeltas": 0,
+          "bytesPerGame": 184151
+        },
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 333717920,
+          "negativeDeltas": 0,
+          "bytesPerGame": 183361
+        }
+      ],
+      "current": [
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 225091304,
+          "negativeDeltas": 0,
+          "bytesPerGame": 123677
+        },
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 235846672,
+          "negativeDeltas": 0,
+          "bytesPerGame": 129586
+        },
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 242944272,
+          "negativeDeltas": 0,
+          "bytesPerGame": 133486
+        },
+        {
+          "games": 1820,
+          "steps": 104270,
+          "bytes": 227846304,
+          "negativeDeltas": 0,
+          "bytesPerGame": 125190
+        }
+      ]
+    }
+  }
+}
