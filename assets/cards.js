@@ -110,6 +110,152 @@ const CARD_PACKS = (() => {
         mythos({key:'conductor', name:'无面司仪', maxHp:15, maxSan:16, armor:1, dex:59, skill:62, special:'cultist',
           weapon:{name:'终幕诅咒', type:'法术', damage:'2D6+2'}, range:8, cell:'M3'})
       ]
+    },
+    {
+      id:'floe', name:'极夜冰站', mode:'control', fresh:true,
+      walls:'E1 E3 F3 F4 F6 F7 E7 E9 J3 J4 K3 K1 J6 J7 K7 K9', cover:'D4 D6 G2 G8 H5 I2 I8 L4 L6',
+      cards:[
+        human({key:'ranger', name:'雪原猎人', maxHp:13, maxSan:70, armor:2, dex:54, skill:54,
+          weapon:'.444 (11.28mm) 马林步枪', range:11, cell:'B5', stance:'kite'}),
+        human({key:'climber', name:'冰壁斧手', maxHp:17, maxSan:60, armor:2, dex:67, skill:72, db:'+1D4',
+          weapon:'手斧/镰刀', range:1, stride:3, cell:'D2'}),
+        human({key:'electrician', name:'冰站电工', maxHp:12, maxSan:65, armor:2, dex:64, skill:62,
+          weapon:'220v通电导线', range:1, cell:'D5'}),
+        human({key:'courier', name:'雪地邮差', maxHp:11, maxSan:65, armor:1, dex:83, skill:78,
+          weapon:'.25(6.35mm)短口手枪(单管)', range:3, stride:4, cell:'B8'}),
+        human({key:'musher', name:'驭犬人', maxHp:16, maxSan:60, armor:1, dex:76, skill:83, db:'+1D6',
+          weapon:'长鞭', range:3, cell:'D6'}),
+        mythos({key:'tundra_ox', name:'苔角雪兽', maxHp:26, armor:4, dex:36, skill:68, db:'+1D6',
+          weapon:{name:'冰原冲撞', damage:'1D8+DB+眩晕'}, range:1, stride:2, cell:'K5'}),
+        mythos({key:'snow_owl', name:'裂冰枭', maxHp:13, armor:1, dex:88, skill:66,
+          weapon:{name:'霜翎双刃', damage:'1D4+1', attacks:'2', impale:'√'}, range:3, stride:4, cell:'M2'}),
+        mythos({key:'seal', name:'霜牙海豹', maxHp:19, armor:2, dex:60, skill:65, db:'+1D4',
+          weapon:{name:'冰锥刺咬', damage:'1D8+1+DB', impale:'√'}, range:1, stride:3, cell:'K8'}),
+        mythos({key:'aurora', name:'极光之眼', maxHp:15, armor:1, dex:71, skill:65,
+          weapon:{name:'极夜辉光', type:'法术', damage:'1D8+2/1D8+2/1D8+1+眩晕'}, range:10, cell:'M5', stance:'kite'})
+      ]
+    },
+    {
+      id:'dunes', name:'流沙古城', mode:'eliminate', fresh:true,
+      walls:'D1 D2 D8 D9 F4 F5 F6 G4 G6 I4 I6 J4 J5 J6 L1 L2 L8 L9', cover:'E3 E7 H3 H5 H7 K3 K7',
+      cards:[
+        human({key:'caravan', name:'驼队刀卫', maxHp:17, maxSan:60, armor:2, dex:69, skill:76, db:'+1D6',
+          weapon:'大型剑（马刀）', range:1, stride:3, cell:'E2', stance:'rush'}),
+        human({key:'archaeologist', name:'遗址学者', maxHp:12, maxSan:75, armor:1, dex:73, skill:53,
+          weapon:'.32(7.65mm)自动手枪', range:6, cell:'C3'}),
+        human({key:'sentry', name:'古城哨兵', maxHp:15, maxSan:60, armor:2, dex:50, skill:73,
+          weapon:'.45 马提尼·亨利步枪', range:12, cell:'B7'}),
+        human({key:'pathfinder', name:'沙丘探路人', maxHp:14, maxSan:55, armor:1, dex:82, skill:72, db:'+1D6',
+          weapon:'战斗回力镖', range:4, stride:4, cell:'C6', stance:'kite'}),
+        mythos({key:'scarab', name:'镜甲圣虫', maxHp:16, armor:4, dex:47, skill:64,
+          weapon:{name:'镜甲撞击', damage:'1D6+1'}, range:1, cell:'F2'}),
+        mythos({key:'scorpion', name:'琉璃毒蝎', maxHp:12, armor:1, dex:79, skill:62,
+          weapon:{name:'琉璃尾刺', damage:'1D6+1+眩晕', impale:'√'}, range:2, stride:4, cell:'H7', stance:'rush'}),
+        mythos({key:'falcon', name:'砂岩鹰像', maxHp:20, armor:2, dex:38, skill:63,
+          weapon:{name:'灼日之喙', damage:'1D8+燃烧'}, range:2, stride:2, cell:'J3'}),
+        mythos({key:'sand_priest', name:'裹沙祭司', maxHp:12, maxSan:18, armor:0, dex:57, skill:67, special:'cultist',
+          weapon:{name:'葬沙咒', type:'法术', damage:'2D4+1'}, range:9, cell:'I3', stance:'kite'}),
+        mythos({key:'sandworm', name:'噬日沙虫', maxHp:18, armor:1, dex:54, skill:59,
+          weapon:{name:'环口撕扯', damage:'1D4+1', attacks:'2'}, range:1, stride:3, cell:'E7', stance:'rush'})
+      ]
+    },
+    {
+      id:'rail', name:'红岩快车', mode:'control', fresh:true,
+      walls:'C3 D3 E3 F3 H3 J3 K3 L3 M3 C7 D7 E7 F7 H7 J7 K7 L7 M7 F5 J5',
+      cover:'C1 D5 C9 G2 G8 H4 H6 I2 I8 L5 M1 M9',
+      cards:[
+        human({key:'sheriff', name:'铁路警长', maxHp:15, maxSan:70, armor:2, dex:74, skill:47,
+          weapon:'.357 马格南左轮', range:7, cell:'B4'}),
+        human({key:'stoker', name:'司炉工', maxHp:18, maxSan:55, armor:1, dex:62, skill:76, db:'+1D6',
+          weapon:'包皮金属棍(甩棍、大头棍、护身棒)', range:1, stride:3, cell:'E6'}),
+        human({key:'switcher', name:'扳道员', maxHp:14, maxSan:60, armor:1, dex:77, skill:62,
+          weapon:'20 号霰弹枪(双管)', range:6, cell:'D2'}),
+        human({key:'outrider', name:'巡轨骑警', maxHp:15, maxSan:60, armor:2, dex:65, skill:63,
+          weapon:'.30 (7.62mm)杠杆式枪机步枪', range:10, stride:4, cell:'D8'}),
+        mythos({key:'cinder', name:'煤烟鬼', maxHp:11, armor:0, dex:73, skill:61,
+          weapon:{name:'火星飞溅', damage:'1D8+3/1D6+1/1D4+燃烧'}, range:6, cell:'L4', stance:'kite'}),
+        mythos({key:'rail_pede', name:'铁轨蜈蚣', maxHp:21, armor:3, dex:48, skill:66,
+          weapon:{name:'铆钉撕咬', damage:'1D8+2', impale:'√'}, range:1, cell:'K6'}),
+        mythos({key:'night_mare', name:'锈蹄梦魇', maxHp:15, armor:2, dex:86, skill:63, db:'+1D4',
+          weapon:{name:'踏魂重蹄', damage:'1D6+DB'}, range:1, stride:4, cell:'L8'}),
+        mythos({key:'inspector', name:'幽灵检票员', maxHp:13, armor:1, dex:60, skill:55,
+          weapon:{name:'单程车票', type:'法术', damage:'1D8+3/1D6+1/1D4+1+眩晕'}, range:7, cell:'M6'}),
+        mythos({key:'tumbleweed', name:'独眼荆球', maxHp:10, armor:2, dex:72, skill:64,
+          weapon:{name:'荆棘翻滚', damage:'1D4+1', attacks:'2'}, range:1, stride:4, cell:'M2'})
+      ]
+    },
+    {
+      id:'market', name:'纸灯夜市', mode:'control', fresh:true,
+      walls:'C2 C3 C7 C8 E1 E5 E9 F3 F7 G3 G7 I3 I7 J3 J7 K1 K5 K9 M2 M3 M7 M8',
+      cover:'D5 F2 F4 F6 F8 H1 H9 J2 J4 J6 J8 L5',
+      cards:[
+        human({key:'butcher', name:'肉铺掌柜', maxHp:18, maxSan:55, armor:2, dex:58, skill:71, db:'+1D6',
+          weapon:'中型刀具(切肉菜刀等)', range:1, stride:2, cell:'D4'}),
+        human({key:'acrobat', name:'双棍武师', maxHp:16, maxSan:65, armor:1, dex:81, skill:73, db:'+1D4',
+          weapon:'双节棍', range:1, stride:4, cell:'D8'}),
+        human({key:'star_thrower', name:'飞镖客', maxHp:13, maxSan:55, armor:1, dex:90, skill:75, db:'+1D6',
+          weapon:'手里剑', range:5, stride:4, cell:'D2'}),
+        human({key:'parasol', name:'伞下剑师', maxHp:16, maxSan:75, armor:1, dex:76, skill:73, db:'+1D6',
+          weapon:'轻型剑（花剑、剑杖）', range:1, cell:'D6'}),
+        mythos({key:'lantern', name:'百目灯笼', maxHp:12, armor:0, dex:61, skill:61,
+          weapon:{name:'百目灯火', damage:'1D4+燃烧'}, range:5, cell:'L4', stance:'kite'}),
+        mythos({key:'china_guard', name:'裂瓷将军', maxHp:22, armor:4, dex:49, skill:65, db:'+1D4',
+          weapon:{name:'碎瓷重拳', damage:'1D6+DB'}, range:1, cell:'K6'}),
+        mythos({key:'ink_fox', name:'墨尾妖狐', maxHp:12, armor:1, dex:83, skill:66,
+          weapon:{name:'狐尾鞭影', damage:'1D4+1', attacks:'2'}, range:2, stride:4, cell:'L8', stance:'rush'}),
+        mythos({key:'spider', name:'伞骨巨蛛', maxHp:14, armor:1, dex:74, skill:64,
+          weapon:{name:'伞骨穿刺', damage:'1D6+2', impale:'√'}, range:2, cell:'J1', stride:4}),
+        mythos({key:'ink_koi', name:'游墨锦鲤', maxHp:11, armor:0, dex:69, skill:58,
+          weapon:{name:'泼墨幻象', type:'法术', damage:'1D4+2+眩晕'}, range:5, stride:4, cell:'K4'})
+      ]
+    },
+    {
+      id:'tower', name:'雷暴电塔', mode:'eliminate', fresh:true,
+      walls:'B3 B7 D2 D8 F1 F4 F6 F9 H3 H7 J2 J4 J6 J8 M4 M6', cover:'C5 E3 E7 G5 I2 I8 K3 K7 L5',
+      cards:[
+        human({key:'captain', name:'风暴队长', maxHp:17, maxSan:65, armor:3, dex:77, skill:70,
+          weapon:'斯泰尔 AUG', range:10, cell:'B4'}),
+        human({key:'radio', name:'电台机枪手', maxHp:19, maxSan:60, armor:3, dex:53, skill:70,
+          weapon:'布伦轻机枪', range:11, stride:1, cell:'C5'}),
+        human({key:'breaker', name:'断路先锋', maxHp:17, maxSan:65, armor:3, dex:72, skill:69,
+          weapon:'12 号霰弹枪(泵动)', range:7, cell:'C7', stance:'rush'}),
+        mythos({key:'plasma', name:'球状雷灵', maxHp:10, armor:0, dex:80, skill:55,
+          weapon:{name:'等离子闪击', damage:'1D8+2/1D6+2/1D6+眩晕'}, range:5, stride:4, cell:'F3'}),
+        mythos({key:'wire_wasp', name:'铜线蜂', maxHp:9, armor:1, dex:89, skill:58,
+          weapon:{name:'绕线尾针', damage:'1D4+2', attacks:'2', impale:'√'}, range:1, stride:4, cell:'E7', stance:'rush'}),
+        mythos({key:'cable', name:'真空管人', maxHp:13, armor:1, dex:51, skill:54,
+          weapon:{name:'熔丝短路', damage:'1D8+燃烧'}, range:4, cell:'D6'}),
+        mythos({key:'pulse_bat', name:'回声蝠', maxHp:10, armor:0, dex:85, skill:60,
+          weapon:{name:'尖啸脉冲', damage:'2D6+3/1D6+1/1D4+1'}, range:7, stride:4, cell:'F8', stance:'advance'}),
+        mythos({key:'coil_snake', name:'感应环蛇', maxHp:12, armor:2, dex:66, skill:60,
+          weapon:{name:'高压双牙', damage:'1D8+2', impale:'√'}, range:2, cell:'E3', stance:'advance'}),
+        mythos({key:'lodestone', name:'磁石傀儡', maxHp:21, armor:4, dex:35, skill:63, db:'+1D6',
+          weapon:{name:'磁暴铁拳', damage:'1D8+DB'}, range:1, stride:3, cell:'E5', stance:'rush'})
+      ]
+    },
+    {
+      id:'eclipse', name:'日蚀修院', mode:'eliminate', fresh:true,
+      walls:'C1 C9 E3 E4 E6 E7 G2 G8 I2 I8 K3 K4 K6 K7 M1 M9', cover:'D2 D8 F5 H3 H5 H7 J5 L2 L8',
+      cards:[
+        human({key:'watchman', name:'山道哨探', maxHp:12, maxSan:55, armor:1, dex:82, skill:77,
+          weapon:'.22 (5.6mm)栓式枪机步枪', range:8, cell:'E2'}),
+        human({key:'archivist', name:'藏书官', maxHp:11, maxSan:80, armor:1, dex:46, skill:80,
+          weapon:'.58 (14.7mm)1855 年式春田步枪', range:12, cell:'B5'}),
+        human({key:'deacon', name:'持杖执事', maxHp:16, maxSan:70, armor:2, dex:57, skill:72, db:'+1D6',
+          weapon:'小型棍状物(警棍等)', range:1, cell:'H5'}),
+        human({key:'bellringer', name:'敲钟人', maxHp:17, maxSan:55, armor:2, dex:60, skill:69, db:'+1D6',
+          weapon:'绞具', range:1, stride:3, cell:'H7', stance:'rush'}),
+        human({key:'seeker', name:'圣器猎手', maxHp:13, maxSan:60, armor:1, dex:87, skill:79, db:'+1D4',
+          weapon:'小型刀具(弹簧折叠刀等)', range:1, stride:4, cell:'J8', stance:'rush'}),
+        human({key:'sister', name:'银弹修女', maxHp:14, maxSan:75, armor:1, dex:71, skill:62,
+          weapon:'.41(10.4mm) 左轮手枪', range:7, cell:'D5'}),
+        mythos({key:'seraph', name:'玫窗天使', maxHp:23, armor:1, dex:78, skill:67,
+          weapon:{name:'七曜棱光', type:'法术', damage:'1D6+2', attacks:'2'}, range:5, stride:2, cell:'L3', stance:'kite'}),
+        mythos({key:'empty_crown', name:'空铠之王', maxHp:34, armor:4, dex:42, skill:69, db:'+1D6',
+          weapon:{name:'锁链横扫', damage:'1D8+DB', attacks:'2'}, range:2, stride:2, cell:'L5', stance:'rush'}),
+        mythos({key:'bell_drake', name:'丧钟石龙', maxHp:26, armor:3, dex:64, skill:65,
+          weapon:{name:'暮钟震鸣', damage:'2D6+3/2D6+3/2D6+2+眩晕'}, range:4, stride:3, cell:'K8'})
+      ]
     }
   ];
 })();

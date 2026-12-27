@@ -1102,11 +1102,11 @@ class ChronicleTests(BrowserCase):
             self.assertTrue(p.is_visible("#victoryBanner"))
 
         p.click("#btnAddRed")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
         p.click('[data-deploy-group="human"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 26)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 52)
         p.click('[data-deploy-group="mythos"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 24)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 52)
         p.locator("#deployOptions [data-preset]").last.click()
         p.keyboard.press("Escape")
         self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
@@ -1200,13 +1200,33 @@ class ChronicleTests(BrowserCase):
         p.click("#btnFinish")
         self.assertTrue(p.is_visible("#victoryText"))
 
+    def test_new_card_filter_excludes_the_previous_wave_and_can_search_attack_traits(self):
+        p=self.p
+        p.select_option("#scenario","custom")
+        p.click("#btnAddRed")
+        p.click('#deployFilter [data-deploy-group="new"]')
+        self.assertEqual(p.locator("#deployOptions .deck-label").count(),54)
+        self.assertEqual(set(p.locator("#deployOptions .deck-label").all_text_contents()),
+            {"极夜冰站","流沙古城","红岩快车","纸灯夜市","雷暴电塔","日蚀修院"})
+        p.fill("#deploySearch","灯塔")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(),0)
+        p.fill("#deploySearch","夜市 连击")
+        # 飞镖客的手里剑标称每轮两发，但一次只带一枚。
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(),1)
+        self.assertIn("墨尾妖狐",self.text("#deployOptions"))
+        p.fill("#deploySearch","电塔 连击")
+        self.assertIn("铜线蜂",self.text("#deployOptions"))
+        p.locator("#deployOptions [data-preset]").filter(has_text="铜线蜂").click()
+        p.click("#deployDialog .btn-go")
+        self.assertEqual(self.text("#redCards .card-name"),"铜线蜂")
+
     def test_deploy_filter_keeps_the_original_card_identity_and_handles_empty_results(self):
         p = self.p
         p.select_option("#scenario", "custom")
         p.click("#btnAddBlue")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
         p.click('#deployFilter [data-deploy-group="new"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 36)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 54)
         p.select_option("#deployPack", "shoal")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 9)
         p.click('#deployFilter [data-deploy-group="mythos"]')
@@ -1217,7 +1237,7 @@ class ChronicleTests(BrowserCase):
         p.fill("#deploySearch", "弓箭")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 0)
         p.click("#deployOptions [data-reset-filter]")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
         p.fill("#deploySearch", "m１３４")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 1)
         p.click("#deployDialog .btn-go")
@@ -1228,7 +1248,7 @@ class ChronicleTests(BrowserCase):
         p.click("#ufSubmitBtn")
         p.click("#btnAddRed")
         self.assertEqual(p.input_value("#deploySearch"), "")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
 
     def test_small_screens_fit_long_weapon_names_and_keep_the_filter_near_the_cards(self):
         p=self.p
@@ -1253,7 +1273,7 @@ class ChronicleTests(BrowserCase):
 
     def test_missing_extension_file_keeps_classic_presets_playable(self):
         p = self.p
-        p.route("**/assets/cards.js", lambda r: r.abort())
+        p.route("**/assets/cards.js*", lambda r: r.abort())
         p.reload()
         p.click("#btnAddRed")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(),14)
@@ -1267,7 +1287,10 @@ class ChronicleTests(BrowserCase):
 
     def test_themed_rosters_are_playable_from_the_scenario_menu(self):
         p = self.p
-        for theme, red in [("shoal",5), ("colliery",4), ("canopy",5), ("masque",4)]:
+        for theme, red in [
+            ("shoal",5), ("colliery",4), ("canopy",5), ("masque",4),
+            ("floe",5), ("dunes",4), ("rail",4), ("market",4), ("tower",3), ("eclipse",6)
+        ]:
             self.assertEqual(p.locator(f'#scenario [value="{theme}"]').count(),1)
             p.select_option("#scenario", theme)
             self.assertEqual(p.locator("#redCards .unit-card").count(),red)
@@ -1284,8 +1307,8 @@ class ChronicleTests(BrowserCase):
         p = self.p
         p.click("#btnAddRed")
         art = p.locator("#deployOptions [data-preset] .portrait-art")
-        self.assertEqual(art.count(),50)
-        for i in range(14,50,9):
+        self.assertEqual(art.count(),104)
+        for i in range(14,104,9):
             art.nth(i).scroll_into_view_if_needed()
             p.wait_for_function("el=>getComputedStyle(el).backgroundImage!=='none'", arg=art.nth(i).element_handle())
         info = art.evaluate_all("""async nodes=>{
@@ -1303,7 +1326,7 @@ class ChronicleTests(BrowserCase):
             }
             return [ids.size,new Set(coords).size];
         }""")
-        self.assertEqual(info,[6,50])
+        self.assertEqual(info,[12,104])
         p.keyboard.press("Escape")
         p.select_option("#scenario","heavy_firepower")
         self.assertEqual(p.locator(".unit-card .portrait-art").count(),6)
@@ -1897,9 +1920,9 @@ class SandboxTests(BrowserCase):
         p = self.p
         p.click("#btnSandbox")
         p.select_option("#sbScene", "empty")
-        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),50)
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),104)
         p.click('#sbFilter [data-deploy-group="new"]')
-        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),36)
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),54)
         p.select_option("#sbPack","shoal")
         p.fill("#sbSearch","信号枪")
         self.assertEqual(p.locator("#sbPalette [data-piece]").count(),1)
@@ -2465,6 +2488,63 @@ class SandboxTests(BrowserCase):
         p.wait_for_selector(".unit-card")
         self.assertEqual(p.get_attribute("#btnSound","aria-pressed"),"false")
 
+    def test_active_theme_comes_first_without_limiting_deployment_or_reassigning_units(self):
+        p=self.p
+        p.goto("http://localhost/?pack=tower#sandbox-text")
+        options=p.locator("#sbPalette [data-piece]")
+        self.assertEqual(options.count(),104)
+        self.assertEqual(options.first.get_attribute("data-piece"),"captain")
+        options.last.scroll_into_view_if_needed()
+        self.assertGreater(p.eval_on_selector("#sbPanel","n=>n.scrollTop"),0)
+        p.select_option("#sbScene","eclipse")
+        self.assertEqual(p.eval_on_selector("#sbPanel","n=>n.scrollTop"),0)
+        self.assertEqual(options.first.get_attribute("data-piece"),"watchman")
+        p.click("#sbViewGraph")
+        self.assertEqual(options.first.get_attribute("data-piece"),"watchman")
+        p.set_viewport_size({"width":360,"height":736})
+        options.last.scroll_into_view_if_needed()
+        self.assertGreater(p.eval_on_selector("#sbPalette","n=>n.scrollTop"),0)
+        p.select_option("#sbScene","market")
+        self.assertEqual(p.eval_on_selector("#sbPalette","n=>n.scrollTop"),0)
+        self.assertEqual(options.first.get_attribute("data-piece"),"butcher")
+        p.click("#sbClose")
+        p.click("#btnAddRed")
+        self.assertEqual(p.locator("#deployOptions .deck-label").all_text_contents()[:9],["雷暴电塔"]*9)
+        p.locator("#deployOptions [data-preset]").first.click()
+        p.fill("#deploySearch","电塔 全自动")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(),2)
+        p.locator("#deployOptions [data-preset]").last.click()
+        p.click("#deployDialog .btn-go")
+        self.assertEqual(p.locator("#redCards .card-name").all_text_contents()[-2:],
+                         ["风暴队长 #2","电台机枪手 #2"])
+
+    def test_all_six_new_deep_links_show_the_right_cards_and_finish_in_both_views(self):
+        p = self.p
+        for pack, red in [("floe",5),("dunes",4),("rail",4),("market",4),("tower",3),("eclipse",6)]:
+            with self.subTest(pack=pack):
+                p.goto(f"http://localhost/?pack={pack}#sandbox-text")
+                self.assertEqual(p.input_value("#sbScene"),pack)
+                self.assertEqual(p.locator("#sbRows tr").count(),9)
+                p.click('#sbFilter [data-deploy-group="new"]')
+                self.assertEqual(p.locator("#sbPalette [data-piece]").count(),54)
+                p.select_option("#sbPack",pack)
+                self.assertEqual(p.locator("#sbPalette [data-piece]").count(),9)
+                self.assertEqual(p.locator("#sandboxDialog .portrait-art").count(),0)
+                self.assertFalse(p.evaluate("performance.getEntriesByType('resource').some(r=>r.name.includes('.webp'))"))
+                p.click("#sbViewGraph")
+                self.assertEqual(p.locator("#sbGrid .portrait-art.reserve").count(),9)
+                self.assertEqual(p.input_value("#sbPack"),pack)
+                self.assertTrue(p.eval_on_selector_all("#sbGrid .portrait-art",
+                    "(nodes,file)=>nodes.every(n=>getComputedStyle(n).backgroundImage.includes(file))",pack+".webp"))
+                p.click("#sbStep")
+                p.click("#sbViewText")
+                p.click("#sbFinish")
+                self.assertIn("获胜",self.text("#sbResult"))
+                p.click("#sbClose")
+                p.wait_for_selector("#scenario")
+                self.assertEqual(p.input_value("#scenario"),pack)
+                self.assertEqual(p.locator("#redCards .unit-card").count(),red)
+
     def test_pack_links_open_the_same_roster_in_all_views_and_ignore_unknown_names(self):
         p=self.p
         p.goto("http://localhost/?pack=masque#sandbox-text")
@@ -2487,8 +2567,8 @@ class SandboxTests(BrowserCase):
     def test_unit_editor_reveals_the_last_portrait_on_a_phone(self):
         p=self.p
         p.set_viewport_size({"width":360,"height":736})
-        p.select_option("#scenario","masque")
-        p.click('[aria-label="编辑 无面司仪"]')
+        p.select_option("#scenario","eclipse")
+        p.click('[aria-label="编辑 丧钟石龙"]')
         chosen=p.locator('#palette [aria-pressed="true"]')
         self.assertTrue(chosen.evaluate("""b=>{
           const box=b.parentNode.getBoundingClientRect(), art=b.getBoundingClientRect();

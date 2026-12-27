@@ -4,15 +4,16 @@ import assert from 'node:assert/strict';
 import {Arena, Replay, cards, game, weapons} from './card-engine.mjs';
 
 const copy = obj => JSON.parse(JSON.stringify(obj));
-const themes = ['shoal','colliery','canopy','masque'];
+const first = ['shoal','colliery','canopy','masque'];
+const additions = ['floe','dunes','rail','market','tower','eclipse'];
+const themes = [...first,...additions];
 
 test('every reserve can be deployed by key with a unique name and portrait',()=>{
   const unique = field => new Set(cards.map(p=>p[field])).size;
-  assert.equal(unique('key'),50);
-  assert.equal(unique('name'),50);
-  assert.equal(unique('icon'),50);
-  assert.equal(cards.filter(p=>p.group==='human').length,26);
-  assert.equal(cards.filter(p=>p.group==='mythos').length,24);
+  assert.equal(cards.length,104);
+  for (const key of ['key','name','icon']) assert.equal(unique(key),cards.length,key);
+  assert.equal(cards.filter(p=>p.group==='human').length,52);
+  assert.equal(cards.filter(p=>p.group==='mythos').length,52);
   for (const card of cards) {
     const unit=game.edit(game.make('empty',0),{type:'add',key:card.key,team:'blue',cell:'G5'}).units[0];
     assert.equal(unit.name, card.name);
@@ -23,6 +24,18 @@ test('every reserve can be deployed by key with a unique name and portrait',()=>
     for (const distance of Arena.DISTANCES) {
       assert.ok(Arena.damage(Arena.damageSpec(unit.weapon,distance).expr,unit.db).max>0, card.name);
     }
+  }
+});
+
+test('the latest six packs have 54 distinct loadouts and preserve the first expansion',()=>{
+  assert.deepEqual(copy(Arena.packs.map(p=>p.id)),themes);
+  assert.deepEqual(copy(Arena.packs.filter(p=>p.fresh).map(p=>p.id)),additions);
+  const recent=cards.filter(p=>additions.includes(p.pack));
+  assert.equal(recent.length,54);
+  assert.equal(new Set(recent.map(p=>p.weapon.name)).size,54);
+  for (const card of recent) {
+    const original=cards.find(c=>first.includes(c.pack) && c.weapon.name===card.weapon.name);
+    assert.equal(original,undefined,card.name);
   }
 });
 
@@ -60,7 +73,16 @@ for (const theme of themes) {
     const themed = cards.filter(c=>c.pack===theme);
     assert.equal(themed.length,9);
     assert.deepEqual(copy(layout.units.map(u=>u.name)).sort(),copy(themed.map(p=>p.name)).sort());
-    for (const team of ['red','blue']) assert.ok(layout.units.filter(u=>u.team===team).length>=4);
+    const red=themed.filter(p=>p.group==='human').length;
+    assert.ok(red>=3 && red<=6);
+    assert.equal(layout.units.filter(u=>u.team==='red').length,red);
+    assert.equal(layout.units.filter(u=>u.team==='blue').length,9-red);
+    for (const unit of layout.units) {
+      const card=themed.find(c=>c.key===unit.cardId);
+      assert.equal(unit.cell,card.cell);
+      assert.equal(unit.range,card.range);
+      assert.equal(unit.stance,card.stance??'advance');
+    }
     for (const distance of Arena.DISTANCES) {
       const setup=Arena.readSetup({format:'coc7e-arena',version:1,name:theme,seed:0,distance,
         tactics:{red:'random',blue:'random'},units:layout.units});
@@ -77,12 +99,29 @@ for (const theme of themes) {
   });
 }
 
-test('the 18v18 example deploys every reserve once and restores a completed control battle',()=>{
+test('the night market and tower can both turn on a single targeting choice',()=>{
+  const play=(scene,blue)=>{
+    const layout=game.make(scene,1928);
+    if (blue) layout.tactics.blue=blue;
+    const run=game.start(layout);
+    run.finish();
+    const {winner,round,score,units}=run.battle;
+    return {winner,round,score:copy(score),alive:copy(units.filter(u=>u.alive).map(u=>u.name))};
+  };
+  const market=play('market'), retry=play('market','weakest');
+  assert.deepEqual([market.winner,market.round,market.score],['red',4,{red:6,blue:5}]);
+  assert.deepEqual([retry.winner,retry.round,retry.score],['blue',4,{red:3,blue:7}]);
+  const tower=play('tower'), focus=play('tower','deadliest');
+  assert.deepEqual([tower.winner,tower.round],['red',6]);
+  assert.deepEqual([focus.winner,focus.round,focus.alive],['blue',6,['球状雷灵','回声蝠','感应环蛇']]);
+});
+
+test('the 18v18 example still deploys the first 36 reserves and restores a completed control battle',()=>{
   const file=JSON.parse(readFileSync(new URL('../docs/sandbox-36.json',import.meta.url),'utf8'));
   const {layout,run}=game.open(file);
   assert.equal(run,null);
   assert.equal(layout.mode,'control');
-  const wanted=cards.filter(c=>c.pack);
+  const wanted=cards.filter(c=>first.includes(c.pack));
   assert.deepEqual(copy(layout.units.map(u=>u.cardId)).sort(),copy(wanted.map(p=>p.key)).sort());
   for (const team of ['red','blue']) assert.equal(layout.units.filter(u=>u.team===team).length,18);
   const battle=game.start(layout);

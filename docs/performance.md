@@ -1,5 +1,50 @@
 # 资源占用与复测
 
+## 104 张预置卡版本
+
+加入六组共 54 张卡后，三个默认入口的首屏文件各增加 **12,980 字节**，约 12.7 KiB。直达[纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)只加载 HTML 和卡组脚本，可以选择全部 104 张卡。使用[精简版](../README.md#生成精简版)时，这两个文件共 427,769 字节。
+
+### 首屏请求
+
+以下是 1366 × 768 下冷启动时请求到的不同文件，按未压缩的磁盘大小求和。对照版本是提交 `dce6a16`。视口高度、剧本和筛选项会影响可见头像。HTTP 压缩和缓存会影响实际流量。
+
+| 入口 | 图集数 | 50 张卡版字节 | 104 张卡版字节 | 变化 |
+| --- | ---: | ---: | ---: | ---: |
+| 主战场 | 3 | 961,032 | 974,012 | +1.4% |
+| 图形沙盒 | 4 | 1,160,202 | 1,173,182 | +1.1% |
+| 纯文字沙盒 | 0 | 548,486 | 561,466 | +2.4% |
+
+新添的六张 WebP 图集共 889,784 字节，每张包含同一主题的九个头像。默认入口没有请求它们。选到相应主题，或者其头像进入可见区域时，图形界面才会请求该图集。切回文字模式会移除图形，浏览器可能仍然保留图片缓存。
+
+全部运行文件从 1,986,718 增至 **2,889,482 字节**（约 2.76 MiB，增加 45.4%）。部署时请同时发布 `index.html` 和同级的 `assets/`。
+
+### 同机对照
+
+各格为 **50 张卡版 → 104 张卡版**，取三次中位数。PSS 是 Linux 按共享比例分摊后的内存，单位为 MiB。浏览器总量已含页面进程，不能相加。CPU 以一个逻辑核心为 100%。
+
+| 入口 | 首次内容绘制 ms | 页面空闲 PSS | 页面播放 PSS | 浏览器播放 PSS | 页面播放 CPU % |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 主战场 | 492 → 472 | 72.5 → 71.7 | 113.6 → 112.6 | 406.2 → 404.1 | 27.2 → 25.0 |
+| 图形沙盒 | 432 → 440 | 72.5 → 75.2 | 90.9 → 92.3 | 377.0 → 378.8 | 7.7 → 8.0 |
+| 纯文字沙盒 | 396 → 408 | 56.5 → 58.3 | 63.9 → 65.6 | 330.1 → 332.0 | 2.2 → 1.5 |
+
+Linux x86-64，AMD EPYC 9V74，容器配额 2 个逻辑核心、8 GiB 内存，无头 Chromium 156.0.8078.79，1366 × 768，像素比 1。每次启动独立浏览器，交替测试两版。主战场用「旧港防线」，沙盒用「旧港遭遇战」，种子 `1928`，默认规则，1× 播放。空闲和播放各采样 4 秒。脚本从磁盘响应同源请求，首绘不含公网延迟。内存是采样时的读数，不能代表峰值。短时 CPU 和首绘受环境波动影响。
+
+[本轮原始读数、文件大小与校验值](roster-results.json)
+
+### 复测 104 张卡版
+
+在仓库根目录安装 [README 中的测试依赖](../README.md#开发与测试)，在 Linux 上运行以下命令。PSS 需要读取 `/proc/<pid>/smaps_rollup`。计时期间请勿更改站点文件或同时进行其他压测。
+
+```sh
+work=$(mktemp -d)
+git archive dce6a16 index.html assets | tar -xf - -C "$work"
+python -B tests/benchmark.py --compare "$work/index.html" --modes arena graph text --samples 3 --seconds 4 --output "$work/roster-results.json"
+```
+
+<details>
+<summary>50 张卡版和更早单文件版的对照</summary>
+
 ## 50 张预置卡版本
 
 - **省流量**　直达 [纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)。页面只请求 HTML 和卡组脚本，没有棋盘、头像和音频。纯文字开局也可以搜索和部署全部 50 张卡。
@@ -32,15 +77,19 @@ Linux x86-64，AMD EPYC 9V74，容器配额 2 个逻辑核心、8 GiB 内存，�
 
 [本次逐项读数、版本和文件校验值](card-results.json)
 
-### 复测新卡版
+### 复测 50 张卡版
 
 安装 [README 中的测试依赖](../README.md#开发与测试) 后，在仓库根目录运行下列命令。运行时不要同时压测或改动站点文件。需要 Linux 允许读取 `/proc/<pid>/smaps_rollup` 才能测到 PSS。
 
 ```sh
 work=$(mktemp -d)
 git show 415a509:index.html > "$work/before.html"
-python -B tests/benchmark.py --compare "$work/before.html" --modes arena graph text --samples 5 --seconds 4 --output "$work/results.json"
+mkdir "$work/fifty"
+git archive dce6a16 index.html assets | tar -xf - -C "$work/fifty"
+python -B tests/benchmark.py --page "$work/fifty/index.html" --compare "$work/before.html" --modes arena graph text --samples 5 --seconds 4 --output "$work/results.json"
 ```
+
+</details>
 
 <details>
 <summary>较早的单文件版对照、40 人压力测试与引擎基准</summary>

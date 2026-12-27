@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="CoC 7e 电子斗蛐蛐模拟器，内置 50 张预置卡和 104 件武器。自由组队、分析胜率、重放战局，或在 15×9 沙盒里布阵、下令，随时切换图形与纯文字。" />
+  <meta name="description" content="CoC 7e 电子斗蛐蛐模拟器，内置 104 张预置卡和 104 件武器。自由组队、分析胜率、重放战局，或在 15×9 沙盒里布阵、下令，随时切换图形与纯文字。" />
   <script id="sandbox-route">
     if (['#sandbox','#sandbox-text'].includes(location.hash)) document.documentElement.classList.add('sb-front');
   </script>
@@ -3068,7 +3068,7 @@
   </dialog>
   </script>
 
-  <script src="assets/cards.js"></script>
+  <script src="assets/cards.js?v=104"></script>
   <script id="arena-engine">
     // 单步、自动播放、胜率分析都调用同一份无 DOM 战斗规则。
     const Arena = (() => {
@@ -3835,7 +3835,7 @@
       }
 
 
-      return { check, dice, damage, damageSpec, ammoCapacity, prepare, prepareDistances, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
+      return { check, dice, damage, damageSpec, ammoCapacity, attackProfile, prepare, prepareDistances, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
         readWeapon, readUnit, readSetup, readRules, hasCustomRules, DEFAULT_RULES, packs, presets, analysis, MAX_UNITS, TACTICS, DISTANCES,
         timeEntropyUint32, timeRandom, timeSeed };
     })();
@@ -5624,6 +5624,17 @@
       }
 
       const packNames = new Map(Arena.packs.map(p=>[p.id,p.name]));
+      const freshPacks = new Set(Arena.packs.filter(p=>p.fresh).map(p=>p.id));
+      function addPackOptions(select,before=null) {
+        for (const fresh of [true,false]) {
+          const group=document.createElement('optgroup');
+          group.label=fresh ? '新卡' : '往期主题';
+          for (const [id,name] of packNames) {
+            if (freshPacks.has(id)===fresh) group.append(new Option(name,id));
+          }
+          if (group.childElementCount) select.insertBefore(group,before);
+        }
+      }
       const classicTitles = {
         ak_investigator:'调查员',swat_officer:'特警',tank_120mm:'装甲车',ghoul:'食尸鬼',
         cultist:'邪教徒',shoggoth:'修格斯',sniper_m82:'狙击手',minigun_m134:'机枪手',
@@ -5677,7 +5688,7 @@
           </div>`;
         const input=root.querySelector('input'), pack=root.querySelector('select');
         const buttons=root.querySelectorAll('[data-deploy-group]');
-        for (const [id,name] of packNames) pack.add(new Option(name,id));
+        addPackOptions(pack);
         if (packNames.size) pack.add(new Option('经典阵容','classic'));
         else pack.hidden=true;
         let group='all';
@@ -5704,40 +5715,51 @@
           input.focus();
         });
         const normalize=s=>s.normalize('NFKC').toLowerCase();
-        function render(cards,button) {
+        const keywords=new WeakMap();
+        function matches(p,terms) {
+          if (!terms.length) return true;
+          if (!keywords.has(p)) {
+            const w=p.weapon, profile=Arena.attackProfile(w.attacks);
+            const multi=profile.shots>1 && Arena.ammoCapacity(w.ammo)!==1;
+            keywords.set(p,normalize([p.name,cardTitle(p),w.name,w.type,w.skill,w.damage,
+              packNames.get(p.pack) ?? '经典阵容',w.impale==='√'?'贯穿':'',
+              w.range==='接触'?'近战':'远程',p.special==='cultist'?'法术':'',
+              profile.auto?'全自动':'',multi?'连击':''].join(' ')));
+          }
+          const text=keywords.get(p);
+          return terms.every(t=>text.includes(t));
+        }
+        function render(cards,theme,button) {
           const terms=normalize(input.value).trim().split(/\s+/).filter(Boolean);
           const counts={all:0,new:0,human:0,mythos:0};
-          const results=[];
+          const featured=[], others=[];
           cards.forEach((p,i)=>{
             if (pack.value && (p.pack ?? 'classic')!==pack.value) return;
-            if (terms.length) {
-              const w=p.weapon;
-              const haystack=normalize([p.name,cardTitle(p),w.name,w.type,w.skill,w.damage,
-                packNames.get(p.pack) ?? '经典阵容', w.impale==='√'?'贯穿':'',
-                w.range==='接触'?'近战':'远程', p.special==='cultist'?'法术':''].join(' '));
-              if (!terms.every(t=>haystack.includes(t))) return;
-            }
+            if (!matches(p,terms)) return;
+            const fresh=freshPacks.has(p.pack);
             counts.all++;
             counts[p.group]++;
-            if (p.pack) counts.new++;
-            if (group==='all' || group===p.group || (group==='new' && p.pack)) results.push(button(p,i));
+            if (fresh) counts.new++;
+            if (group==='all' || group===p.group || (group==='new' && fresh)) {
+              (p.pack===theme ? featured : others).push(button(p,i));
+            }
           });
           for (const b of buttons) {
             const id=b.dataset.deployGroup;
-            b.hidden=id==='new' && (!packNames.size || !!pack.value);
+            b.hidden=id==='new' && (!freshPacks.size || !!pack.value);
             b.setAttribute('aria-pressed',String(group===id));
             b.querySelector('small').textContent=counts[id];
           }
-          paintCards(list,results.join('') || `<div class="card-empty" role="status">没有匹配的预置卡
+          paintCards(list,featured.join('')+others.join('') || `<div class="card-empty" role="status">没有匹配的预置卡
             <button type="button" class="btn" data-reset-filter>清除筛选</button></div>`);
         }
         return {reset,render};
       }
 
-      let deployTeam = 'red', deployPicker, deployCards;
+      let deployTeam = 'red', deployPicker, deployCards, deployTheme;
       function renderDeployOptions() {
         els.deployOptions.scrollTop=0;
-        deployPicker.render(deployCards,(p,i)=>`<button class="deploy-option" data-preset="${i}"
+        deployPicker.render(deployCards,deployTheme,(p,i)=>`<button class="deploy-option" data-preset="${i}"
           title="${escapeHtml(p.weapon.name+' · '+p.weapon.damage+' · 护甲 '+p.armor)}">
           <span class="portrait">${portraitArt(p.icon)}</span>
           <span class="ellipsis"><strong class="ellipsis">${escapeHtml(p.name)}${p.pack ? `<span class="deck-label">${packNames.get(p.pack)}</span>` : ''}</strong>
@@ -5749,6 +5771,8 @@
         if (active()) return;
         deployTeam = team;
         deployCards = getPresetDefinitions();
+        // 首次部署会将剧本改成自定义，本次选卡期间仍保持原主题在前。
+        deployTheme = state.scenario;
         deployPicker.reset();
         els.deployTitle.textContent = `部署${TEAMS[team]}单位`;
         els.deployMsg.textContent = '点击卡片可连续部署';
@@ -8331,7 +8355,7 @@
         const game=Sandbox.build(presets);
         const pieces=presets.map(p=>({...p,...game.stats(p)}));
         const pieceByKey=new Map(pieces.map(p=>[p.key,p]));
-        let picker;
+        let picker, paletteScene;
         const brushes={select:'选择单位查看属性，再点空格移动。',add:'连续点空格部署。',wall:'放置木箱路障，阻挡通行和射线。',
           cover:'放置掩体，抵消 2 点非相邻攻击伤害。',erase:'点格子擦除，优先移除单位。',copy:'选择空格放入副本。'};
         const fields={sbName:'name',sbHp:'maxHp',sbStartHp:'startHp',sbArmor:'armor',sbDex:'dex',
@@ -8542,6 +8566,10 @@
               tool==='copy' ? '输入空格坐标放入副本。' : '输入 A1–O9 的坐标后按回车，可连续操作。');
           }
         }
+        function resetPickerScroll() {
+          $('sbPanel').scrollTop=0;
+          $('sbPalette').scrollTop=0;
+        }
         function renderEditor() {
           $('sbScene').value=layout.scene;
           $('sbMode').value=layout.mode;
@@ -8556,9 +8584,11 @@
             if (el.type==='checkbox') el.checked=value;
             else el.value=value;
           });
-          if (paletteView!==view) {
+          if (paletteView!==view || paletteScene!==layout.scene) {
+            if (paletteScene!==layout.scene) resetPickerScroll();
+            paletteScene=layout.scene;
             paletteView=view;
-            picker.render(pieces,u=>`<button data-piece="${u.key}"
+            picker.render(pieces,layout.scene,u=>`<button data-piece="${u.key}"
               title="${escapeHtml([u.name, u.weapon.name, u.weapon.damage, '生命 '+u.maxHp, '敏捷 '+u.dex, '护甲 '+u.armor, '技能 '+u.skill+'%'].join(' · '))}">
               ${view==='graph'?`<span class="portrait">${portraitArt(u.icon)}</span>`:''}
               <span><b>${cardTitle(u)}</b><small>射 ${u.range} · 步 ${u.stride}</small></span></button>`);
@@ -9194,13 +9224,13 @@
           map=sandboxMap($('sbGraphic'),game);
           picker=cardFilter('sb',$('sbFilter'),$('sbPalette'),()=>{
             paletteView='';
-            $('sbPanel').scrollTop=0;
-            $('sbPalette').scrollTop=0;
+            resetPickerScroll();
             if (tool==='add') tool='select';
             renderEditor();
             renderField();
           });
-          $('sbScene').innerHTML=options(game.maps.map(m=>[m.id,m.name]));
+          $('sbScene').innerHTML=options(game.maps.filter(m=>!packNames.has(m.id)).map(m=>[m.id,m.name]));
+          addPackOptions($('sbScene'),$('sbScene').querySelector('[value="empty"]'));
           $('sbRedTactic').innerHTML=$('sbBlueTactic').innerHTML=options(Object.entries(game.tactics));
           $('sbStance').innerHTML=$('sbOrderStance').innerHTML=options(Object.entries(game.stances));
           $('sbRedDice').innerHTML=$('sbBlueDice').innerHTML=options([-2,-1,0,1,2].map(v=>[v,v ? diceModLabel(v) : '标准']));
@@ -9230,10 +9260,10 @@
           for (const node of template.content.querySelectorAll('[id]')) els[node.id]=node;
           source.replaceWith(template.content);
         }
-        for (const {id,name,cards} of Arena.packs) {
+        for (const {id,cards} of Arena.packs) {
           SCENARIOS[id]=['human','mythos'].map(group=>cards.filter(p=>p.group===group).map(p=>p.key));
-          els.scenario.add(new Option(name,id),els.scenario.querySelector('[value="custom"]'));
         }
+        addPackOptions(els.scenario,els.scenario.querySelector('[value="custom"]'));
         missions=Challenges.build(Arena.presets(DRIVE_NATIVE_WEAPONS));
         labHelp=els.labHint.textContent;
         bindArenaControls();
