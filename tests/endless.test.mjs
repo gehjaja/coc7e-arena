@@ -49,6 +49,26 @@ test('all human units can start or arrive as reinforcements, including armor and
   assert.deepEqual(recruits,roster);
 });
 
+test('the three quick starts in the guide field all nine new humans without refreshing',()=>{
+  const seen=new Set();
+  for (const [seed,crew,team,id,site,rounds] of [
+    [4750,'west',['mortar','field_gun','tank_120mm'],'naval','煤烟巷',2],
+    [1586,'north',['saw','marksman','rocketeer'],'mortar','潮下石窟',3],
+    [2092,'west',['grenadier','sapper','breacher'],'field_gun','祭坛密道',2]
+  ]) {
+    const camp=E.start(seed,crew);
+    assert.deepEqual(Array.from(camp.party,m=>m.id),team);
+    const won=go(hire(camp,id),1);
+    const last=won.history.at(-1);
+    assert.deepEqual([won.stage,won.party.length,won.supply,last.name,last.reward,last.record.result.rounds],
+      ['result',4,6,site,5,rounds]);
+    for (const m of won.party) seen.add(m.id);
+    roundtrip(won);
+  }
+  assert.equal(seen.size,10);
+  for (const m of humans.filter(c=>['barrage','rift'].includes(c.pack))) assert.ok(seen.has(m.key),m.key);
+});
+
 test('market refresh is deterministic, first free, later paid, and swap/undo preserve every camp choice',()=>{
   assert.ok(E);
   const s=E.plan(begin(77),1,'fastest');
