@@ -1102,11 +1102,11 @@ class ChronicleTests(BrowserCase):
             self.assertTrue(p.is_visible("#victoryBanner"))
 
         p.click("#btnAddRed")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 122)
         p.click('[data-deploy-group="human"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 52)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 61)
         p.click('[data-deploy-group="mythos"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 52)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 61)
         p.locator("#deployOptions [data-preset]").last.click()
         p.keyboard.press("Escape")
         self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
@@ -1205,11 +1205,22 @@ class ChronicleTests(BrowserCase):
         p.select_option("#scenario","custom")
         p.click("#btnAddRed")
         p.click('#deployFilter [data-deploy-group="new"]')
-        self.assertEqual(p.locator("#deployOptions .deck-label").count(),54)
+        self.assertEqual(p.locator("#deployOptions .deck-label").count(),18)
         self.assertEqual(set(p.locator("#deployOptions .deck-label").all_text_contents()),
-            {"极夜冰站","流沙古城","红岩快车","纸灯夜市","雷暴电塔","日蚀修院"})
+            {"断潮炮垒","梦境裂谷"})
         p.fill("#deploySearch","灯塔")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(),0)
+        p.fill("#deploySearch","现代 重火力")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(),9)
+        p.fill("#deploySearch","M７２")
+        self.assertIn("反坦克手",self.text("#deployOptions"))
+        p.fill("#deploySearch","古老者")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(),1)
+        for query,name in [("Elder Thing","古老者"),("Yith","伊斯人"),("星之彩","星之彩"),("Nightgaunt","夜魇")]:
+            p.fill("#deploySearch",query)
+            self.assertEqual(p.locator("#deployOptions [data-preset]").count(),1)
+            self.assertIn(name,self.text("#deployOptions"))
+        p.click('#deployFilter [data-deploy-group="all"]')
         p.fill("#deploySearch","夜市 连击")
         # 飞镖客的手里剑标称每轮两发，但一次只带一枚。
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(),1)
@@ -1224,9 +1235,9 @@ class ChronicleTests(BrowserCase):
         p = self.p
         p.select_option("#scenario", "custom")
         p.click("#btnAddBlue")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 122)
         p.click('#deployFilter [data-deploy-group="new"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 54)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 18)
         p.select_option("#deployPack", "shoal")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 9)
         p.click('#deployFilter [data-deploy-group="mythos"]')
@@ -1237,7 +1248,7 @@ class ChronicleTests(BrowserCase):
         p.fill("#deploySearch", "弓箭")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 0)
         p.click("#deployOptions [data-reset-filter]")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 122)
         p.fill("#deploySearch", "m１３４")
         self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 1)
         p.click("#deployDialog .btn-go")
@@ -1248,7 +1259,7 @@ class ChronicleTests(BrowserCase):
         p.click("#ufSubmitBtn")
         p.click("#btnAddRed")
         self.assertEqual(p.input_value("#deploySearch"), "")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 104)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 122)
 
     def test_small_screens_fit_long_weapon_names_and_keep_the_filter_near_the_cards(self):
         p=self.p
@@ -1290,7 +1301,7 @@ class ChronicleTests(BrowserCase):
         p = self.p
         for theme, red in [
             ("shoal",5), ("colliery",4), ("canopy",5), ("masque",4),
-            ("floe",5), ("dunes",4), ("rail",4), ("market",4), ("tower",3), ("eclipse",6)
+            ("floe",5), ("dunes",4), ("rail",4), ("market",4), ("tower",3), ("eclipse",6), ("barrage",4), ("rift",5)
         ]:
             self.assertEqual(p.locator(f'#scenario [value="{theme}"]').count(),1)
             p.select_option("#scenario", theme)
@@ -1308,8 +1319,8 @@ class ChronicleTests(BrowserCase):
         p = self.p
         p.click("#btnAddRed")
         art = p.locator("#deployOptions [data-preset] .portrait-art")
-        self.assertEqual(art.count(),104)
-        for i in [0, 6, *range(14,104,9)]:
+        self.assertEqual(art.count(),122)
+        for i in [0, 6, *range(14,122,9)]:
             art.nth(i).scroll_into_view_if_needed()
             p.wait_for_function("el=>getComputedStyle(el).backgroundImage!=='none'", arg=art.nth(i).element_handle())
         info = art.evaluate_all("""async nodes=>{
@@ -1327,7 +1338,7 @@ class ChronicleTests(BrowserCase):
             }
             return [ids.size,new Set(coords).size];
         }""")
-        self.assertEqual(info,[12,104])
+        self.assertEqual(info,[14,122])
         p.keyboard.press("Escape")
         p.select_option("#scenario","heavy_firepower")
         self.assertEqual(p.locator(".unit-card .portrait-art").count(),6)
@@ -1704,6 +1715,432 @@ class ExpeditionTests(BrowserCase):
         p.click("#btnExpedition")
         self.assertEqual(self.archive(),data)
 
+class EndlessTests(BrowserCase):
+    def setUp(self):
+        super().setUp()
+        self.context.set_default_timeout(6000)
+
+    def enter(self):
+        self.p.goto("http://localhost/#endless")
+        self.p.wait_for_selector("#expEndless[aria-pressed=true]")
+        self.p.wait_for_selector("#expScene > section")
+
+    def launch(self, seed=0, crew="north"):
+        self.enter()
+        p=self.p
+        p.fill("#expSeed",str(seed))
+        p.click(f'[data-crew="{crew}"]')
+        p.click("#expStart")
+        p.wait_for_selector("#expCamp")
+
+    def archive(self):
+        with self.p.expect_download() as dl:
+            self.p.click("#expSave")
+        return json.loads(dl.value.path().read_text())
+
+    def upload(self, data):
+        self.p.set_input_files("#expFile", {"name":"voyage.json","mimeType":"application/json",
+            "buffer":json.dumps(data).encode()})
+
+    def finish(self):
+        p=self.p
+        p.click("#expFight")
+        p.click("#expFinish")
+        p.wait_for_selector("#expResult")
+
+    def test_both_saves_are_independent_and_the_new_view_loads_only_when_requested(self):
+        p=self.p
+        p.click("#btnExpedition")
+        self.assertTrue(p.is_visible("#expEndless"))
+        p.fill("#expSeed","1928")
+        p.click("#expStart")
+        p.click('[data-buy="armor"]')
+        story=self.archive()
+        def resources():
+            return sorted(p.evaluate("""() => performance.getEntriesByType('resource')
+                .map(e=>new URL(e.name).pathname.split('/').pop()).filter(f=>f.startsWith('endless.'))"""))
+        self.assertEqual(resources(),[])
+        p.click("#expEndless")
+        p.wait_for_selector("#expArmored")
+        p.fill("#expSeed","72")
+        self.assertIn("坦克",self.text('[data-crew="west"]'))
+        p.click("#expArmored")
+        self.assertIn("坦克",self.text('[data-crew][aria-pressed=true]'))
+        selected=p.locator('[data-crew][aria-pressed=true]').get_attribute("data-crew")
+        p.click("#expStart")
+        self.assertIn("坦克",self.text("#expTeam"))
+        p.wait_for_load_state("networkidle")
+        self.assertEqual(resources(),["endless.css","endless.js","endless.webp"])
+        endless=self.archive()
+        self.assertEqual(endless["crew"],selected)
+        self.assertEqual(endless["format"],"coc7e-arena-endless")
+        self.assertEqual(p.url,"http://localhost/#endless")
+        p.reload()
+        p.wait_for_selector("#expCamp")
+        self.assertEqual(self.archive(),endless)
+        p.click("#expStory")
+        self.assertEqual(self.archive(),story)
+        self.upload(endless)
+        p.wait_for_selector("#expImport")
+        self.assertIn("无尽",self.text("#expImportInfo"))
+        p.click("#expCancelImport")
+        self.assertEqual(self.archive(),story)
+        self.upload(endless)
+        p.click("#expAccept")
+        self.assertEqual(self.archive(),endless)
+        self.upload({**endless,"actions":[{"type":"recruit","id":"cultist"}]})
+        p.wait_for_selector("#expNotice.hint-err")
+        self.assertEqual(self.archive(),endless)
+        p.click("#expStory")
+        self.assertEqual(self.archive(),story)
+        p.keyboard.press("Escape")
+        self.assertEqual(p.url,"http://localhost/")
+
+    def test_refresh_swap_and_cancel_on_a_full_team_and_keyboard_signup(self):
+        p=self.p
+        self.launch(72,"west")
+        self.assertIn("坦克",self.text("#expTeam"))
+        old=p.locator("[data-recruit]").all_text_contents()
+        p.click("#expRefresh")
+        self.assertNotEqual(p.locator("[data-recruit]").all_text_contents(),old)
+        self.assertEqual(self.text("#expSupply"),"5")
+        p.click("#expUndo")
+        self.assertEqual(p.locator("[data-recruit]").all_text_contents(),old)
+        p.locator("[data-recruit]").first.press("Enter")
+        self.assertEqual(p.locator("[data-member]").count(),4)
+        self.finish()
+        p.click("#expContinue")
+        self.assertEqual(p.locator("[data-member]").count(),4)
+        p.click('[data-member="mortar"]')
+        before=self.archive()
+        p.locator("[data-recruit]").first.click()
+        p.click("#expKeep")
+        self.assertEqual(self.archive(),before)
+        p.locator("[data-recruit]").first.click()
+        p.click("#expReplace")
+        self.assertEqual(p.locator('[data-member="mortar"]').count(),0)
+        self.assertEqual(p.locator("[data-member]").count(),4)
+        p.click("#expUndo")
+        self.assertEqual(self.archive(),before)
+        self.assertEqual(p.locator('[data-member="mortar"]').count(),1)
+
+    def test_six_waves_on_a_phone_with_tank_boss_rewards_replay_and_high_score(self):
+        p=self.p
+        p.set_viewport_size({"width":360,"height":780})
+        self.launch()
+        def fits():
+            self.assertTrue(p.locator("#expeditionDialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
+        for wave in range(1,7):
+            fits()
+            self.assertIn(f"第 {wave} 波",self.text("#expCamp"))
+            if wave==3:
+                self.assertTrue(p.is_visible('[data-recruit="tank_120mm"]'))
+            if p.locator("[data-member]").count()<4:
+                p.locator("[data-recruit]").first.click()
+            if wave>=3:
+                self.assertIn("坦克",self.text("#expTeam"))
+            if wave==5:
+                self.assertIn("首领",self.text(".exp-intel"))
+                p.locator(".intel-row").first.click()
+                self.assertIn("夏塔克鸟", self.text(".exp-intel"))
+                self.assertIn("梦寻秘境卡达斯", self.text(".exp-intel"))
+            p.click("#expFight")
+            p.click("#expPause")
+            fits()
+            if wave==3:
+                self.assertIn("坦克",self.text("#expBattle"))
+                p.click("#expStep")
+                p.reload()
+                p.wait_for_selector("#expResult")
+            else:
+                p.click("#expFinish")
+            fits()
+            self.assertEqual(p.locator("[data-reward]").count(),3)
+            self.assertEqual(p.locator("[data-diary]").count(),wave)
+            if wave==5:
+                p.locator("[data-diary]").last.click()
+                self.assertIn("第 5 波",self.text("#filmTitle"))
+                p.keyboard.press("Escape")
+            p.locator("[data-reward]").first.click()
+            p.click("#expContinue")
+        self.assertIn("第 7 波",self.text("#expCamp"))
+        self.assertIn("6 波",self.text("#expBest"))
+        p.click("#expNew")
+        p.click("#expStart")
+        self.assertIn("6 波",self.text("#expBest"))
+        p.click("#expStory")
+        self.assertTrue(p.is_visible("#expDeparture"))
+
+    def test_final_defeat_and_rally_produce_an_endless_report(self):
+        p=self.p
+        self.launch(34)
+        p.select_option("#expTactic","fastest")
+        p.click('[data-road="1"]')
+        self.finish()
+        p.click("#expRally")
+        self.assertIn("已重整",self.text(".exp-diary"))
+        self.finish()
+        self.assertFalse(p.is_visible("#expRally"))
+        self.assertTrue(p.is_visible("#expAgain"))
+        with p.expect_download() as dl:
+            p.click("#expReport")
+        report=dl.value.path().read_text()
+        self.assertIn("无尽守港",report)
+        self.assertIn("已重整",report)
+        self.assertNotIn("/4 站",report)
+        p.click("#expAgain")
+        p.click("#expCancelNew")
+        self.assertTrue(p.is_visible("#expResult"))
+
+    def test_battle_rows_track_the_replay_without_rebuilding_all_portraits(self):
+        p=self.p
+        self.enter()
+        self.upload(json.loads((ROOT/"docs/endless-0.json").read_text()))
+        p.click("#expAccept")
+        p.click('[data-recruit="tank_120mm"]')
+        p.click("#expFight")
+        p.click("#expPause")
+        frames=p.evaluate("""() => {
+            const rows=[...document.querySelectorAll('.exp-combatant')];
+            const portraits=rows.map(row=>row.querySelector('.portrait'));
+            const snapshots=[];
+            for(let i=0;i<19;i++){
+                document.getElementById('expStep').click();
+                const same=portraits.every((el,j)=>el.isConnected && rows[j].contains(el));
+                const live=[...document.querySelectorAll('.exp-combatant')];
+                const health=live.map(el=>el.querySelector('small').innerText);
+                const dead=live.filter(el=>el.classList.contains('gone')).length;
+                const acting=live.filter(el=>el.classList.contains('acting')).length;
+                const messages=document.querySelectorAll('#expPlays > div').length;
+                snapshots.push({same,health,dead,acting,messages});
+            }
+            return snapshots;
+        }""")
+        self.assertTrue(all(t["same"] and t["acting"]==1 for t in frames))
+        self.assertTrue(all(t["messages"]==min(i+1,3) for i,t in enumerate(frames)))
+        for t in frames:
+            self.assertEqual(t["health"].count("阵亡"),t["dead"])
+        self.assertEqual(frames[-1]["health"],["HP 12 / 20","HP 71 / 80","阵亡","阵亡","阵亡"])
+        p.click("#expStep")
+        self.assertIn("守住第 3 波",self.text("#expResult"))
+
+
+    def test_mixed_drafts_and_the_bestiary_share_one_compact_portrait_sheet(self):
+        p=self.p
+        self.enter()
+        for i in range(16):
+            p.fill("#expSeed",str(i))
+        p.click("#expGuide")
+        p.click("#expCreatures summary")
+        self.assertEqual(p.locator("#expCreatures dt").count(),9)
+        self.assertIn("古老者",self.text("#expCreatures"))
+        self.assertIn("星之彩",self.text("#expCreatures"))
+        self.assertIn("Colour Out of Space",self.text("#expCreatures"))
+        self.assertIn("原创",self.text("#expCreatures"))
+        p.click("#expGuide")
+        p.fill("#expSeed","72")
+        p.click('[data-crew="west"]')
+        p.click("#expStart")
+        p.click("#expRefresh")
+        p.wait_for_load_state("networkidle")
+        files=p.evaluate("""() => performance.getEntriesByType('resource')
+            .map(e=>new URL(e.name).pathname.split('/').pop()).filter(s=>s.endsWith('.webp'))""")
+        self.assertIn("squads.webp",files)
+        self.assertFalse(set(files)-{"squads.webp","scenes.webp","coast.webp","people.webp","harbor.webp","endless.webp"})
+        self.assertTrue(p.locator("#expTeam .portrait-art.squad-art").first.evaluate(
+            "e => getComputedStyle(e).backgroundImage.includes('squads.webp')"))
+
+    def test_damage_matches_the_roll_and_mobile_route_shortcut_reaches_enemy_intel(self):
+        p=self.p
+        p.set_viewport_size({"width":320,"height":684})
+        self.enter()
+        p.fill("#expSeed","4294967296")
+        self.assertTrue(p.is_disabled("#expStart"))
+        self.assertIn("4294967295",self.text("#expSeedError"))
+        p.fill("#expSeed","10")
+        self.assertIn("12D10",self.text('[data-crew="north"]'))
+        p.fill("#expSeed","72")
+        self.assertIn("15D10",self.text('[data-crew="west"]'))
+        p.click('[data-crew="west"]')
+        p.click("#expStart")
+        p.click('[data-member="tank_120mm"]')
+        self.assertIn("15D10",self.text(".exp-treatment"))
+        p.click("#expLoadout summary")
+        self.assertIn("10D10/2码",self.text("#expLoadout"))
+        self.assertIn("1 发",self.text("#expLoadout"))
+        p.click("#expIntelJump")
+        self.assertTrue(p.locator(".exp-intel").evaluate("e=>e.getBoundingClientRect().y<innerHeight-60"))
+        self.assertEqual(p.url,"http://localhost/#endless")
+        p.click('[data-road="1"]')
+        p.click("#expFight")
+        p.click("#expPause")
+        self.assertLess(p.locator("#expPlays > div").first.bounding_box()["height"],50)
+        p.click("#expFinish")
+        p.locator("[data-reward]").last.click()
+        name=p.locator("[data-reward]").last.get_attribute("data-reward")
+        p.click("#expRewatch")
+        p.click("#expFinish")
+        self.assertEqual(p.locator('[data-reward][aria-pressed=true]').get_attribute("data-reward"),name)
+        p.click("#expContinue")
+        self.assertEqual(self.archive()["actions"][-1],{"type":"next","reward":name})
+
+    def test_loading_the_other_mode_preserves_memory_when_storage_is_blocked(self):
+        p=self.p
+        p.add_init_script("""Object.defineProperty(window,'localStorage',{get(){throw new Error('blocked')}})""")
+        p.reload()
+        p.click("#btnExpedition")
+        p.fill("#expSeed","1928")
+        p.click("#expStart")
+        p.click('[data-buy="armor"]')
+        story=self.archive()
+        p.click("#expEndless")
+        p.wait_for_selector("#expArmored")
+        p.click("#expStart")
+        p.click("#expRefresh")
+        self.assertIn("本页",self.text("#expStorage"))
+        endless=self.archive()
+        self.upload(story)
+        p.click("#expCancelImport")
+        self.assertEqual(self.archive(),endless)
+        p.click("#expStory")
+        self.assertEqual(self.archive(),story)
+        p.click("#expEndless")
+        self.assertEqual(self.archive(),endless)
+        self.upload(story)
+        p.click("#expAccept")
+        self.assertEqual(self.archive(),story)
+        self.assertFalse(p.is_visible("#expRefresh"))
+        p.click("#expEndless")
+        self.assertEqual(self.archive(),endless)
+        p.goto("http://localhost/#sandbox-text")
+        p.wait_for_selector("#sandboxDialog[open]")
+        self.assertFalse(p.is_visible("#expeditionDialog"))
+        p.goto("http://localhost/#endless")
+        p.wait_for_selector("#expeditionDialog[open]")
+        self.assertFalse(p.is_visible("#sandboxDialog"))
+        self.assertEqual(self.archive(),endless)
+
+    def test_alternating_tabs_sync_the_inactive_slot_and_cancel_stale_previews(self):
+        p=self.p
+        self.launch(72,"west")
+        first=self.archive()
+        other=self.context.new_page()
+        other.goto("http://localhost/#endless")
+        other.wait_for_selector("#expRefresh")
+        other.click("#expRefresh")
+        p.wait_for_selector("#expUndo:enabled")
+        second=self.archive()
+        self.assertNotEqual(first,second)
+        self.upload(first)
+        p.wait_for_selector("#expImport")
+        other.click("#expUndo")
+        p.wait_for_selector("#expImport",state="hidden")
+        self.assertEqual(self.archive(),first)
+        p.click("#expStory")
+        other.click('[data-buy="armor"]')
+        p.click("#expEndless")
+        self.assertEqual(self.archive()["actions"],[{"type":"armor","id":"mortar"}])
+        other.close()
+
+    def test_route_payout_preview_never_exceeds_the_remaining_storage(self):
+        p=self.p
+        self.enter()
+        self.upload(json.loads((ROOT/"docs/endless-0.json").read_text()))
+        p.click("#expAccept")
+        for wave in range(3,14):
+            if p.locator("[data-member]").count()<4:
+                p.locator("[data-recruit]").first.click()
+            if wave==13:
+                self.assertEqual(self.text("#expSupply"),"29")
+                self.assertEqual([t.strip() for t in p.locator(".road-title b").all_inner_texts()],["+1","+1"])
+            self.finish()
+            p.click("#expContinue")
+        self.assertEqual(self.text("#expSupply"),"30")
+        self.assertEqual([t.strip() for t in p.locator(".road-title b").all_inner_texts()],["已满","已满"])
+        p.click('[data-buy="armor"]')
+        self.assertEqual([t.strip() for t in p.locator(".road-title b").all_inner_texts()],["+2","+2"])
+        p.click("#expUndo")
+        self.assertIn("已满",self.text('[data-road="1"]'))
+
+
+    def test_saved_boss_and_late_game_fit_all_layouts_and_preserve_rolls(self):
+        p=self.p
+        self.enter()
+        sample=json.loads((ROOT/"docs/endless-0.json").read_text())
+        self.upload(sample)
+        p.click("#expAccept")
+        self.assertEqual(self.archive(),sample)
+        for wave in range(3,12):
+            if p.locator("[data-member]").count()<4:
+                p.locator("[data-recruit]").first.click()
+            self.finish()
+            p.click("#expContinue")
+        self.assertEqual(p.locator("[data-diary]").count(),6)
+        archive=self.archive()
+        self.assertEqual(archive["checkpoint"]["chapter"],5)
+        p.reload()
+        p.wait_for_selector("#expCamp")
+        self.assertEqual(self.archive(),archive)
+        p.click('[data-road="1"]')
+        self.assertEqual(p.locator(".intel-row").count(),6)
+        def fits():
+            for width in (320,360,390,540,650,660,768,831,960,1280):
+                with self.subTest(width=width):
+                    p.set_viewport_size({"width":width,"height":765})
+                    self.assertTrue(p.locator("#expeditionDialog").evaluate("d=>d.scrollWidth<=d.clientWidth+1"))
+                    self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),width)
+        fits()
+        p.click("#expFight")
+        p.click("#expPause")
+        fits()
+        p.click("#expFinish")
+        fits()
+        p.click("#expNew")
+        p.fill("#expSeed","72")
+        fits()
+
+    def test_missing_card_library_cannot_reroll_or_replace_an_existing_save(self):
+        p=self.p
+        save=json.loads((ROOT/"docs/endless-0.json").read_text())
+        p.evaluate("f=>localStorage.setItem('coc7e-arena.endless.v1',JSON.stringify(f))",save)
+        p.route("**/assets/cards.js*",lambda r:r.abort(),times=1)
+        p.goto("http://localhost/?offline=1#endless")
+        p.wait_for_selector("#expNotice.hint-err")
+        self.assertIn("卡包",self.text("#expNotice"))
+        self.assertTrue(p.is_visible("#expStory[aria-pressed=true]"))
+        self.assertFalse(p.is_visible("#expArmored"))
+        self.assertEqual(p.evaluate("JSON.parse(localStorage.getItem('coc7e-arena.endless.v1'))"),save)
+        p.reload()
+        p.wait_for_selector('#expCamp [data-recruit="tank_120mm"]')
+        self.assertEqual(self.archive(),save)
+
+
+    def test_mode_loading_failure_can_retry_and_closing_cancels_a_late_switch(self):
+        p=self.p
+        p.route("**/assets/endless.js*",lambda r:r.abort(),times=1)
+        p.click("#btnExpedition")
+        p.click("#expEndless")
+        p.wait_for_selector("#expNotice.hint-err")
+        self.assertTrue(p.is_visible("#expStart"))
+        p.click("#expEndless")
+        p.wait_for_selector("#expArmored")
+        p.keyboard.press("Escape")
+        p.wait_for_selector("#expeditionDialog",state="hidden")
+        self.assertEqual(p.url,"http://localhost/")
+        p.reload()
+        pending=[]
+        p.route("**/assets/endless.js*",lambda r:pending.append(r),times=1)
+        p.click("#btnExpedition")
+        with p.expect_request("**/assets/endless.js*"):
+            p.click("#expEndless")
+        p.keyboard.press("Escape")
+        p.wait_for_selector("#expeditionDialog",state="hidden")
+        pending[0].fulfill(path=INDEX.parent/"assets/endless.js",content_type="text/javascript")
+        p.wait_for_load_state("networkidle")
+        self.assertFalse(p.is_visible("#expeditionDialog"))
+        self.assertEqual(p.url,"http://localhost/")
+
+
 class FootprintTests(BrowserCase):
     def test_small_arena_visual_effects_coalesce_extra_refreshes(self):
         p = self.p
@@ -1774,7 +2211,7 @@ class FootprintTests(BrowserCase):
         p.goto("http://localhost/#sandbox")
         p.wait_for_selector("#sbPalette .portrait-art")
         cards = p.locator("#sbPalette [data-piece]")
-        self.assertEqual(cards.count(), 104)
+        self.assertEqual(cards.count(), 122)
         self.assertLess(p.locator("#sbPalette .portrait").count(), 40)
         height = p.eval_on_selector("#sbPalette","el=>el.scrollHeight")
         last = cards.last
@@ -1786,14 +2223,14 @@ class FootprintTests(BrowserCase):
         p.keyboard.press("Enter")
         self.assertEqual(last.get_attribute("aria-pressed"),"true")
         p.click("#sbViewText")
-        self.assertEqual(cards.count(),104)
+        self.assertEqual(cards.count(),122)
         self.assertEqual(p.locator("#sbPalette .portrait").count(),0)
         p.set_input_files("#sbFile", ROOT/"docs/sandbox-1928.json")
         p.click("#sbAcceptImport")
         p.wait_for_selector("#sbReset")
         self.assertEqual(cards.count(),0)
         p.click("#sbReset")
-        self.assertEqual(cards.count(),104)
+        self.assertEqual(cards.count(),122)
 
     def test_themed_board_loads_classic_art_only_on_demand(self):
         p = self.p
@@ -1803,7 +2240,7 @@ class FootprintTests(BrowserCase):
         p.goto("http://localhost/?pack=market#sandbox")
         p.wait_for_load_state("networkidle")
         self.assertEqual(pictures, {"board.webp", "market.webp"})
-        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),104)
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),122)
         # Scroll the filtered result into view, without exposing other rows first.
         p.eval_on_selector("#sbSearch", "n=>{n.value='狙击手'; n.dispatchEvent(new Event('input'))}")
         p.locator('[data-piece="sniper_m82"]').scroll_into_view_if_needed()
@@ -1880,7 +2317,7 @@ class FootprintTests(BrowserCase):
         p.click("#retryView")
         p.wait_for_selector("#sbText")
         self.assertEqual(p.input_value("#sbScene"), "floe")
-        self.assertEqual(p.locator("#sbPalette [data-piece]").count(), 104)
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(), 122)
 
     def test_weapon_table_is_created_on_demand_and_drops_nodes_on_close(self):
         p = self.p
@@ -2165,9 +2602,9 @@ class SandboxTests(BrowserCase):
         p = self.p
         p.click("#btnSandbox")
         p.select_option("#sbScene", "empty")
-        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),104)
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),122)
         p.click('#sbFilter [data-deploy-group="new"]')
-        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),54)
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),18)
         p.select_option("#sbPack","shoal")
         p.fill("#sbSearch","信号枪")
         self.assertEqual(p.locator("#sbPalette [data-piece]").count(),1)
@@ -2737,7 +3174,7 @@ class SandboxTests(BrowserCase):
         p=self.p
         p.goto("http://localhost/?pack=tower#sandbox-text")
         options=p.locator("#sbPalette [data-piece]")
-        self.assertEqual(options.count(),104)
+        self.assertEqual(options.count(),122)
         self.assertEqual(options.first.get_attribute("data-piece"),"captain")
         options.last.scroll_into_view_if_needed()
         self.assertGreater(p.eval_on_selector("#sbPanel","n=>n.scrollTop"),0)
@@ -2763,15 +3200,15 @@ class SandboxTests(BrowserCase):
         self.assertEqual(p.locator("#redCards .card-name").all_text_contents()[-2:],
                          ["风暴队长 #2","电台机枪手 #2"])
 
-    def test_all_six_new_deep_links_show_the_right_cards_and_finish_in_both_views(self):
+    def test_expanded_deep_links_show_the_right_cards_and_finish_in_both_views(self):
         p = self.p
-        for pack, red in [("floe",5),("dunes",4),("rail",4),("market",4),("tower",3),("eclipse",6)]:
+        for pack, red in [("floe",5),("dunes",4),("rail",4),("market",4),("tower",3),("eclipse",6),("barrage",4),("rift",5)]:
             with self.subTest(pack=pack):
                 p.goto(f"http://localhost/?pack={pack}#sandbox-text")
                 self.assertEqual(p.input_value("#sbScene"),pack)
                 self.assertEqual(p.locator("#sbRows tr").count(),9)
                 p.click('#sbFilter [data-deploy-group="new"]')
-                self.assertEqual(p.locator("#sbPalette [data-piece]").count(),54)
+                self.assertEqual(p.locator("#sbPalette [data-piece]").count(),18)
                 p.select_option("#sbPack",pack)
                 self.assertEqual(p.locator("#sbPalette [data-piece]").count(),9)
                 self.assertEqual(p.locator("#sandboxDialog .portrait-art").count(),0)

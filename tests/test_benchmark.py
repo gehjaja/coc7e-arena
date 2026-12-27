@@ -87,6 +87,19 @@ class MeasurementTests(unittest.TestCase):
             self.assertEqual(len(report["assets"]),4)
             self.assertEqual(report["assets"]["assets/sandbox.css"]["bytes"],3)
 
+    def test_endless_profile_fingerprints_the_third_wave_save(self):
+        with TemporaryDirectory() as tmp:
+            page, output = Path(tmp)/"index.html", Path(tmp)/"result.json"
+            page.write_text("test")
+            (page.parent/"assets").mkdir()
+            args = ["benchmark.py", "--page", str(page), "--modes", "endless",
+                    "--samples", "1", "--output", str(output)]
+            with patch("sys.argv", args), patch.object(benchmark, "trial", return_value=("test", {"pss_MiB": 10})), \
+                    redirect_stdout(StringIO()), patch.object(benchmark, "sync_playwright", nullcontext):
+                benchmark.main()
+            report = json.loads(output.read_text())
+            self.assertEqual(report["endless_sha256"], sha256(benchmark.ENDLESS_CAMP.read_bytes()).hexdigest())
+
     def test_changed_card_pack_invalidates_the_measurement(self):
         with TemporaryDirectory() as tmp:
             page=Path(tmp)/"index.html"

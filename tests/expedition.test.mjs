@@ -286,3 +286,32 @@ test('the downloadable camp save opens before the finale and reproduces the docu
   const total=E.report(end);
   assert.deepEqual([total.rounds,total.damage,total.kills],[20,261,12]);
 });
+
+test('story keeps legacy offers and can recruit every other human including the tank and the second scout',()=>{
+  const {Arena,Expedition}=loadRules({packs:true});
+  const cards=Arena.presets(native);
+  const game=Expedition.build(cards);
+  const names=new Set(cards.filter(c=>c.group==='human').map(c=>c.icon));
+  const hired=new Set();
+  const saved=JSON.parse(readFileSync(new URL('../docs/expedition-1928.json',import.meta.url),'utf8'));
+  const story=game.read(saved);
+  assert.deepEqual(copy(game.pack(story)),saved);
+  assert.equal(game.report(game.act(story,{type:'fight',...story.plan})).damage,261);
+  for (let seed=0;seed<900 && hired.size<names.size;seed++) {
+    let s=game.start(seed,['watch','iron','raven'][seed%3]);
+    s=game.act(s,{type:'fight',...s.plan});
+    if (s.stage!=='result') continue;
+    s=game.act(s,{type:'next'});
+    for (const member of game.recruits(s)) {
+      assert.ok(names.has(member.icon),member.name);
+      assert.ok(!s.party.concat(s.fallen).some(other=>other.icon===member.icon));
+      const addition=game.act(s,{type:'recruit',id:member.id});
+      const unit=addition.party.at(-1);
+      if (unit.icon==='SVG:TANK') assert.deepEqual([unit.maxHp,unit.armor,unit.weapon.name],[80,15,'120mm坦克炮(稳定)']);
+      if (unit.icon==='CARD:scout') assert.notEqual(unit.id,'scout');
+      if (!hired.has(unit.icon)) assert.deepEqual(game.read(copy(game.pack(addition))),addition);
+      hired.add(unit.icon);
+    }
+  }
+  assert.deepEqual(hired,names);
+});

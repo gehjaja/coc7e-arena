@@ -112,7 +112,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'floe', name:'极夜冰站', mode:'control', fresh:true,
+      id:'floe', name:'极夜冰站', mode:'control',
       walls:'E1 E3 F3 F4 F6 F7 E7 E9 J3 J4 K3 K1 J6 J7 K7 K9', cover:'D4 D6 G2 G8 H5 I2 I8 L4 L6',
       cards:[
         human({key:'ranger', name:'雪原猎人', maxHp:13, maxSan:70, armor:2, dex:54, skill:54,
@@ -136,7 +136,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'dunes', name:'流沙古城', mode:'eliminate', fresh:true,
+      id:'dunes', name:'流沙古城', mode:'eliminate',
       walls:'D1 D2 D8 D9 F4 F5 F6 G4 G6 I4 I6 J4 J5 J6 L1 L2 L8 L9', cover:'E3 E7 H3 H5 H7 K3 K7',
       cards:[
         human({key:'caravan', name:'驼队刀卫', maxHp:17, maxSan:60, armor:2, dex:69, skill:76, db:'+1D6',
@@ -160,7 +160,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'rail', name:'红岩快车', mode:'control', fresh:true,
+      id:'rail', name:'红岩快车', mode:'control',
       walls:'C3 D3 E3 F3 H3 J3 K3 L3 M3 C7 D7 E7 F7 H7 J7 K7 L7 M7 F5 J5',
       cover:'C1 D5 C9 G2 G8 H4 H6 I2 I8 L5 M1 M9',
       cards:[
@@ -185,7 +185,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'market', name:'纸灯夜市', mode:'control', fresh:true,
+      id:'market', name:'纸灯夜市', mode:'control',
       walls:'C2 C3 C7 C8 E1 E5 E9 F3 F7 G3 G7 I3 I7 J3 J7 K1 K5 K9 M2 M3 M7 M8',
       cover:'D5 F2 F4 F6 F8 H1 H9 J2 J4 J6 J8 L5',
       cards:[
@@ -210,7 +210,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'tower', name:'雷暴电塔', mode:'eliminate', fresh:true,
+      id:'tower', name:'雷暴电塔', mode:'eliminate',
       walls:'B3 B7 D2 D8 F1 F4 F6 F9 H3 H7 J2 J4 J6 J8 M4 M6', cover:'C5 E3 E7 G5 I2 I8 K3 K7 L5',
       cards:[
         human({key:'captain', name:'风暴队长', maxHp:17, maxSan:65, armor:3, dex:77, skill:70,
@@ -234,7 +234,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'eclipse', name:'日蚀修院', mode:'eliminate', fresh:true,
+      id:'eclipse', name:'日蚀修院', mode:'eliminate',
       walls:'C1 C9 E3 E4 E6 E7 G2 G8 I2 I8 K3 K4 K6 K7 M1 M9', cover:'D2 D8 F5 H3 H5 H7 J5 L2 L8',
       cards:[
         human({key:'watchman', name:'山道哨探', maxHp:12, maxSan:55, armor:1, dex:82, skill:77,
@@ -255,6 +255,54 @@ const CARD_PACKS = (() => {
           weapon:{name:'锁链横扫', damage:'1D8+DB', attacks:'2'}, range:2, stride:2, cell:'L5', stance:'rush'}),
         mythos({key:'bell_drake', name:'丧钟石龙', maxHp:26, armor:3, dex:64, skill:65,
           weapon:{name:'暮钟震鸣', damage:'2D6+3/2D6+3/2D6+2+眩晕'}, range:4, stride:3, cell:'K8'})
+      ]
+    },
+    {
+      id:'barrage', name:'断潮炮垒', mode:'eliminate', fresh:true,
+      walls:'E2 E3 E7 E8 H1 H4 H6 H9 J3 J7 L5', cover:'C4 C6 D2 D8 F5 I2 I8 K4 K6 M5',
+      cards:[
+        human({key:'naval', name:'舰炮支援组', maxHp:27, maxSan:55, armor:5, dex:49, skill:69,
+          weapon:'5英寸舰载炮(稳定)', range:14, stride:1, cell:'A5'}),
+        human({key:'mortar', name:'迫击炮组', maxHp:16, maxSan:60, armor:2, dex:56, skill:66,
+          weapon:'81mm迫击炮', range:12, stride:1, cell:'C2'}),
+        human({key:'saw', name:'轻机枪手', maxHp:15, maxSan:55, armor:3, dex:72, skill:72,
+          weapon:'FN 米尼米(5.56mm)，弹夹/弹带', range:10, stride:2, cell:'D8'}),
+        human({key:'grenadier', name:'榴弹兵', maxHp:14, maxSan:55, armor:2, dex:73, skill:71,
+          weapon:'M79 40mm 榴弹发射器', range:7, stride:3, cell:'C4'}),
+        mythos({key:'elder_thing', name:'古老者', english:'Elder Thing', maxHp:31, armor:5, dex:51, skill:56, db:'+1D6',
+          weapon:{name:'五芒缠击', damage:'1D8+DB', attacks:'2'}, range:2, stride:3, cell:'F5', stance:'rush'}),
+        mythos({key:'flying_polyp', name:'飞天水螅', english:'Flying Polyp', maxHp:44, armor:6, dex:62, skill:50,
+          weapon:{name:'真空风暴', type:'法术', damage:'3D6+眩晕'}, range:7, stride:3, cell:'H2'}),
+        mythos({key:'yithian', name:'伊斯人', english:'Great Race of Yith', maxHp:28, armor:3, dex:48, skill:54,
+          weapon:{name:'弧光投射', type:'法术', damage:'3D8/2D8/2D8+眩晕'}, range:10, stride:2, cell:'L4', stance:'kite'}),
+        mythos({key:'colour', name:'星之彩', english:'Colour Out of Space', maxHp:27, armor:4, dex:59, skill:56,
+          weapon:{name:'虹彩侵蚀', type:'法术', damage:'2D10+燃烧'}, range:5, stride:3, cell:'D7'}),
+        mythos({key:'nightgaunt', name:'夜魇', english:'Nightgaunt', maxHp:20, armor:2, dex:88, skill:62,
+          weapon:{name:'无面擒抱', damage:'2D6+眩晕'}, range:1, stride:4, cell:'E5', stance:'rush'})
+      ]
+    },
+    {
+      id:'rift', name:'梦境裂谷', mode:'control', fresh:true,
+      walls:'D3 E3 E6 E7 G4 G6 I4 I6 K3 K4 K7 L7', cover:'C4 C8 F2 F8 G5 I5 J2 J8 M2 M6',
+      cards:[
+        human({key:'field_gun', name:'野战炮组', maxHp:20, maxSan:55, armor:4, dex:59, skill:64,
+          weapon:'75mm野战火炮', range:14, stride:1, cell:'A5'}),
+        human({key:'rocketeer', name:'反坦克手', maxHp:14, maxSan:60, armor:2, dex:66, skill:68,
+          weapon:'M72 式单发轻型反坦克炮', range:11, stride:2, cell:'B8'}),
+        human({key:'sapper', name:'爆破工兵', maxHp:15, maxSan:65, armor:3, dex:64, skill:67,
+          weapon:'塑胶炸弹(C4) 100克', range:1, stride:2, cell:'D5', stance:'rush'}),
+        human({key:'breacher', name:'霰弹突击手', maxHp:16, maxSan:55, armor:3, dex:78, skill:66,
+          weapon:'12 号 SPAS (折叠式枪托)', range:6, stride:3, cell:'D2'}),
+        human({key:'marksman', name:'火力侦察兵', maxHp:13, maxSan:60, armor:1, dex:82, skill:75,
+          weapon:'FN FAL', range:10, stride:3, cell:'C7'}),
+        mythos({key:'gug', name:'古革巨人', english:'Gug', maxHp:43, armor:5, dex:60, skill:55, db:'+2D6',
+          weapon:{name:'裂颚猛击', damage:'2D6+DB', attacks:'2'}, range:2, stride:3, cell:'K5', stance:'rush'}),
+        mythos({key:'leng_spider', name:'冷原蛛', english:'Spider of Leng', maxHp:28, armor:4, dex:76, skill:56,
+          weapon:{name:'缚魂蛛丝', damage:'2D6+2+眩晕', attacks:'2'}, range:4, stride:3, cell:'L2'}),
+        mythos({key:'moon_beast', name:'月兽', english:'Moon-Beast', maxHp:24, armor:2, dex:63, skill:53,
+          weapon:{name:'月岩倒钩', damage:'2D8+3', attacks:'2'}, range:6, stride:2, cell:'N5'}),
+        mythos({key:'shantak', name:'夏塔克鸟', english:'Shantak', maxHp:33, armor:4, dex:81, skill:55, db:'+1D6',
+          weapon:{name:'裂空俯冲', damage:'2D6+DB+眩晕'}, range:2, stride:4, cell:'J8', stance:'rush'})
       ]
     }
   ];

@@ -17,6 +17,7 @@ from static_site import SITE, serve_local, site_files
 
 MIB = 1024 * 1024
 FULL_ROSTER = Path(__file__).resolve().parents[1]/"docs/sandbox-40.json"
+ENDLESS_CAMP = FULL_ROSTER.with_name("endless-0.json")
 STRESS_VIEWS = {"graph40": "graph", "text40": "text"}
 VIEWPORTS = {"market": (390, 740)}
 DESKTOP = (1366, 768)
@@ -137,7 +138,11 @@ def trial(play, path, mode, seconds):
         view = "graph" if mode == "market" else STRESS_VIEWS.get(mode, mode)
         sandbox = view in ("graph", "text")
         query = "?pack=market" if mode == "market" else ""
-        page.goto(SITE + query + {"graph": "#sandbox", "text": "#sandbox-text"}.get(view, ""))
+        if mode == "endless":
+            # Resume a real, reproducible wave before the random draft can request other portraits.
+            encoded = json.dumps(ENDLESS_CAMP.read_text(encoding="utf-8"))
+            page.add_init_script(f"localStorage.setItem('coc7e-arena.endless.v1',{encoded})")
+        page.goto(SITE + query + {"graph": "#sandbox", "text": "#sandbox-text", "endless": "#endless"}.get(view, ""))
         if sandbox:
             page.wait_for_selector("#sandboxDialog[open]")
             assert page.locator("#sbGraphic").is_visible() == (view == "graph")
@@ -151,6 +156,8 @@ def trial(play, path, mode, seconds):
                 page.select_option("#sbSpeed", "8")
                 units = page.locator("#sbGrid .sb-token" if view == "graph" else "#sbRows tr")
                 assert units.count() == 40 and page.input_value("#sbSpeed") == "8"
+        elif mode == "endless":
+            page.wait_for_selector('#expCamp [data-recruit="tank_120mm"]')
         else:
             page.wait_for_selector(".unit-card")
         page.wait_for_function("performance.getEntriesByType('paint').some(e=>e.name==='first-contentful-paint')")
@@ -190,13 +197,20 @@ def trial(play, path, mode, seconds):
             metrics.update(measure_analysis(page, cpu))
             memory("analysis_", live=True)
         elif mode != "home":
-            page.fill("#sbSeed" if sandbox else "#seed", "1928")
-            page.click("#sbRun" if sandbox else "#btnStart")
-            pause = page.locator("#sbRun" if sandbox else "#btnPause")
+            if mode == "endless":
+                page.click('[data-recruit="tank_120mm"]')
+                page.click("#expFight")
+                pause = page.locator("#expPause")
+            else:
+                page.fill("#sbSeed" if sandbox else "#seed", "1928")
+                page.click("#sbRun" if sandbox else "#btnStart")
+                pause = page.locator("#sbRun" if sandbox else "#btnPause")
             assert pause.is_visible() and pause.inner_text().strip().startswith("暂停")
             metrics["play_cpu_pct"] = sample()
             if sandbox:
                 metrics["played_steps"] = int(page.locator("#sbStepCount").inner_text())
+            elif mode == "endless":
+                metrics["played_steps"] = int(page.locator("#expCounter").text_content().split("/")[0])
             else:
                 metrics["played_steps"] = int(page.locator("#reviewIndex").text_content().split("/")[0])
                 metrics["play_canvas_px"] = page.locator("#vfxCanvas").evaluate("c=>c.width*c.height")
@@ -206,7 +220,7 @@ def trial(play, path, mode, seconds):
             else:
                 print("Match finished inside the measurement interval. Use fewer seconds for playback CPU.")
             # In the arena the last projectile and its particles can outlive the pause.
-            page.wait_for_timeout(550 if sandbox else 2600)
+            page.wait_for_timeout(550 if sandbox or mode == "endless" else 2600)
             memory("paused_")
         assert not errors, errors
         return browser.version, {k:round(v,3) for k,v in metrics.items() if v is not None}
@@ -218,9 +232,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
     cli.add_argument("--compare", type=Path, help="Compare with a trusted local HTML file, alternating which build runs first")
-    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "market", "analysis", *STRESS_VIEWS),
+    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "market", "analysis", "endless", *STRESS_VIEWS),
                      default=["home", "graph", "text"],
-                     help="market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
+                     help="endless recruits the tank on wave 3, market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
     cli.add_argument("--samples", type=int, default=3)
     cli.add_argument("--seconds", type=float, default=4.0)
     cli.add_argument("--output", type=Path)
@@ -233,6 +247,9 @@ def main():
     stress = any(mode in STRESS_VIEWS for mode in args.modes)
     if stress and args.output and args.output.resolve() == FULL_ROSTER:
         cli.error("Choose a separate output file to preserve the 40-unit layout")
+    endless = "endless" in args.modes
+    if endless and args.output and args.output.resolve() == ENDLESS_CAMP:
+        cli.error("Choose a separate output file to preserve the endless save")
     reports = {}
     for name, path in builds:
         if args.output and any(file.resolve() == args.output.resolve() for _, file, _ in site_files(path)):
@@ -242,6 +259,8 @@ def main():
                          "os": platform.system(), "interval_s": args.seconds,
                          "viewports": {mode: "%dx%d @1x" % VIEWPORTS.get(mode, DESKTOP) for mode in args.modes},
                          "trials": {mode: [] for mode in args.modes}}
+        if endless:
+            reports[name]["endless_sha256"] = hashlib.sha256(ENDLESS_CAMP.read_bytes()).hexdigest()
         if stress:
             reports[name]["roster_sha256"] = hashlib.sha256(FULL_ROSTER.read_bytes()).hexdigest()
     with sync_playwright() as play:
@@ -254,6 +273,8 @@ def main():
                     print(i+1, name, mode, metrics, flush=True)
     for name, path in builds:
         report = reports[name]
+        if endless and report["endless_sha256"] != hashlib.sha256(ENDLESS_CAMP.read_bytes()).hexdigest():
+            raise RuntimeError("The endless camp save changed during the benchmark")
         if stress and report["roster_sha256"] != hashlib.sha256(FULL_ROSTER.read_bytes()).hexdigest():
             raise RuntimeError("The 40-unit layout changed during the benchmark")
         if report["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest() or report["assets"] != assets(path):

@@ -1,0 +1,128 @@
+/* 无尽守港沿用远征主界面，新增美术只在无尽模式里请求。 */
+#expeditionDialog.is-endless { --harbor: url('endless.webp'); }
+.is-endless .voyage-cover::before { background-position: 68% 53%; }
+.is-endless .voyage-opening { min-height: clamp(176px,26vh,250px); }
+.is-endless .voyage-opening p { max-width: 300px; }
+.is-endless .voyage-station h3 span { font-size: .72em; margin-left: .35em; }
+.is-endless .voyage-station.on-alert h3 span { color: #ffab87; }
+.is-endless .voyage-station.on-alert::before { filter: sepia(.32) saturate(1.4); }
+.is-endless .exp-path { grid-template-columns: repeat(4,minmax(0,1fr)) auto; }
+.is-endless .exp-path li b { min-width: 24px; width: auto; padding: 0 4px; border-radius: 12px; }
+.is-endless .exp-path .ic { width: 14px; height: 14px; }
+.is-endless .rollout { flex-wrap: wrap; }
+.rollout h3 { letter-spacing: .07em; margin-bottom: 3px; }
+#expArmored { color: #f0cd92; border-color: #80633e; background: #33291f; }
+#expArmored:hover { background: #4d3d2b; }
+#expDraft .crew-info > span { display: grid; grid-template-columns: 40% 1fr auto; gap: 5px; font: 12px/1.85 var(--mono); }
+#expDraft .crew-info b { font-weight: 500; color: #eef1ec; }
+#expDraft .crew-info em { font-style: normal; color: var(--sea); }
+#expDraft .crew-pics b { display: none; }
+#expDraft.invalid { opacity: .45; }
+.is-endless #expSeed { background: var(--xpanel); border: 1px solid var(--line-mid); border-radius: 4px; width: 110px; height: 35px; }
+.is-endless #expSeed[aria-invalid="true"] { border-color: var(--red-team); }
+.is-endless .exp-seed-field { position: relative; }
+#expSeedError {
+  position: absolute; bottom: calc(100% + 6px); width: max-content; font-size: 12px;
+  color: #ffd4c9; background: #3c211f; border: 1px solid #a35954; padding: 5px 9px; border-radius: 4px;
+}
+.defenses, .defenses span, .is-endless .exp-recruits h3 small { display: flex; align-items: center; gap: 6px; }
+.defenses {
+  flex-wrap: wrap; background: #11181d; padding: 9px var(--gutter);
+  border-bottom: 1px solid var(--xline); color: var(--sea); font-size: 12px;
+}
+.defenses span { border: 1px solid #385955; padding: 2px 7px; border-radius: 4px; background: #19292b; }
+.defenses .ic, .is-endless .exp-recruits .ic { width: 14px; height: 14px; flex-shrink: 0; }
+.defenses strong { color: var(--gold); margin-left: 3px; }
+.is-endless .exp-recruits h3 small { display: inline-flex; color: var(--gold); gap: 3px; vertical-align: middle; }
+#expRefresh { min-height: 32px; padding: 4px 9px; color: var(--sea); font-size: 12px; }
+.offer-list { display: grid; gap: 5px; margin: 8px 0 6px; }
+.offer-list button, .reward-grid button {
+  display: flex; align-items: center; text-align: left; gap: 9px; min-width: 0;
+  padding: 5px 9px 5px 6px; background: #182127; border: 1px solid #323e45; border-radius: 5px;
+}
+.offer-list .armor-offer { border-color: #826945; background: #2a251f; color: #f4d69e; }
+.offer-list button:disabled { opacity: .7; }
+.offer-list button:not(:disabled):hover, .reward-grid button:hover { border-color: var(--sea-dim); }
+.offer-list .portrait { width: 35px; height: 35px; border-radius: 3px; flex: none; }
+.offer-list button > .ic { color: var(--sea); }
+.offer-list button > span:not(.portrait) { min-width: 0; }
+.offer-list strong, .reward-grid strong { font-weight: 600; }
+.offer-stats { margin-left: auto; text-align: right; font-size: 12px; white-space: nowrap; color: #d4ddd9; }
+#expeditionDialog .offer-list small { display: block; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#expeditionDialog .offer-hint { display: block; text-align: center; font-size: 11px; }
+#expExchange { border: 1px solid #826945; background: #2a241e; padding: 10px; border-radius: 4px; }
+#expExchange small { display: block; margin: 4px 0 8px; }
+#expExchange .tools { justify-content: end; }
+#expExchange strong { color: var(--gold); }
+.spoils, .endless-score { background: #131a1f; padding: 15px var(--gutter); border-bottom: 1px solid var(--xline); }
+.endless-score { display: grid; border-top: 1px solid var(--xline); margin-bottom: 15px; }
+.reward-grid { display: grid; gap: 10px; grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 9px; }
+.reward-grid button { padding: 12px; gap: 12px; }
+.reward-grid .ic { color: #a1bab6; width: 25px; height: 25px; flex-shrink: 0; }
+.reward-grid button[aria-pressed="true"] { border-color: var(--gold); background: #332a1e; }
+.reward-grid button[aria-pressed="true"] .ic, .reward-grid button[aria-pressed="true"] strong { color: var(--gold); }
+.reward-grid button > span { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; flex: 1; }
+.reward-grid em { font-style: normal; color: var(--sea); font-size: 11px; }
+#expeditionDialog .reward-grid small { flex-basis: 100%; color: #c5cacb; }
+@media (max-width: 920px) {
+  #expDraft .crew-info > span { grid-template-columns: 1fr auto auto; font-size: 11px; }
+  .is-endless .foe-line .portrait { width: 30px; height: 30px; }
+  .reward-grid button { padding: 10px 8px; gap: 7px; }
+  .reward-grid .ic { width: 20px; height: 20px; }
+}
+@media (max-width: 760px) {
+  .is-endless .road-line { flex-wrap: wrap; }
+  .is-endless .foe-line .portrait { width: 26px; height: 26px; }
+  #expDraft .crew-copy { padding: 8px; }
+}
+@media (max-width: 650px) {
+  .is-endless .voyage-opening { min-height: 148px; }
+  .is-endless .voyage-opening p { max-width: 55%; }
+  .is-endless .voyage-opening::before { background-position: 83% center; }
+  .is-endless .rollout { gap: 7px; }
+  .rollout > .tools { gap: 6px; width: 100%; }
+  .rollout .btn { flex: 1; min-height: 35px; padding: 5px; font-size: 12px; }
+  .rollout > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; width: 100%; align-items: center; gap: 3px; }
+  #expeditionDialog .rollout small { font-size: 11px; }
+  .is-endless .exp-path li b { min-width: 19px; padding-inline: 2px; }
+  .is-endless .exp-path li { gap: 3px; font-size: 11px; }
+  .is-endless .exp-path li:not(:last-child)::after { margin: 0; }
+  .is-endless .exp-path .ic { width: 12px; height: 12px; }
+  .is-endless .exp-members { gap: 5px; }
+  .is-endless .exp-member .portrait { width: 34px; height: 34px; }
+  .is-endless .exp-member { padding: 5px; }
+  #expDraft .crew-info > span { line-height: 1.5; }
+  #expDraft .crew-option { grid-template-columns: 37% minmax(0,1fr); }
+  .offer-list button { padding: 4px 6px; gap: 7px; }
+  .offer-list .portrait { width: 30px; height: 30px; }
+  .offer-stats { font-size: 11px; }
+  .reward-grid { grid-template-columns: 1fr; gap: 5px; }
+  .reward-grid button { padding: 8px 12px; gap: 13px; }
+  .reward-grid em { margin-left: auto; }
+  .spoils, .endless-score { padding-block: 10px; }
+  .is-endless .exp-combatant > div { min-width: 0; }
+  .is-endless .exp-combatant strong { overflow-wrap: anywhere; }
+}
+@media (max-width: 390px) {
+  .is-endless #expSeed { width: 91px; }
+  #expDraft .crew-option { grid-template-columns: 33% minmax(0,1fr); }
+  .is-endless .foe-line .portrait { width: 24px; height: 24px; }
+  .offer-list button { gap: 5px; }
+  .offer-list button > .ic { display: none; }
+  #expeditionDialog .offer-list small { font-size: 10px; }
+  .is-endless .road-title { gap: 6px; }
+  .is-endless .exp-totals b { font-size: 16px; }
+  #expeditionDialog .exp-recruits h3 small { font-size: 10px; margin-left: 3px; }
+  .defenses span { font-size: 11px; }
+}
+
+/* 主题混编时复用一个小图集，高清原图仍用于主战场和沙盒。 */
+.portrait-art.squad-art { background-image: url('squads.webp?v=122'); }
+#expCreatures { margin-top: 10px; background: var(--xpanel); border: 1px solid var(--xline); border-radius: 5px; padding: 9px 12px; }
+#expCreatures summary { color: var(--sea); cursor: pointer; font-weight: 600; }
+#expCreatures dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,265px),1fr)); gap: 8px 19px; }
+#expCreatures dt { display: flex; align-items: center; gap: 8px; font-weight: bold; margin-block: 8px 2px; }
+#expCreatures dd { margin: 0; }
+#expCreatures .portrait { width: 36px; height: 36px; border-radius: 4px; }
+.field-note { font-size: 12px; color: #c1d5cf; line-height: 1.7; }
+.intel-detail .field-note { margin-top: 4px; color: var(--sea); }

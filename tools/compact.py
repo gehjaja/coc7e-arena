@@ -8,7 +8,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "index.html"
 ASSETS = SOURCE.parent / "assets"
-# Page bootstrap and shared rules. The two view factories live in assets/.
+# Page bootstrap and shared rules. The view factories live in assets/.
 SCRIPT = re.compile(r'^(  <script(?: id="[\w-]+")?>)\n(.*?)^  </script>', re.S | re.M)
 
 

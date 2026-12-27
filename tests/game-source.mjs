@@ -10,9 +10,10 @@ export const weapons = JSON.parse(html.match(/const DRIVE_NATIVE_WEAPONS = (\[.*
 export function loadRules({packs = false} = {}) {
   return runInNewContext([
     packs ? source('assets/cards.js') : '', engine,
-    source('assets/arena.js'), source('assets/sandbox.js'),
+    source('assets/arena.js'), source('assets/sandbox.js'), source('assets/endless.js'),
     'const {Replay, Challenges, Expedition} = arenaModule(Arena);',
     'const {Sandbox} = sandboxModule(Arena);',
-    '({Arena, Replay, Challenges, Expedition, Sandbox})'
+    'const Endless = endlessModule(Arena, Replay, Expedition);',
+    '({Arena, Replay, Challenges, Expedition, Sandbox, Endless})'
   ].join('\n'));
 }
