@@ -41,7 +41,9 @@
 
 </details>
 
-**节省流量**　[直接打开纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)，可从 104 张卡中搜索并部署单位，也可以点「沿用阵容」。这些操作都无需加载主战场、棋盘和头像。纯文字首屏文件从 548.3 KiB 降至 **239.8 KiB**（未压缩）。[查看资源占用与实测方法](docs/performance.md)
+**低占用玩法**　[直接打开纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)，可从 104 张卡中搜索并部署单位，也可以点「沿用阵容」。这些操作都无需加载主战场、棋盘和头像。纯文字首屏共 **245.3 KiB**（未压缩），需要看走位时可在原局切到图形模式。[查看资源占用与实测方法](docs/performance.md)
+
+**小规模对战实测**　旧港 1 对 1、2 对 2 的每局累计内存分配量分别减少 **26.9%** 和 **29.8%**。浏览器中播放 3 对 3 的「旧港防线」，页面 CPU 中位数从 26.94% 降到 23.96%，页面内存从 112.2 降到 110.0 MiB。两种沙盒的播放 CPU 基本持平。
 
 ## 沙盒对战
 
@@ -238,7 +240,7 @@ python -B tests/test_benchmark.py
 python tests/browser.py
 ```
 
-沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。[前后版本对照](docs/performance.md#复测方法)还会逐步比较 2,048 局中的走位、战果、指令和回放。
+沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。[前后版本对照](docs/performance.md#复测方法)还会逐步比较 4,848 局中的走位、战果、指令和回放，包含 1 对 1 和 2 对 2 各 1,400 局。
 
 运行 `node tests/arena.bench.mjs` 测主战场批量分析，`node tests/sandbox.bench.mjs` 测沙盒单局耗时。用 `python tests/benchmark.py --modes arena graph text market` 比较三个默认入口和手机尺寸下的纸灯夜市，`--modes graph40 text40` 测满员 8× 播放，`--modes analysis` 测浏览器内每档 500 场的胜率分析。在 Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
 

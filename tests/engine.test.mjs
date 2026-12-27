@@ -260,6 +260,31 @@ test('validated weapon snapshots can be shared, but external and frozen copies a
   assert.throws(()=>engine.readWeapon({...checked,meta:{value:1}}),/字段/);
 });
 
+test('compiled weapon data are read-only and follow range, damage bonus and unit special',()=>{
+  const weapon=engine.readWeapon({name:'手枪',damage:'6+DB/4+DB/1+DB',attacks:'1(2)'});
+  const first=engine.readUnit(fighter('red',{weapon,db:'+2'}),0);
+  const plans=u=>engine.prepareDistances({units:[u],tactics:{}});
+  const originals=plans(first);
+  const repeated=plans({...first,name:'another'});
+  const changed=plans({...first,db:'-1',special:'cultist'});
+  for (const [index,distance] of engine.DISTANCES.entries()) {
+    const a=originals[distance].profiles[0], b=repeated[distance].profiles[0], c=changed[distance].profiles[0];
+    assert.notEqual(a,b);
+    assert.equal(a.profile,b.profile);
+    assert.equal(a.evaluator,b.evaluator);
+    assert.ok(Object.isFrozen(a.profile) && Object.isFrozen(a.evaluator) && Object.isFrozen(a.spec));
+    assert.equal(a.evaluator.max,[8,6,3][index]);
+    assert.equal(c.evaluator.max,[5,3,0][index]);
+    assert.equal(a.kind,'gunshot');
+    assert.equal(c.kind,'magic');
+  }
+  const editable={...first,weapon:{...first.weapon}};
+  assert.equal(plans(editable).near.profiles[0].evaluator.max,8);
+  editable.weapon.damage='4';
+  assert.equal(plans(editable).near.profiles[0].evaluator.max,4);
+  assert.throws(()=>engine.readUnit({...first,db:'bad'},0),/伤害加值/);
+});
+
 test('three distance plans share unchanged weapons without applying pulp HP twice',()=>{
   const setup=lineup();
   setup.rules={pulpHp:true};

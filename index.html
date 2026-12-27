@@ -159,7 +159,7 @@
     const loadView = (() => {
       const files = new Map();
       function load(name, css) {
-        const url = 'assets/' + name + (css ? '.css' : '.js') + '?v=1';
+        const url = 'assets/' + name + (css ? '.css' : '.js') + '?v=2';
         if (files.has(url)) return files.get(url);
         const node = document.createElement(css ? 'link' : 'script');
         if (css) {
@@ -432,8 +432,8 @@
         return {auto, shots, cooldown:slow ? Math.max(0, Number(slow[1]) - 1) : 0};
       }
 
-      function weaponKind(w, special) {
-        if (special === 'cultist' || w.type === '法术') return 'magic';
+      function weaponKind(w) {
+        if (w.type === '法术') return 'magic';
         if (/炮|榴弹|炸弹|炸药|地雷|反坦克/.test(w.name) || ['炮术', '重武器', '爆破'].includes(w.skill)) return 'cannon';
         if (/霰弹|贝里尼 M3|SPAS/.test(w.name) || w.type === '霰弹枪') return 'shotgun';
         if (/枪|机枪|加特林|巴雷特|马格南|格洛克|沙漠之鹰|AK|M16|M4|MP5|AUG|FAL|贝雷塔|乌兹|汤普森|加兰德|SKS/i.test(w.name) ||
@@ -441,11 +441,38 @@
         return 'melee';
       }
 
+      // 仅对引擎校验并冻结过的武器按需编译。未上场的武器不额外分配规格表。
+      const validatedWeapons=new WeakMap();
+      function weaponProfile(w) {
+        const cached=validatedWeapons.get(w);
+        if (cached) return cached;
+        const schema={
+          maxAmmo:ammoCapacity(w.ammo), profile:Object.freeze(attackProfile(w.attacks)),
+          malfunction:empty(w.malfunction) ? null : Number(w.malfunction),
+          misfires:/左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(w.name) || w.ammo === '独立装弹',
+          kind:weaponKind(w)
+        };
+        if (cached===null) validatedWeapons.set(w,schema);
+        return schema;
+      }
+
       function damageProfile(unit,distance) {
-        const spec=damageSpec(unit.weapon,distance);
-        const evaluator=damage(spec.expr,unit.db);
+        const {weapon,db}=unit;
+        const schema=validatedWeapons.get(weapon);
+        const tier=distance==='near' ? 'near' : distance==='mid' ? 'mid' : 'far';
+        const cached=schema?.[tier];
+        if (cached && cached.db===db) return cached.data;
+        const spec=damageSpec(weapon,distance);
+        const evaluator=damage(spec.expr,db);
         if (!evaluator) throw new Error(`${unit.name} 的伤害表达式无效`);
-        return {spec,evaluator};
+        // 每档只保留最近一个伤害加值。旧战局持有独立的规格引用，不会被后续换装改写。
+        const data={spec,evaluator};
+        if (schema && typeof db==='string' && db.length<=32) {
+          Object.freeze(spec);
+          Object.freeze(evaluator);
+          schema[tier]={db,data};
+        }
+        return data;
       }
 
       // 只编译一次武器与属性。每次推演从设定的入场状态开始，不写入原阵容。
@@ -453,14 +480,12 @@
         const opts = readRules(rules);
         const hpScale = opts.pulpHp ? 2 : 1;
         const profiles = units.map((unit, i) => {
-          const w = unit.weapon;
-          const {spec,evaluator} = damageProfile(unit,distance);
-          const misfires = /左轮|双管|栓式|栓动|单管|马提尼|春田|遂发|燧发|气动|恩菲尔德|弓|弩/.test(w.name) || w.ammo === '独立装弹';
+          const {maxAmmo,profile,malfunction,misfires,kind}=weaponProfile(unit.weapon);
+          const {spec,evaluator}=damageProfile(unit,distance);
           return {
             ...unit, maxHp:unit.maxHp * hpScale, startHp:(unit.startHp ?? unit.maxHp) * hpScale,
-            slot:i, id:`u_${i + 1}`, maxAmmo:ammoCapacity(w.ammo),
-            profile:attackProfile(w.attacks), malfunction:empty(w.malfunction) ? null : Number(w.malfunction),
-            misfires, kind:weaponKind(w, unit.special), spec, evaluator
+            slot:i, id:`u_${i + 1}`, maxAmmo, profile, malfunction, misfires,
+            kind:unit.special==='cultist' ? 'magic' : kind, spec, evaluator
           };
         });
         return { profiles, tactics:{...tactics}, distance, rules:opts };
@@ -864,7 +889,6 @@
       }
 
       // 只复用本引擎校验后冻结的扁平副本。外部传入的对象即使已冻结也须检查。
-      const validatedWeapons=new WeakSet();
       function readWeapon(input) {
         if (validatedWeapons.has(input)) return input;
         if (!record(input)) throw new Error('武器名称无效');
@@ -885,10 +909,12 @@
         if (!damage(near.expr) || (near.isRangedTier && ['mid','far'].some(dist=>!damage(damageSpec(w,dist).expr)))) {
           throw new Error(`武器「${w.name}」伤害无效，示例 1D6+DB、4D6/2D6/1D6`);
         }
-        validatedWeapons.add(w);
+        validatedWeapons.set(w,null);
         return Object.freeze(w);
       }
 
+      // 重复编队只重新验证变化的伤害加值，最多保留一支满编队伍的短文本。
+      const validBonuses=new Set();
       function readUnit(u, i) {
         const error = reason => new Error(`第 ${i + 1} 个单位${reason}`);
         if (!record(u) || !text(u.name, 40) || !text(u.icon, 32)) throw error('名称或头像无效');
@@ -896,12 +922,17 @@
         if (!integer(u.maxHp,1,9999) || !(u.maxSan === null || integer(u.maxSan,0,99)) ||
             !integer(u.armor,0,999) || !integer(u.dex,1,999) || !integer(u.skill,1,99)) throw error('属性超出范围');
         if (u.startHp !== undefined && !integer(u.startHp,1,u.maxHp)) throw error('入场生命超出范围');
-        if (!text(u.db,32) || !dice(u.db)) throw error('伤害加值无效，示例 0、-1、+1D4');
+        const db=u.db;
+        if (!validBonuses.has(db)) {
+          if (!text(db,32) || !dice(db)) throw error('伤害加值无效，示例 0、-1、+1D4');
+          if (validBonuses.size>=MAX_UNITS) validBonuses.clear();
+          validBonuses.add(db);
+        }
         return {
           name:u.name.trim(), icon:u.icon, team:u.team, special:u.special, maxHp:u.maxHp, maxSan:u.maxSan,
           ...(reserveKeys.has(u.cardId) ? {cardId:u.cardId} : {}),
           ...(u.startHp !== undefined ? {startHp:u.startHp} : {}),
-          armor:u.armor, dex:u.dex, skill:u.skill, db:u.db, weapon:readWeapon(u.weapon)
+          armor:u.armor, dex:u.dex, skill:u.skill, db, weapon:readWeapon(u.weapon)
         };
       }
 

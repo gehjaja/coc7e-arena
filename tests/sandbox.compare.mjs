@@ -1,7 +1,7 @@
 // Compare a local copy of the 104-card release against this checkout.
 // Run outside the timing benchmark so replay/import work cannot skew the measurements.
 import assert from 'node:assert/strict';
-import {sandboxBuild} from './sandbox-build.mjs';
+import {sandboxBuild,smallQuay} from './sandbox-build.mjs';
 
 const file=process.argv[2];
 if (!file) throw Error('Usage: node tests/sandbox.compare.mjs PATH_TO_OLD_INDEX_HTML');
@@ -95,4 +95,11 @@ for (let i=0;i<384;i++) {
   compare(layout,true);
 }
 assert.equal(used.size,presets.length);
+// Verify the exact 1v1 and 2v2 seeds used by sandbox.alloc.mjs without profiling enabled.
+for (const side of [1,2]) {
+  const layout=smallQuay(before,side);
+  assert.equal(layout.units.length,2*side);
+  assert.deepEqual(smallQuay(after,side),layout);
+  for (let i=0;i<1400;i++) compare({...layout,seed:1928+i});
+}
 console.log({games,steps,orders,previews,saves,cards:used.size});
