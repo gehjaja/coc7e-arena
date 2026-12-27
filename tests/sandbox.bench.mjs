@@ -1,23 +1,12 @@
 // Run with Node 18+ from the repository. Optional arguments are paths to trusted local HTML builds.
 // Alternate which build runs first, then check each sample for identical events outside the timed block.
-import {readFileSync} from 'node:fs';
-import {compileFunction} from 'node:vm';
+import {sandboxBuild} from './sandbox-build.mjs';
 import {performance} from 'node:perf_hooks';
 import assert from 'node:assert/strict';
 
-function engine(path) {
-  const html=readFileSync(path,'utf8');
-  const source=id=>html.split(`<script id="${id}">`)[1].split('</script>')[0];
-  const {Arena,Sandbox}=compileFunction(source('arena-engine')+'\n'+source('sandbox-engine')+
-    '\nreturn {Arena,Sandbox}')();
-  const weapons=JSON.parse(html.match(/const DRIVE_NATIVE_WEAPONS = (\[.*?\]);/s)[1]);
-  const presets=Arena.presets(weapons);
-  return {game:Sandbox.build(presets),presets};
-}
-
 const paths=process.argv.slice(2);
 if (!paths.length) paths.push(new URL('../index.html',import.meta.url));
-const builds=paths.map(engine);
+const builds=paths.map(path=>sandboxBuild(path));
 const {game,presets}=builds[0];
 function fullTeam(keys) {
   const units=Array.from({length:40},(_,i)=>({

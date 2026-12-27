@@ -1,15 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
+import {loadRules, weapons as native} from './game-source.mjs';
 
-const html = readFileSync(new URL('../index.html',import.meta.url),'utf8');
-const script = id=>html.split(`<script id="${id}">`)[1]?.split('</script>')[0] || '';
-const {Arena,Replay,Expedition} = runInNewContext([
-  script('arena-engine'),script('replay-engine'),script('expedition-engine'),
-  '({Arena,Replay,Expedition:typeof Expedition==="undefined" ? null : Expedition})'
-].join('\n'));
-const native = JSON.parse(html.match(/const DRIVE_NATIVE_WEAPONS = (\[.*?\]);/s)[1]);
+const {Arena,Replay,Expedition} = loadRules();
 const copy = data=>JSON.parse(JSON.stringify(data));
 const E = Expedition?.build(Arena.presets(native));
 const fight = (run,road=0,tactic='weakest')=>E.act(run,{type:'fight',road,tactic});

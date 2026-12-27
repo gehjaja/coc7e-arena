@@ -1,13 +1,9 @@
 import {readFileSync} from 'node:fs';
-import {runInNewContext} from 'node:vm';
+import {loadRules, weapons} from './game-source.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const html = readFileSync(new URL('../index.html',import.meta.url),'utf8');
-const source = id=>html.split(`<script id="${id}">`)[1]?.split('</script>')[0] || '';
-const {Arena,Sandbox} = runInNewContext(source('arena-engine')+'\n'+source('sandbox-engine')+
-  '\n({Arena,Sandbox:typeof Sandbox==="undefined" ? null : Sandbox})');
-const weapons = JSON.parse(html.match(/const DRIVE_NATIVE_WEAPONS = (\[.*?\]);/s)[1]);
+const {Arena,Sandbox} = loadRules();
 const presets = Arena.presets(weapons);
 const S = Sandbox?.build(presets);
 const copy = obj=>JSON.parse(JSON.stringify(obj));
@@ -44,6 +40,13 @@ test('15 by 9 coordinates, scenarios and paths have strict bounds',()=>{
   }
   assert.throws(()=>S.make('bad',1));
   assert.throws(()=>S.make('empty',2**32));
+});
+
+test('every pair of board cells uses the same diagonal distance, including edges',()=>{
+  for (let a=0;a<135;a++) for (let b=0;b<135;b++) {
+    const expected=Math.max(Math.abs(a%15-b%15),Math.abs(Math.floor(a/15)-Math.floor(b/15)));
+    assert.equal(S.distance(S.coord(a),S.coord(b)),expected);
+  }
 });
 
 test('deployment and terrain edits leave prior layouts intact and forbid overlaps',()=>{
@@ -119,6 +122,38 @@ test('movement goes around solid walls and other fighters before melee, and uses
     assert.equal(hit.band,range);
     assert.equal(hit.amount,amount);
   }
+});
+
+test('path search compares the whole nearest layer, preserving cover and direction ties',()=>{
+  const base=setup({stance:'advance',stride:4,range:1});
+  for (const [cover,destination] of [[[],'D5'],[['D4'],'D4'],[['D4','D6'],'D6']]) {
+    const run=S.start({...base,cover});
+    assert.deepEqual(copy(run.next().path),['A5','B5','C5',destination]);
+  }
+  // A beacon, an explicit destination or a kiting step can outrank the nearest firing tile.
+  const claim=S.start({...base,mode:'control',cover:['D4']});
+  assert.deepEqual(copy(claim.next().path),['A5','B5','C5','D5','E6']);
+  const command=S.start(setup({cell:'B5',stance:'rush',stride:4,range:1}));
+  command.issue({slot:0,type:'move',cell:'M1'});
+  assert.deepEqual(copy(command.next().path),['B5','C5','D5','E6','F6']);
+  const kite=S.start(setup({cell:'E5',stance:'kite',stride:1,range:7},{cell:'G5'}));
+  assert.deepEqual(copy(kite.next().path),['E5','D5']);
+});
+
+test('preview respects consecutive changes to terrain and occupancy, even with a reused layout',()=>{
+  const map=setup({range:4,stride:2});
+  const open=copy(S.preview(map,0));
+  assert.ok(open.walk.includes('C5') && open.fire.includes('D5'));
+  map.walls.push('B5');
+  const blocked=copy(S.preview(map,0));
+  assert.ok(!blocked.walk.includes('C5') && !blocked.fire.includes('D5'));
+  map.walls[0]='B6';
+  assert.ok(S.preview(map,0).fire.includes('D5'));
+  map.walls.length=0;
+  map.units[1].cell='B5';
+  assert.ok(!S.preview(map,0).walk.includes('B5'));
+  map.units[1].alive=false;
+  assert.deepEqual(copy(S.preview(map,0)),open);
 });
 
 test('occupying three beacons earns points once per round and can end combat without a kill',()=>{
