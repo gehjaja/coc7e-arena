@@ -5,15 +5,16 @@ import {Arena, Replay, cards, game, weapons} from './card-engine.mjs';
 
 const copy = obj => JSON.parse(JSON.stringify(obj));
 const first = ['shoal','colliery','canopy','masque'];
-const additions = ['floe','dunes','rail','market','tower','eclipse'];
-const themes = [...first,...additions];
+const second = ['floe','dunes','rail','market','tower','eclipse'];
+const additions = ['barrage','rift'];
+const themes = [...first,...second,...additions];
 
 test('every reserve can be deployed by key with a unique name and portrait',()=>{
   const unique = field => new Set(cards.map(p=>p[field])).size;
-  assert.equal(cards.length,104);
+  assert.equal(cards.length,122);
   for (const key of ['key','name','icon']) assert.equal(unique(key),cards.length,key);
-  assert.equal(cards.filter(p=>p.group==='human').length,52);
-  assert.equal(cards.filter(p=>p.group==='mythos').length,52);
+  assert.equal(cards.filter(p=>p.group==='human').length,61);
+  assert.equal(cards.filter(p=>p.group==='mythos').length,61);
   for (const card of cards) {
     const unit=game.edit(game.make('empty',0),{type:'add',key:card.key,team:'blue',cell:'G5'}).units[0];
     assert.equal(unit.name, card.name);
@@ -27,16 +28,34 @@ test('every reserve can be deployed by key with a unique name and portrait',()=>
   }
 });
 
-test('the latest six packs have 54 distinct loadouts and preserve the first expansion',()=>{
+test('two new packs are distinguishable from the first ten and do not reuse attack names',()=>{
   assert.deepEqual(copy(Arena.packs.map(p=>p.id)),themes);
   assert.deepEqual(copy(Arena.packs.filter(p=>p.fresh).map(p=>p.id)),additions);
-  const recent=cards.filter(p=>additions.includes(p.pack));
-  assert.equal(recent.length,54);
-  assert.equal(new Set(recent.map(p=>p.weapon.name)).size,54);
+  const recent=cards.filter(p=>second.includes(p.pack) || additions.includes(p.pack));
+  assert.equal(recent.length,72);
+  assert.equal(new Set(recent.map(p=>p.weapon.name)).size,72);
   for (const card of recent) {
     const original=cards.find(c=>first.includes(c.pack) && c.weapon.name===card.weapon.name);
     assert.equal(original,undefined,card.name);
   }
+});
+
+test('modern reinforcements carry the actual built-in weapons and the monsters use independent attacks',()=>{
+  const ids=['naval','mortar','saw','grenadier','field_gun','rocketeer','sapper','breacher','marksman'];
+  const expected = ['5英寸舰载炮(稳定)','81mm迫击炮','FN 米尼米(5.56mm)，弹夹/弹带','M79 40mm 榴弹发射器',
+    '75mm野战火炮','M72 式单发轻型反坦克炮','塑胶炸弹(C4) 100克','12 号 SPAS (折叠式枪托)','FN FAL'];
+  for (const [i,id] of ids.entries()) {
+    const unit=cards.find(c=>c.key===id);
+    assert.equal(unit?.group,'human',id);
+    assert.equal(unit.weapon.name,expected[i]);
+    assert.equal(unit.weapon,weapons.find(w=>w.name===expected[i]));
+    assert.match(unit.weapon.era,/现代/);
+  }
+  const monsters=cards.filter(c=>additions.includes(c.pack) && c.group==='mythos');
+  assert.deepEqual(copy(monsters.map(u=>u.name)),['古老者','飞天水螅','伊斯人','星之彩','夜魇','古革巨人','冷原蛛','月兽','夏塔克鸟']);
+  assert.equal(new Set(monsters.map(m=>m.weapon.name)).size,9);
+  assert.deepEqual(copy(monsters.map(m=>m.english)),['Elder Thing','Flying Polyp','Great Race of Yith',
+    'Colour Out of Space','Nightgaunt','Gug','Spider of Leng','Moon-Beast','Shantak']);
 });
 
 test('a selected armory overrides exact matches, with independent native fallbacks',()=>{
@@ -135,4 +154,25 @@ test('the 18v18 example still deploys the first 36 reserves and restores a compl
   assert.equal(retry.finish(),'blue');
   assert.equal(retry.battle.round,6);
   assert.deepEqual(copy(retry.battle.score),{red:5,blue:6});
+});
+
+test('the two new sandbox scenarios can both turn on a single decision at seed 1928',()=>{
+  const play=(id,blue,focus)=>{
+    const layout=game.make(id,1928);
+    if(blue) layout.tactics.blue=blue;
+    const run=game.start(layout);
+    if(focus) {
+      const slot=layout.units.findIndex(m=>m.cardId==='rocketeer');
+      const target=layout.units.findIndex(m=>m.cardId==='gug');
+      assert.deepEqual([layout.units[slot].cell,layout.units[target].cell],['B8','K5']);
+      run.issue({slot,type:'focus',target});
+    }
+    run.finish();
+    const {winner,round,score,units}=run.battle;
+    return [winner,round,score.red,score.blue,copy(units.filter(u=>u.alive).map(u=>u.name))];
+  };
+  assert.deepEqual(play('barrage'),['red',5,0,0,['舰炮支援组','迫击炮组']]);
+  assert.deepEqual(play('barrage','lightest'),['blue',6,0,0,['飞天水螅','伊斯人','夜魇']]);
+  assert.deepEqual(play('rift').slice(0,4),['blue',5,1,7]);
+  assert.deepEqual(play('rift',null,true),['red',5,1,4,['野战炮组','反坦克手']]);
 });

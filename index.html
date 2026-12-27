@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="CoC 7e 电子斗蛐蛐模拟器，内置 104 张预置卡和 104 件武器。自由组队、分析胜率、重放战局，或在 15×9 沙盒里布阵、下令，随时切换图形与纯文字。" />
+  <meta name="description" content="CoC 7e 电子斗蛐蛐模拟器，内置 122 张预置卡和 104 件武器。带上坦克无尽守港，或在 15×9 沙盒里布阵、下令，随时切换图形与纯文字。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23060908'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23e2bf82' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f5b038'/%3E%3C/svg%3E" />
   <title>CoC 7e 电子斗蛐蛐模拟器 // MISKATONIC TACTICAL ARENA</title>
   <style>
@@ -154,12 +154,12 @@
     #viewStatus .tools { margin-top: 10px; }
   </style>
   <script id="view-loader">
-    // 文件名只来自两个固定入口。两项并行下载，失败时只重试缺少的文件。
+    // 文件名只来自游戏的固定入口。两项并行下载，失败时只重试缺少的文件。
     const sandboxRoute = () => location.hash === '#sandbox' ? 'graph' : location.hash === '#sandbox-text' ? 'text' : null;
     const loadView = (() => {
       const files = new Map();
       function load(name, css) {
-        const url = 'assets/' + name + (css ? '.css' : '.js') + '?v=2';
+        const url = 'assets/' + name + (css ? '.css' : '.js') + '?v=3';
         if (files.has(url)) return files.get(url);
         const node = document.createElement(css ? 'link' : 'script');
         if (css) {
@@ -183,7 +183,7 @@
     const entry = sandboxRoute() ? 'sandbox' : 'arena';
     const entryReady = loadView(entry);
   </script>
-  <script src="assets/cards.js?v=104"></script>
+  <script src="assets/cards.js?v=122"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -1039,7 +1039,7 @@
 
       return { check, dice, damage, damageSpec, ammoCapacity, attackProfile, prepare, prepareDistances, readyUnits, createBattle, priorityTargets, afterArmor, MAX_ROUNDS,
         readWeapon, readUnit, readSetup, readRules, hasCustomRules, DEFAULT_RULES, packs, presets, analysis, MAX_UNITS, TACTICS, DISTANCES,
-        timeEntropyUint32, timeRandom, timeSeed };
+        timeEntropyUint32, timeRandom, timeSeed, seededRandom };
     })();
   </script>
 
@@ -1443,8 +1443,10 @@
           if (!keywords.has(p)) {
             const w=p.weapon, profile=Arena.attackProfile(w.attacks);
             const multi=profile.shots>1 && Arena.ammoCapacity(w.ammo)!==1;
-            keywords.set(p,normalize([p.name,cardTitle(p),w.name,w.type,w.skill,w.damage,
-              packNames.get(p.pack) ?? '经典阵容',w.impale==='√'?'贯穿':'',
+            keywords.set(p,normalize([p.name,p.english,cardTitle(p),w.name,w.type,w.skill,w.damage,
+              packNames.get(p.pack) ?? '经典阵容', w.era,
+              p.group==='human' && (['barrage','rift'].includes(p.pack) || ['机枪','炮术','重武器','爆破'].includes(w.skill)) ? '重火力' : '',
+              w.impale==='√'?'贯穿':'',
               w.range==='接触'?'近战':'远程',p.special==='cultist'?'法术':'',
               profile.auto?'全自动':'',multi?'连击':''].join(' ')));
           }
@@ -1515,7 +1517,8 @@
           arena?.suspend();
           if (showSandbox) return showSandbox(view);
         } else if (arena) {
-          els.btnSandbox.focus({preventScroll:true});
+          if (location.hash==='#endless') arena.openEndless();
+          else els.btnSandbox.focus({preventScroll:true});
           return;
         }
         const title = name === 'arena' ? '主战场' : '沙盒';
@@ -1548,8 +1551,10 @@
           }
           if (name === 'arena') {
             arena = arenaModule(Arena).mount({...shared, FALLBACK_WEAPONS, SCENARIOS, scenarioUnits, uniqueName,
-              parseJSON, MAX_FILE_BYTES, portraits, reserveArt, releaseObserver, openSandbox:() => enter('sandbox')});
-            if (ticket > 1) els.btnSandbox.focus({preventScroll:true});
+              parseJSON, MAX_FILE_BYTES, portraits, reserveArt, releaseObserver, openSandbox:() => enter('sandbox'),
+              loadEndless:() => loadView('endless')});
+            if (location.hash==='#endless') arena.openEndless();
+            else if (ticket > 1) els.btnSandbox.focus({preventScroll:true});
           } else {
             showSandbox = sandboxModule(Arena).mount({...shared, getSetup, onClose:() => enter('arena')});
             arena?.suspend();
@@ -1559,9 +1564,10 @@
       }
       window.addEventListener('hashchange', () => {
         const view = sandboxRoute();
+        if (location.hash!=='#endless' && els.expeditionDialog?.open) els.expeditionDialog.close();
         if (view) enter('sandbox', view);
         else if (els.sandboxDialog.open) els.sandboxDialog.close();
-        else if (!arena || !status.hidden) enter('arena');
+        else if (!arena || !status.hidden || location.hash==='#endless') enter('arena');
         else ++request;
       });
       const view = sandboxRoute();

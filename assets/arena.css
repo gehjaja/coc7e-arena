@@ -1016,6 +1016,12 @@ footer { padding: 11px 0 18px; justify-content: space-between; gap: 14px; }
   border-color: #536761; font-size: 13px;
 }
 #expeditionDialog .dialog-head { padding: 9px var(--gutter); background: #1a2025; }
+#expModes { background: #151c21; border-bottom: 1px solid var(--xline); padding: 7px var(--gutter); }
+#expModes button { min-height: 32px; padding-inline: clamp(10px,3.5vw,22px); }
+#expModes button[aria-pressed="true"] { color: var(--sea); background: #203739; box-shadow: inset 0 0 0 1px #416665; }
+#expEndless span { vertical-align: -.06em; font: bold 19px/1 var(--serif); }
+#expeditionDialog #expBest { color: var(--sea); font-size: 12px; }
+.game-portals #btnExpedition .voyage-brand small { font: 600 11px/1.5 system-ui, sans-serif; letter-spacing: .17em; }
 #expTitle, .voyage-between, .voyage-bottom, #expImport, .crew-heading,
 .road-title, .road-line, .exp-member, .exp-survivor, .exp-seed-field { display: flex; align-items: center; gap: 10px; }
 #expTitle { color: var(--sea); font-size: 16px; outline: none; white-space: nowrap; }
@@ -1131,6 +1137,10 @@ footer { padding: 11px 0 18px; justify-content: space-between; gap: 14px; }
 .exp-traits b { font: 500 12px var(--mono); color: #f0ece3; }
 .exp-treatment { font-size: 12px; color: #b6c0c2; }
 .exp-treatment strong { color: var(--sea); }
+#expLoadout summary { cursor: pointer; }
+#expLoadout summary::marker { color: var(--sea-dim); }
+#expLoadout > div { background: #0e1319; margin-top: 6px; padding: 6px 9px; border-radius: 4px; line-height: 1.7; }
+#expIntelJump { display: none; }
 .exp-purchases, .exp-offers { display: grid; gap: 6px; margin-top: 7px; grid-template-columns: repeat(3,minmax(0,1fr)); }
 .exp-purchases .btn { min-height: 34px; padding: 6px; gap: 5px; font-size: 12px; }
 .exp-purchases .btn span { color: var(--gold); margin-left: 2px; gap: 2px; }
@@ -1186,7 +1196,8 @@ summary.intel-row { cursor: pointer; list-style: none; border-radius: 3px; }
 .diary-entry .lost { color: var(--red-team); }
 .diary-entry:hover { border-color: var(--sea-dim); }
 
-/* 战斗播放、沿途战绩 */
+/* 战斗播放、沿途战绩。播放时用单色遮罩，避免每次受击都合成背景模糊层。 */
+#expeditionDialog:has(#expLive)::backdrop { backdrop-filter: none; background: #05090eea; }
 .live-caption { gap: 5px; align-items: stretch; }
 .live-caption h3 { font-size: 23px; }
 #expCounter { font: 13px var(--mono); padding: 3px 8px; background-color: #0a1416bb; border-radius: 3px; }
@@ -1316,6 +1327,7 @@ summary.intel-row { cursor: pointer; list-style: none; border-radius: 3px; }
   .voyage-brand strong { font-size: 18px; }
   .voyage-brand small { font-size: 8px; }
   .exp-columns { grid-template-columns: minmax(0,1fr); padding-block: 12px; }
+  #expIntelJump { display: flex; min-height: 38px; color: var(--sea); }
   .exp-options { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .road-choice { padding: 10px; }
   .road-line { gap: 8px; }
@@ -1409,6 +1421,7 @@ summary.intel-row { cursor: pointer; list-style: none; border-radius: 3px; }
   .live-caption h3 { margin-block: 0; font-size: 18px; }
   #expPlays { min-height: 126px; margin-bottom: 10px; padding: 6px 10px; }
   #expPlays > div { display: grid; grid-template-columns: 18px minmax(0,1fr); align-items: start; gap: 0 6px; }
+  #expPlays .exp-ready { display: block; }
   #expPlays small { grid-column: 2; }
   #expPlays b { margin-top: 3px; }
   #expSpeed { min-width: 38px; }
@@ -1427,6 +1440,10 @@ summary.intel-row { cursor: pointer; list-style: none; border-radius: 3px; }
   .voyage-cta { gap: 5px; font-size: 12px; padding: 6px; }
   .voyage-cta .ic { width: 14px; height: 14px; }
   #expCamp .voyage-bottom label { display: none; }
+  #expCamp .voyage-bottom { flex-wrap: nowrap; }
+  #expTactic { min-width: 0; flex-shrink: 1; font-size: 12px; }
+  #expIntelJump { padding-inline: 7px; flex: none; }
+  #expFight { flex: none; }
   .exp-member-copy strong { font-size: 12px; }
   .exp-member-copy .voyage-between { flex-wrap: wrap; }
   #expeditionDialog .exp-member-copy small { font-size: 11px; }

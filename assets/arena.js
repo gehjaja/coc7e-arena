@@ -214,14 +214,37 @@ function arenaModule(Arena) {
         {name:'临海栈道', scene:0, distance:'far', foes:['oracle','byakhee','cultist'], tactic:'deadliest', reward:0}
       ]}
     ];
+    // 剧情和无尽共用整备规则与第一轮选敌预览。
+    function improve(unit,type) {
+      const m = {...unit};
+      if (type==='medic' && m.hp<m.maxHp) m.hp = Math.min(m.hp+6,m.maxHp);
+      else if (type==='armor' && m.plates<2) { m.plates++; m.armor+=2; }
+      else if (type==='train' && m.training<2 && m.skill<95) { m.training++; m.skill=Math.min(m.skill+10,95); }
+      else throw new Error('已达到整备上限');
+      return m;
+    }
+    function forecast(setup) {
+      const units = Arena.readyUnits(Arena.prepare(setup));
+      const targets = team=>Arena.priorityTargets(units.filter(u=>u.team!==team),setup.tactics[team]).map(u=>u.name);
+      return {red:targets('red'),blue:targets('blue')};
+    }
     function build(presets) {
       const units = new Map(presets.map(p=>[p.key,p]));
       units.set('oracle',{
         name:'潮冠祭主',icon:'SVG:ORACLE',maxHp:58,maxSan:null,armor:3,dex:61,skill:65,db:'0',special:'none',
         weapon:{name:'潮汐之握',damage:'2D6+3+眩晕',attacks:'1(2)',type:'法术'}
       });
+      // 保留旧职业的招募次序和档案代号。主题卡 scout 与老版调查员同名，分开标识。
+      const registry = new Map(Object.entries(jobs));
+      const originalKeys = new Set(Object.values(jobs).map(([key])=>key));
+      const reserves = [];
+      for (const {group,key,name} of presets) if (group==='human' && !originalKeys.has(key)) {
+        const id = key==='tank_120mm' ? key : 'card_'+key;
+        registry.set(id,[key,key==='tank_120mm' ? '120mm 坦克' : name]);
+        reserves.push(id);
+      }
       const recruit = id=>{
-        const [key,name] = jobs[id];
+        const [key,name] = registry.get(id);
         const unit = Arena.readUnit({...units.get(key),team:'red',name},0);
         return {...unit,id,hp:unit.maxHp,plates:0,training:0};
       };
@@ -250,9 +273,12 @@ function arenaModule(Arena) {
       }
       function recruits(run) {
         const hired = new Set([...run.party,...run.fallen].map(m=>m.id));
-        const roster = Object.keys(jobs);
-        const offset = (run.seed+run.chapter*3)%roster.length;
-        return roster.slice(offset).concat(roster.slice(0,offset)).filter(id=>!hired.has(id)).slice(0,2).map(recruit);
+        function offers(pool,step) {
+          if (!pool.length) return [];
+          const offset = (run.seed+run.chapter*step)%pool.length;
+          return pool.slice(offset).concat(pool.slice(0,offset)).filter(id=>!hired.has(id)).slice(0,2);
+        }
+        return [...offers(Object.keys(jobs),3),...offers(reserves,13)].map(recruit);
       }
       function plan(run,road,tactic) {
         if (run.stage!=='camp' || (road!==0 && road!==1) || typeof tactic!=='string' || !Object.hasOwn(Arena.TACTICS,tactic))
@@ -271,9 +297,7 @@ function arenaModule(Arena) {
       }
       function priorities(run) {
         const setup = encounter(run,run.plan.road,run.plan.tactic);
-        const units = Arena.readyUnits(Arena.prepare(setup));
-        const targets = team=>Arena.priorityTargets(units.filter(u=>u.team!==team),setup.tactics[team]).map(u=>u.name);
-        return {red:targets('red'),blue:targets('blue')};
+        return forecast(setup);
       }
       function purchase(run,type,id) {
         const cost = costs[type];
@@ -286,11 +310,7 @@ function arenaModule(Arena) {
         } else {
           const i = party.findIndex(m=>m.id===id);
           if (i<0) throw new Error('队员不在队伍中');
-          const m = party[i] = {...party[i]};
-          if (type==='medic' && m.hp<m.maxHp) m.hp = Math.min(m.hp+6,m.maxHp);
-          else if (type==='armor' && m.plates<2) { m.plates++; m.armor+=2; }
-          else if (type==='train' && m.training<2 && m.skill<95) { m.training++; m.skill=Math.min(m.skill+10,95); }
-          else throw new Error('已达到整备上限');
+          party[i] = improve(party[i],type);
         }
         return {...run,party,supply:run.supply-cost,actions:[...run.actions,{type,id}]};
       }
@@ -379,7 +399,7 @@ function arenaModule(Arena) {
       }
       return {start,plan,priorities,act,read,pack,report,roads,recruits,undo,canUndo,crews:squads,chapters,costs};
     }
-    return {build};
+    return {build,improve,forecast,costs};
   })();
 
   function mount({
@@ -387,7 +407,7 @@ function arenaModule(Arena) {
     randomSeed, diceModLabel, activeRuleTags, message, writeText, grades, actions,
     motion, setSound, ensureAudio, releaseAudio, playSfx, readFile, download,
     portraitArt, packNames, addPackOptions, cardTitle, paintCards, cardFilter,
-    openSandbox, FALLBACK_WEAPONS, SCENARIOS, scenarioUnits, uniqueName,
+    openSandbox, loadEndless, FALLBACK_WEAPONS, SCENARIOS, scenarioUnits, uniqueName,
     parseJSON, MAX_FILE_BYTES, portraits, reserveArt, releaseObserver
   }) {
     const DRIVE_FILE_ID = '1WmUdPSTrErJIJCjDcnvq_BE-v1evJe6e';
@@ -1454,7 +1474,7 @@ function arenaModule(Arena) {
       els.btnAnalysis.disabled = locked || !ready;
       els.btnClearArena.disabled = locked || !state.roster.length;
       els.btnExpedition.disabled = locked;
-      els.btnExpedition.title = locked ? '先重置或结算当前战斗，再进入远征' : '雾港远征 · 四场连续作战';
+      els.btnExpedition.title = locked ? '先重置或结算当前战斗，再进入远征' : '雾港远征 · 四站剧情与无尽守港';
       const activeRules = activeRuleTags(state.rules);
       els.optionsBadge.textContent = String(activeRules.length);
       els.optionsBadge.hidden = !activeRules.length;
@@ -2661,15 +2681,21 @@ function arenaModule(Arena) {
 
     /* 雾港远征独立运行，只有主动载入单场回放才交给主战场。 */
     function initExpedition() {
-      const game = Expedition.build(Arena.presets(DRIVE_NATIVE_WEAPONS));
-      const key = 'coc7e-arena.expedition.v1';
+      const presets = Arena.presets(DRIVE_NATIVE_WEAPONS);
+      const story = Expedition.build(presets);
+      const storyKey = 'coc7e-arena.expedition.v1', endlessKey = 'coc7e-arena.endless.v1';
+      const bestKey = 'coc7e-arena.endless.best.v1';
+      const memory = new Map();
+      let game = story, key = storyKey, endless = false, defense, kit;
+      let best = 0, exchange = null, rewardChoice = null, draftSeed;
       const dialog = els.expeditionDialog;
       const find = id=>document.getElementById(id);
-      const art = (unit,extra='')=>`<span class="portrait ${extra}" title="${escapeHtml(unit.name)}">${portraitArt(unit.icon)}</span>`;
+      const art = (unit,extra='')=>`<span class="portrait ${extra}" title="${escapeHtml(unit.name)}">${endless?kit.portrait(unit):portraitArt(unit.icon)}</span>`;
       const pad = n=>String(n).padStart(2,'0');
       const squad = id=>game.crews.find(c=>c.id===id);
       const stageName = s=>({won:'灯塔重燃',lost:'远征受挫',result:'战后休整',camp:'准备出发'})[s.stage];
-      const brief = s=>`${squad(s.crew).name} · 第 ${s.chapter+1}/4 站 · ${stageName(s)}`;
+      const brief = (s,infinite=endless)=>infinite ? kit.brief(s) :
+        `${story.crews.find(c=>c.id===s.crew).name} · 第 ${s.chapter+1}/4 站 · ${stageName(s)}`;
       const toast = (content='',error=false)=>{
         message(els.expNotice,content,error);
         if (content) dialog.scrollTop = 0;
@@ -2678,18 +2704,33 @@ function arenaModule(Arena) {
       let selected = 'watch', member = null;
       let show = null, speed = 1;
       const storageError = '浏览器存储不可用，进度仅在本页保留。请导出远征档案。';
+      function bestScore() {
+        try {
+          const value = Number(localStorage.getItem(bestKey));
+          if (Number.isSafeInteger(value) && value>0) return value;
+        } catch {}
+        return 0;
+      }
       function badge() {
-        els.expTagline.textContent = run ? brief(run) : '带领小队穿过四场战斗，在破晓前点亮灯塔。';
+        dialog.classList.toggle('is-endless',endless);
+        els.expStory.setAttribute('aria-pressed',String(!endless));
+        els.expEndless.setAttribute('aria-pressed',String(endless));
+        els.expStoryHelp.hidden = endless;
+        els.expEndlessHelp.hidden = !endless;
+        els.expBest.textContent = endless ? `最佳 ${best} 波` : '独立存档';
+        els.expTagline.textContent = run ? brief(run) : '四站点亮灯塔，或带上坦克无尽守港。';
         els.expLabel.textContent = !run ? '选择小队' : run.stage==='won' || (run.stage==='lost' && run.rallied) ? '查看战绩' : '继续远征';
         els.expStorage.textContent = storageNote;
         els.expStorage.hidden = !storageNote;
       }
       function restore() {
+        run = null;
         let file;
         try { file = localStorage.getItem(key); }
         catch { storageNote=storageError; return; }
         try {
           run = file ? game.read(JSON.parse(file)) : null;
+          if (endless && run) best = Math.max(best,run.totals.wins);
           storageNote = '';
         } catch {
           storageNote = '本机远征存档损坏或版本不兼容。可导入备份，开始新远征将替换旧档。';
@@ -2698,13 +2739,64 @@ function arenaModule(Arena) {
       function persist(next) {
         revision++;
         run = next;
+        exchange = rewardChoice = null;
+        if (endless) best = Math.max(best,run.totals.wins);
         try {
           localStorage.setItem(key,JSON.stringify(game.pack(run)));
+          if (endless && best>bestScore()) localStorage.setItem(bestKey,String(best));
           storageNote = '';
         } catch { storageNote=storageError; }
         badge();
       }
+      // 只在主动切换、直达或导入无尽档案时加载这套规则。
+      async function ensureEndless() {
+        if (defense) return;
+        if (!await loadEndless()) throw new Error('无尽资源加载失败，请检查网络后重试');
+        if (defense) return;
+        const mode = endlessModule(Arena,Replay,Expedition);
+        defense = mode.build(presets);
+        kit = mode.createView(defense,{art,icon,heading,firepower,escapeHtml,download,portraitArt});
+      }
+      function route(want) {
+        if (want===(location.hash==='#endless')) return;
+        try { history.replaceState(history.state,'',location.pathname+location.search+(want?'#endless':'')); }
+        catch { /* 嵌入页可能禁用地址栏更新，保留当前对局。 */ }
+      }
+      function setMode(want) {
+        if (want!==endless) {
+          // 禁用了浏览器存储时，仍可在本页来回切换。
+          memory.set(key,{run,storageNote});
+          endless = want;
+          key = endless ? endlessKey : storyKey;
+          game = endless ? defense : story;
+          if (endless) best = Math.max(best,bestScore());
+          if (memory.has(key)) {
+            ({run,storageNote}=memory.get(key));
+            memory.delete(key);
+          } else restore();
+          badge();
+        }
+        route(want);
+      }
+      async function switchMode(want) {
+        const ticket = ++revision;
+        if (want && !defense) {
+          toast('正在载入无尽守港…');
+          try { await ensureEndless(); }
+          catch (error) {
+            if (dialog.open && ticket===revision) toast(error.message,true);
+            return;
+          }
+        }
+        if (!dialog.open || ticket!==revision) return;
+        setMode(want);
+        draft = false;
+        resetChoice();
+        render();
+      }
       function resetChoice() {
+        exchange = rewardChoice = null;
+        if (endless && !run) draftSeed = randomSeed();
         selected = run?.crew ?? game.crews[0].id;
         member = run?.party[0]?.id;
       }
@@ -2715,6 +2807,7 @@ function arenaModule(Arena) {
         </div>`;
       }
       function departure() {
+        if (endless) return kit.departure(draftSeed,selected,!!run);
         return `<section id="expDeparture">
           ${heading('雾港远征','EXPEDITION &nbsp; / &nbsp; 01 — 04','带着伤势和物资穿过四道封锁，在破晓前点亮灯塔。','voyage-opening')}
           <div class="voyage-padded">
@@ -2755,17 +2848,34 @@ function arenaModule(Arena) {
       function journal() {
         if (!run.history.length) return '';
         return `<div class="exp-diary"><strong>${icon('history')} 战局回顾</strong>
-          ${run.history.map(({record,road,chapter,withdrawn},i)=>{
-            const site = game.chapters[chapter].routes[road];
+          ${run.history.map(({record,road,chapter,withdrawn,name},i)=>{
+            const title = endless ? `第 ${chapter+1} 波 · ${name}` : game.chapters[chapter].routes[road].name;
             const won = record.result.winner==='red';
             return `<button class="diary-entry" data-diary="${i}"><span class="${won?'won':'lost'}">${won?'胜':record.result.winner==='draw'?'平':'负'}</span>
-              ${site.name}${withdrawn?'（已重整）':''} ${icon('play')}</button>`;
+              ${title}${withdrawn?'（已重整）':''} ${icon('play')}</button>`;
           }).join('')}
         </div>`;
       }
       function healthBar(hp,max) {
         const ratio = hp*100/max;
         return `<span class="exp-life"><i style="width:${ratio}%" class="${ratio<=35 ? 'critical' : ratio<=65 ? 'hurt' : ''}"></i></span>`;
+      }
+      // 有的武器表标注了爆炸半径，单发骰式另存于 dmg_expr。与实战选同一档。
+      function firepower(weapon,distance) {
+        const {expr,isRangedTier,hasStun,hasBurn} = Arena.damageSpec(weapon,distance);
+        if (!distance && isRangedTier) return escapeHtml(weapon.damage);
+        return escapeHtml(expr+(hasStun?'+眩晕':'')+(hasBurn?'+燃烧':''));
+      }
+      function loadout(m) {
+        const w = m.weapon, distance = game.roads(run)[run.plan.road].distance;
+        const capacity = Arena.ammoCapacity(w.ammo), {auto,cooldown,shots} = Arena.attackProfile(w.attacks);
+        const rate = auto ? '全自动' : cooldown ? `每 ${cooldown+1} 回合 1 次` : `每回合最多 ${Math.min(shots,capacity ?? shots)} 次`;
+        const ammo = capacity==null ? '' : ` · 弹量 ${capacity} 发`;
+        return `<details id="expLoadout">
+          <summary><strong>${m.name}</strong> · ${escapeHtml(w.name)} · ${DIST_META[distance].label} ${firepower(w,distance)}</summary>
+          <div>${rate}${ammo}${w.impale==='√'?' · 可贯穿':''}${m.db!=='0'?' · DB '+m.db:''}<br>
+            原表 ${escapeHtml(w.damage)} · 按单个目标结算</div>
+        </details>`;
       }
       function crewPanel() {
         const m = run.party.find(u=>u.id===member) ?? run.party[0];
@@ -2776,7 +2886,6 @@ function arenaModule(Arena) {
             title="${!allowed ? '已达上限' : enabled ? '消耗 '+costs[type]+' 物资' : '物资不足'}">
             ${icon(symbol)} ${label}<span>${icon('supply')}${costs[type]}</span></button>`;
         };
-        const recruits = game.recruits(run);
         return `<section id="expTeam" class="exp-pane">
           <div class="voyage-between">
             <h3>${squad(run.crew).name} <small>${run.party.length} / 4</small></h3>
@@ -2790,26 +2899,31 @@ function arenaModule(Arena) {
                 <span class="voyage-between"><strong>${u.name}</strong><small>HP ${u.hp} / ${u.maxHp}</small></span>
                 ${healthBar(u.hp,u.maxHp)}
               </span>
-              <span class="exp-traits"><span>护甲 <b>${u.armor}</b></span><span>技能 <b>${u.skill}%</b></span><span>敏捷 <b>${u.dex}</b></span></span>
+              <span class="exp-traits"><span>护甲 <b>${u.armor}</b></span><span>技能 <b>${u.skill}%</b></span><span>敏捷 <b>${u.dex+(run.buff==='haste'?20:0)}</b></span></span>
             </button>`).join('')}
           </div>
           <div class="exp-treatment">
-            <div><strong>${m.name}</strong> · ${escapeHtml(m.weapon.name)} · ${escapeHtml(m.weapon.damage)}</div>
+            ${loadout(m)}
             <div class="exp-purchases">
               ${purchase('medic','aid','治疗 +6',m.hp<m.maxHp)}
               ${purchase('armor','shield','护甲 +2',m.plates<2)}
               ${purchase('train','target','技能 +'+Math.min(10,95-m.skill),m.training<2 && m.skill<95)}
             </div>
           </div>
-          <div class="exp-recruits">
+          ${endless ? kit.market(run,m,exchange) : storyMarket()}
+        </section>`;
+      }
+      function storyMarket() {
+        const {costs} = game;
+        const recruits = game.recruits(run);
+        return `<div class="exp-recruits">
             <div class="voyage-between"><h3>招募增援</h3>
               <small>${run.party.length>=4 ? '小队已满' : !recruits.length ? '暂无增援' : '每人消耗 4 物资'}</small></div>
             ${run.party.length<4 && recruits.length ? `<div class="exp-offers">${recruits.map(u=>`<button data-recruit="${u.id}"
               title="${escapeHtml(u.weapon.name)} · 护甲 ${u.armor} · 敏捷 ${u.dex}"
               ${run.supply<costs.recruit ? 'disabled' : ''}>${art(u)}<span><strong>${u.name}</strong>
               <small>HP ${u.hp} · 技能 ${u.skill}%</small></span>${icon('plus')}</button>`).join('')}</div>` : ''}
-          </div>
-        </section>`;
+          </div>`;
       }
       function openingTargets() {
         const {red,blue} = game.priorities(run);
@@ -2821,13 +2935,18 @@ function arenaModule(Arena) {
       function routePanel() {
         const {road} = run.plan;
         const nodes = game.roads(run), site = nodes[road];
+        function rewardLabel(route) {
+          if (!route.reward) return icon('flag')+' 终战';
+          const gain = endless ? game.payout(run,route) : route.reward;
+          return icon('supply')+(gain?' +'+gain:' 已满');
+        }
         return `<section class="exp-pane exp-roads">
           <div class="voyage-between"><h3>选择路线 <small>${road+1} / 2</small></h3><small>${run.rallied ? '重整已用尽' : '剩余 1 次重整'}</small></div>
           <div class="exp-options" role="group" aria-label="选择路线">
             ${nodes.map((r,i)=>`<button class="road-choice scene-${r.scene}" data-road="${i}" aria-pressed="${i===road}">
               <span class="scene-art"></span>
               <span class="road-title"><i></i><strong>${r.name}</strong><small>${DIST_META[r.distance].label}</small>
-                <b>${r.reward ? icon('supply')+' +'+r.reward : icon('flag')+' 终战'}</b>
+                <b>${rewardLabel(r)}</b>
               </span>
               <span class="road-line"><span class="foe-line">${r.foes.map(u=>art(u)).join('')}</span>
                 <span>${r.foes.length} 名敌人<br/>${r.dodge ? '闪避 · ' : ''}${Arena.TACTICS[r.tactic]}</span>
@@ -2839,8 +2958,9 @@ function arenaModule(Arena) {
             ${site.foes.map(u=>`<details>
               <summary class="intel-row">${art(u)}<span class="intel-name">${u.name}</span>
                 <small>HP ${u.maxHp}</small><small>甲 ${u.armor}</small>
-                <small>伤害 ${escapeHtml(u.weapon.damage)}</small></summary>
-              <div class="intel-detail">${escapeHtml(u.weapon.name)} · 敏捷 ${u.dex} · 技能 ${u.skill}%${u.db!=='0' ? ' · DB '+u.db : ''}</div>
+                <small>伤害 ${firepower(u.weapon,site.distance)}</small></summary>
+              <div class="intel-detail">${escapeHtml(u.weapon.name)} · 敏捷 ${u.dex} · 技能 ${u.skill}%${u.db!=='0' ? ' · DB '+u.db : ''}
+                ${endless ? kit.sighting(u) : ''}</div>
             </details>`).join('')}
           </div>
           <div id="expFocus" role="status">${openingTargets()}</div>
@@ -2848,13 +2968,13 @@ function arenaModule(Arena) {
       }
       function camp() {
         const {road,tactic} = run.plan;
-        const c = game.chapters[run.chapter];
+        const c = game.chapters?.[run.chapter];
         return `<section id="expCamp">
-          <div class="voyage-cover voyage-station">
+          ${endless ? kit.banner(run) : `<div class="voyage-cover voyage-station">
             <div class="voyage-eyebrow">${c.time} &nbsp; / &nbsp; 第 ${pad(run.chapter+1)} 站 &nbsp; · &nbsp; 种子 ${run.seed}</div>
             <h3>${c.title}</h3><p>${c.line}</p>
             ${milestones()}
-          </div>
+          </div>`}
           <div class="exp-columns">${crewPanel()}${routePanel()}</div>
           ${journal()}
           <div class="voyage-bottom">
@@ -2862,6 +2982,7 @@ function arenaModule(Arena) {
             <select id="expTactic" aria-label="远征选敌战术">
               ${Object.entries(Arena.TACTICS).map(([id,t])=>`<option value="${id}" ${tactic===id?'selected':''}>${t}</option>`).join('')}
             </select>
+            <button class="btn" id="expIntelJump">敌情</button>
             <small>生命与整备跨战保留，弹药自动补满。</small>
             <button class="btn btn-go" id="expFight">出击 · ${game.roads(run)[road].name} ${icon('move')}</button>
           </div>
@@ -2880,7 +3001,7 @@ function arenaModule(Arena) {
           <div class="exp-totals">
             <span>${end.winner==='draw' ? '平局' : '本战回合'}<b>${end.rounds}</b></span>
             <span>本战生还<b>${run.party.length} / ${allies.length}</b></span>
-            <span>累计阵亡<b>${run.fallen.length}</b></span>
+            <span>累计阵亡<b>${endless ? run.totals.deaths : run.fallen.length}</b></span>
             <span>物资余额<b>${reward ? '<em>'+(run.supply-reward)+' → </em>' : ''}${run.supply}</b></span>
           </div>
           <div class="exp-end-crew">
@@ -2942,6 +3063,7 @@ function arenaModule(Arena) {
 
       function result() {
         const {record,chapter,road:lane,reward,losses} = run.history.at(-1);
+        if (endless) return kit.result(run,best,battleReport(record,reward),journal(),rewardChoice);
         const site = game.chapters[chapter].routes[lane];
         const won = run.stage==='won', lost = run.stage==='lost', retry = lost && !run.rallied;
         const finished = won || (lost && !retry);
@@ -2975,42 +3097,64 @@ function arenaModule(Arena) {
         clearTimeout(show.timer);
         show.timer = setTimeout(playStep, (show.battle.winner ? 950 : 800)/speed);
       }
-      function combatRows(team,e) {
-        return show.battle.units.filter(u=>u.team===team).map(u=>{
-          const acting = e?.actor===u, hit = e?.victim===u, target = e?.target===u;
-          const effect = hit ? e.amount ? '−'+e.amount : '抵挡' : target ? e.dodged ? '闪避' : '未中' : '';
-          return `<div class="exp-combatant ${team} ${acting?'acting':''} ${hit && e.amount?'struck':''} ${u.alive?'':'gone'}">
-            ${art(u)}<div><strong>${u.name}</strong>${healthBar(u.hp,u.maxHp)}
-              <small>${u.alive ? 'HP '+u.hp+' / '+u.maxHp : '阵亡'}</small></div>
-            ${effect ? `<b class="exp-impact">${effect}</b>` : ''}
-          </div>`;
-        }).join('');
+      function combatRows(team) {
+        return show.battle.units.filter(u=>u.team===team).map(u=>`<div class="exp-combatant ${team}" data-slot="${u.slot}">
+          ${art(u)}<div><strong>${u.name}</strong>${healthBar(u.hp,u.maxHp)}
+            <small>HP ${u.hp} / ${u.maxHp}</small></div>
+        </div>`).join('');
       }
+      // 位置在整场战斗中不变。保留头像和血条，只改动行动者、受击者和最近三行日志。
       function drawBattle(e) {
-        const {battle,record,log} = show;
+        const {battle,record,rows} = show;
+        const {actor,target,victim,amount} = e;
         find('expCounter').textContent = `${battle.steps} / ${record.result.steps}`;
         find('expProgress').value = battle.steps;
-        find('expTurn').textContent = '第 '+(battle.round || 1)+' 回合';
-        if (e) {
-          let name = e.actor.name, note = grades[e.grade] || actions[e.kind];
-          if (e.target) name += ' → '+e.target.name;
-          if (e.dodged) note='目标闪避';
-          if (e.victim) note+=` · ${e.victim.name} −${e.amount} HP${e.killed?'，阵亡':e.ignited?'，点燃':e.stunned?'，眩晕':e.suppressed?'，压制':''}`;
-          log.unshift({step:battle.steps,team:e.actor.team,name,note});
-          if (log.length>3) log.pop();
+        if (battle.round!==show.round) {
+          show.round = battle.round;
+          find('expTurn').textContent = '第 '+battle.round+' 回合';
         }
-        const unit = e?.actor;
-        find('expBattle').innerHTML = `<div class="combat-side"><h3>${squad(run.crew).name}</h3>${combatRows('red',e)}</div>
-          <div class="combat-die">
-            <div class="exp-roll"><small>1D100</small>
-            <strong>${e?.roll ? pad(e.roll) : '—'}</strong>
-            <span>${e ? e.dodged?'闪避':grades[e.grade] || actions[e.kind] : '准备行动'}</span></div>
-            <p>${unit ? unit.name : '等待检定'}</p>
-            <small>${unit ? escapeHtml(unit.weapon.name) : Arena.TACTICS[record.setup.tactics.red]}</small>
-          </div>
-          <div class="combat-side"><h3>敌方</h3>${combatRows('blue',e)}</div>`;
-        find('expPlays').innerHTML = log.map(row=>`<div class="${row.team}"><b>${pad(row.step)}</b>
-          <span>${row.name}</span><small>${row.note}</small></div>`).join('') || '<div>双方已就位</div>';
+        show.acting?.classList.remove('acting');
+        show.struck?.classList.remove('struck');
+        for (const impact of show.impacts) impact.remove();
+        show.impacts.length = 0;
+        show.acting = rows[actor.slot];
+        show.acting.classList.add('acting');
+        function mark(row,text) {
+          const el = document.createElement('b');
+          el.className = 'exp-impact';
+          el.textContent = text;
+          row.append(el);
+          show.impacts.push(el);
+        }
+        if (victim) {
+          const row = rows[victim.slot];
+          mark(row,amount?'−'+amount:'抵挡');
+          if (amount) {
+            const ratio = victim.hp*100/victim.maxHp;
+            const bar = row.querySelector('.exp-life i');
+            bar.style.width = ratio+'%';
+            bar.className = ratio<=35 ? 'critical' : ratio<=65 ? 'hurt' : '';
+            row.querySelector('small').textContent = victim.alive ? `HP ${victim.hp} / ${victim.maxHp}` : '阵亡';
+            if (!victim.alive) row.classList.add('gone');
+            row.classList.add('struck');
+            show.struck = row;
+          }
+        }
+        if (target && target!==victim) mark(rows[target.slot],e.dodged?'闪避':'未中');
+        const grade = grades[e.grade] || actions[e.kind];
+        find('expRollValue').textContent = e.roll ? pad(e.roll) : '—';
+        find('expGrade').textContent = e.dodged ? '闪避' : grade;
+        find('expActor').textContent = actor.name;
+        find('expWeapon').textContent = actor.weapon.name;
+
+        const name = actor.name+(target?' → '+target.name:'');
+        let note = e.dodged?'目标闪避':grade;
+        if (victim) note+=` · ${victim.name} −${amount} HP${e.killed?'，阵亡':e.ignited?'，点燃':e.stunned?'，眩晕':e.suppressed?'，压制':''}`;
+        const log = find('expPlays');
+        if (battle.steps===1) log.replaceChildren();
+        if (log.childElementCount===3) log.lastElementChild.remove();
+        log.insertAdjacentHTML('afterbegin',`<div class="${actor.team}"><b>${pad(battle.steps)}</b>
+          <span>${escapeHtml(name)}</span><small>${escapeHtml(note)}</small></div>`);
       }
       function playStep() {
         if (!show) return;
@@ -3026,17 +3170,25 @@ function arenaModule(Arena) {
       function watch() {
         stopShow();
         const {record} = run.history.at(-1);
-        show = {record,battle:Replay.start(record),log:[],timer:null,paused:false};
-        els.expGuide.hidden = els.expNew.hidden = els.expLoad.hidden = els.expSave.hidden = true;
+        show = {record,battle:Replay.start(record),rows:[],impacts:[],round:1,timer:null,paused:false};
+        els.expModes.hidden = els.expGuide.hidden = els.expNew.hidden = els.expLoad.hidden = els.expSave.hidden = true;
         els.expSound.hidden = false;
         els.expScene.innerHTML = `<section id="expLive">
           <div class="live-caption voyage-cover">
             <div class="voyage-eyebrow">${findSite()} · ${DIST_META[record.setup.distance].label} · ${Arena.TACTICS[record.setup.tactics.red]}</div>
-            <div class="voyage-between"><h3 id="expTurn"></h3><span id="expCounter"></span></div>
+            <div class="voyage-between"><h3 id="expTurn">第 1 回合</h3><span id="expCounter">0 / ${record.result.steps}</span></div>
             <progress id="expProgress" aria-label="当前战斗进度" value="0" max="${record.result.steps}"></progress>
           </div>
-          <div id="expBattle"></div>
-          <div id="expPlays" role="log"></div>
+          <div id="expBattle">
+            <div class="combat-side"><h3>${squad(run.crew).name}</h3>${combatRows('red')}</div>
+            <div class="combat-die">
+              <div class="exp-roll"><small>1D100</small>
+                <strong id="expRollValue">—</strong><span id="expGrade">准备行动</span></div>
+              <p id="expActor">等待检定</p><small id="expWeapon">${Arena.TACTICS[record.setup.tactics.red]}</small>
+            </div>
+            <div class="combat-side"><h3>敌方</h3>${combatRows('blue')}</div>
+          </div>
+          <div id="expPlays" role="log"><div class="exp-ready">双方已就位</div></div>
           <div class="voyage-bottom">
             <button class="btn" id="expPause">${icon('pause')} 暂停</button>
             <button class="btn" id="expStep" disabled>${icon('step')} 单步</button>
@@ -3044,13 +3196,13 @@ function arenaModule(Arena) {
             <button class="btn btn-go" id="expFinish">${icon('fast')} 结算</button>
           </div>
         </section>`;
-        drawBattle(null);
+        for (const row of find('expBattle').querySelectorAll('.exp-combatant')) show.rows[row.dataset.slot]=row;
         focusHeader();
         queueStep();
       }
       function findSite() {
         const last = run.history.at(-1);
-        return game.chapters[last.chapter].routes[last.road].name;
+        return endless ? `第 ${last.chapter+1} 波 · ${last.name}` : game.chapters[last.chapter].routes[last.road].name;
       }
       function pause() {
         clearTimeout(show.timer);
@@ -3060,6 +3212,7 @@ function arenaModule(Arena) {
         queueStep();
       }
       function help(open) {
+        if (open && endless && !els.expEndlessHelp.hasChildNodes()) els.expEndlessHelp.innerHTML = kit.guide();
         els.expHelp.hidden = !open;
         els.expGuide.setAttribute('aria-expanded',String(open));
         if (open) dialog.scrollTop = 0;
@@ -3069,13 +3222,15 @@ function arenaModule(Arena) {
         dialog.scrollTop = 0;
         els.expTitle.focus({preventScroll:true});
       }
-      function previewImport(next) {
-        pending = next;
+      function previewImport(next,target=endless) {
+        pending = next ? {next,target} : null;
+        els.expModes.inert = !!next;
         els.expImport.hidden = !next;
         els.expScene.inert = !!next;
         els.expNew.disabled = !!next;
         if (!next) return;
-        els.expImportInfo.textContent = `${brief(next)} · 种子 ${next.seed}。${run ? '确认后将替换当前远征。' : ''}`;
+        const label = target ? '无尽' : '剧情';
+        els.expImportInfo.textContent = `${brief(next,target)} · 种子 ${next.seed}。确认后将替换${label}进度。`;
         dialog.scrollTop = 0;
         els.expCancelImport.focus({preventScroll:true});
       }
@@ -3084,7 +3239,7 @@ function arenaModule(Arena) {
         previewImport(null);
         toast();
         const setup = draft || !run;
-        els.expGuide.hidden = els.expLoad.hidden = false;
+        els.expModes.hidden = els.expGuide.hidden = els.expLoad.hidden = false;
         els.expSound.hidden = true;
         els.expSave.hidden = !run;
         els.expNew.hidden = setup;
@@ -3116,12 +3271,27 @@ function arenaModule(Arena) {
         try {
           const data = await readFile(file);
           if (!dialog.open || ticket!==revision) return;
-          const next = game.read(data);
+          const target = data?.format==='coc7e-arena-endless';
+          if (target) await ensureEndless();
+          if (!dialog.open || ticket!==revision) return;
+          const next = (target ? defense : story).read(data);
           toast();
           help(false);
-          previewImport(next);
+          previewImport(next,target);
         } catch (error) {
           if (dialog.open && ticket===revision) toast('导入失败，'+error.message+'。当前进度未变。',true);
+        }
+      }
+      function previewTeams() {
+        const raw = find('expSeed').value.trim();
+        const valid = /^\d{1,10}$/.test(raw) && Number(raw)<=0xffffffff;
+        find('expStart').disabled = !valid;
+        find('expSeed').setAttribute('aria-invalid',String(!valid));
+        find('expSeedError').hidden = valid;
+        find('expDraft').classList.toggle('invalid',!valid);
+        if (valid) {
+          draftSeed = Number(raw);
+          find('expDraft').innerHTML = kit.teams(draftSeed,selected);
         }
       }
       function beginJourney() {
@@ -3137,7 +3307,11 @@ function arenaModule(Arena) {
         if (data.crew) {
           selected = data.crew;
           dialog.querySelectorAll('[data-crew]').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
+        } else if (data.reward) {
+          rewardChoice = data.reward;
+          dialog.querySelectorAll('[data-reward]').forEach(el=>el.setAttribute('aria-pressed',String(el===b)));
         } else if (data.member) {
+          exchange = null;
           member = data.member;
           render(`[data-member="${member}"]`);
         } else if (data.road!=null) {
@@ -3146,7 +3320,11 @@ function arenaModule(Arena) {
         } else if (data.buy) {
           act({type:data.buy,id:member},`[data-member="${member}"]`);
         } else if (data.recruit) {
-          act({type:'recruit',id:data.recruit},`[data-member="${data.recruit}"]`);
+          if (endless && run.party.length===game.capacity) {
+            exchange = data.recruit;
+            render('#expReplace');
+            find('expExchange').scrollIntoView({block:'nearest'});
+          } else act({type:'recruit',id:data.recruit},`[data-member="${data.recruit}"]`);
         } else if (data.diary!=null) {
           const {record} = run.history[Number(data.diary)];
           libraryMode = 'history';
@@ -3154,22 +3332,60 @@ function arenaModule(Arena) {
           openFilm(record);
         } else switch (b.id) {
           case 'expGuide': help(els.expHelp.hidden); break;
-          case 'expReport': downloadReport(); break;
+          case 'expStory': switchMode(false); break;
+          case 'expEndless': switchMode(true); break;
+          case 'expReport': endless ? kit.report(run,best) : downloadReport(); break;
           case 'expLoad': els.expFile.click(); break;
           case 'expSave':
             download(`雾港远征-${squad(run.crew).name}-${run.seed}.json`,JSON.stringify(game.pack(run),null,2),'application/json');
             break;
-          case 'expRoll': find('expSeed').value=randomSeed(); break;
+          case 'expRoll':
+            find('expSeed').value=randomSeed();
+            if (endless) previewTeams();
+            break;
+          case 'expArmored': {
+            const start = game.armored(randomSeed());
+            selected = start.crew;
+            find('expSeed').value = start.seed;
+            previewTeams();
+            break;
+          }
+          case 'expRefresh': act({type:'refresh'},'#expRefresh'); break;
+          case 'expKeep': {
+            const id = exchange;
+            exchange = null;
+            render(`[data-recruit="${id}"]`);
+            break;
+          }
+          case 'expReplace':
+            act({type:'recruit',id:exchange,replace:member},`[data-member="${exchange}"]`);
+            break;
           case 'expNew':
-          case 'expAgain': draft=true; selected=run.crew; render(); break;
+          case 'expAgain':
+            draft=true;
+            selected=run.crew;
+            if (endless) draftSeed=randomSeed();
+            exchange=null;
+            render();
+            break;
           case 'expCancelNew': draft=false; render(); break;
           case 'expStart': beginJourney(); break;
           case 'expCancelImport': previewImport(null); focusHeader(); break;
-          case 'expAccept': persist(pending); draft=false; resetChoice(); render(); break;
+          case 'expAccept':
+            setMode(pending.target);
+            persist(pending.next);
+            draft=false;
+            resetChoice();
+            render();
+            break;
           case 'expUndo':
             persist(game.undo(run));
             if (!run.party.some(m=>m.id===member)) member=run.party[0].id;
             render(`[data-member="${member}"]`);
+            break;
+          case 'expIntelJump':
+            dialog.querySelector('.exp-roads').scrollIntoView({block:'start'});
+            dialog.querySelector('[data-road][aria-pressed="true"]').focus({preventScroll:true});
             break;
           case 'expFight': act({type:'fight',...run.plan}); break;
           case 'expPause': pause(); break;
@@ -3182,7 +3398,9 @@ function arenaModule(Arena) {
           case 'expFinish': render(); break;
           case 'expRewatch': watch(); break;
           case 'expRally': act({type:'rally'}); break;
-          case 'expContinue': act({type:'next'}); break;
+          case 'expContinue':
+            act(endless ? {type:'next',reward:rewardChoice ?? game.rewards(run)[0].id} : {type:'next'});
+            break;
         }
       }
       dialog.addEventListener('click',e=>{
@@ -3190,6 +3408,9 @@ function arenaModule(Arena) {
         if (!button || button.disabled || !dialog.open) return;
         try { handleButton(button); }
         catch (error) { toast(error.message,true); }
+      });
+      dialog.addEventListener('input',e=>{
+        if (endless && e.target.id==='expSeed') previewTeams();
       });
       dialog.addEventListener('change',e=>{
         if (e.target.id==='expTactic') {
@@ -3202,6 +3423,10 @@ function arenaModule(Arena) {
           importRun(file);
         }
       });
+      // close 回调在下一帧触发，先同步移除直达地址，避免立即刷新时重开弹窗。
+      dialog.addEventListener('beforetoggle',e=>{
+        if (e.newState==='closed') route(false);
+      });
       dialog.addEventListener('close',()=>{
         if (dialog.open) return;
         revision++;
@@ -3209,16 +3434,32 @@ function arenaModule(Arena) {
         releaseAudio();
         previewImport(null);
         els.expScene.replaceChildren();
+        route(false);
       });
-      els.btnExpedition.addEventListener('click',()=>{
+      function openExpedition(want=endless) {
         if (active()) return;
-        draft = false;
-        resetChoice();
-        dialog.showModal();
-        render();
-      });
+        if (!dialog.open) {
+          dialog.showModal();
+          draft = false;
+          resetChoice();
+          render();
+        }
+        if (want!==endless) switchMode(want);
+        else route(want);
+      }
+      els.btnExpedition.addEventListener('click',()=>openExpedition());
       window.addEventListener('storage',e=>{
-        if (e.key!==key && e.key!==null) return;
+        if (e.key===null) {
+          memory.clear();
+          best = 0;
+        } else if (e.key===bestKey) {
+          best = Math.max(bestScore(),endless && run ? run.totals.wins : 0);
+          badge();
+          return;
+        } else if (e.key!==key) {
+          memory.delete(e.key);
+          return;
+        }
         revision++;
         restore();
         badge();
@@ -3231,6 +3472,7 @@ function arenaModule(Arena) {
       });
       restore();
       badge();
+      return ()=>openExpedition(true);
     }
 
     function mountRecordDialog() {
@@ -3699,7 +3941,7 @@ function arenaModule(Arena) {
       <p>在回顾中选择「可以改选」的行动，再选一个目标。要求攻击者未陷入疯狂、原攻击命中且至少两名敌人存活。当次攻击沿用原检定，按新目标重新判定闪避和伤害。实时记录不足时预览会标明「待续掷」。从更早一步改选会取消后续指令。</p>
       <p>「逆转挑战」每关只能改选一次红方的命中。让红方获胜，并留意是否需要保护特定单位。可以反复尝试，也能查看提示。只有主动载入回放才会替换场上的阵容。</p>
       <h3>雾港远征</h3>
-      <p>带一支小队连闯四站。每站可选路线、整备队员、查看敌情和双方开局首选。伤势和物资一路保留，失败后可重整一次。远征有独立的装备、规则与存档。更多说明见远征手册。</p>
+      <p>四站剧情中，带一支小队在破晓前点亮灯塔。无尽模式中，从全部人类卡中抽取小队与增援，带上坦克抵挡神话生物，每五波迎战首领。两种模式各自存档。点击远征里的「手册」查看玩法。</p>
       <h3>胜率分析</h3>
       <p>分析按双方的自动选敌策略模拟，不采用回放中的改选指令。设为对照后，可返回战场换装或调整策略，再次分析会用同一批种子重算两个阵容。对照只在当前页面保留。</p>
       <h3>进阶规则与快捷开局</h3>
@@ -3983,10 +4225,10 @@ function arenaModule(Arena) {
         <span class="sb-tagline">自由布阵 · 图形 / 纯文字</span>
         <span class="voyage-cta"><span>进入沙盒</span><svg class="ic"><use href="#i-move"/></svg></span>
       </button>
-      <button id="btnExpedition" title="雾港远征 · 四场连续作战">
+      <button id="btnExpedition" title="雾港远征 · 四站剧情与无尽守港">
         <span class="voyage-emblem"><svg class="ic"><use href="#i-compass"/></svg></span>
-        <span class="voyage-brand"><strong>雾港远征</strong><small>EXPEDITION</small></span>
-        <span id="expTagline">带领小队穿过四场战斗，在破晓前点亮灯塔。</span>
+        <span class="voyage-brand"><strong>雾港远征</strong><small>剧情 / 无尽</small></span>
+        <span id="expTagline">四站点亮灯塔，或带上坦克无尽守港。</span>
         <span class="voyage-cta"><span id="expLabel">选择小队</span><svg class="ic"><use href="#i-move"/></svg></span>
       </button>
     </nav>
@@ -4193,15 +4435,25 @@ function arenaModule(Arena) {
         <button class="icon-btn" data-close-dialog aria-label="离开远征"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
     </div>
+    <div id="expModes" class="voyage-between">
+      <div class="seg" role="group" aria-label="远征模式">
+        <button id="expStory" aria-pressed="true">四站剧情</button>
+        <button id="expEndless" aria-pressed="false"><span aria-hidden="true">∞</span> 无尽模式</button>
+      </div>
+      <small id="expBest">独立存档</small>
+    </div>
     <input type="file" id="expFile" accept=".json,application/json" hidden />
     <div id="expHelp" hidden>
-      <h3>在天亮前登上灯塔</h3>
-      <p>选一支三人小队。每站从两条路中选一条，打赢四场即可通关。留意双方的武器射程、选敌战术和特殊规则。</p>
-      <p>点击敌人查看装备和属性。开局首选按入场状态计算，并列时随机选取。实际攻击会随战况重新选敌。</p>
-      <p>生命、护甲、技能和物资会带到下一站，弹药自动补满。阵亡者不能再招募。每人可加固两次、训练两次，技能上限为 95。队伍最多四人。出战前可以撤销本次整备。</p>
-      <p>每次远征有一次重整机会。落败或平局后可回到本战前的状态，获得一组新骰点，也可以改道。已重整的战斗可回放，不计入全程战绩。回放里的改选不影响远征结果。</p>
-      <p>通关后根据是否重整获得「绝地反击」或「一鼓作气」。无人阵亡可获「全员生还」，不招募增援可获「原班人马」，四站都从第二条路线突破可获「险路突围」。旅程结束时可下载战报。</p>
-      <p>远征使用独立的内置装备和规则，开战即保存战果。相同版本、小队、种子和选择可复现整次远征。浏览器只保留一份进度，换设备前请先导出。</p>
+      <section id="expStoryHelp">
+        <h3>在天亮前登上灯塔</h3>
+        <p>选一支三人小队。每站从两条路中选一条，打赢四场即可通关。留意双方的武器射程、选敌战术和特殊规则。</p>
+        <p>点击敌人查看装备和属性。开局首选按入场状态计算，并列时随机选取。实际攻击会随战况重新选敌。</p>
+        <p>生命、护甲、技能和物资会带到下一站，弹药自动补满。每站可从原有小队和全体人类预设中招募增援，包括坦克。阵亡者不能再招募。每人可加固两次、训练两次，技能上限为 95。队伍最多四人。出战前可以撤销本次整备。</p>
+        <p>每次远征有一次重整机会。落败或平局后可回到本战前的状态，获得一组新骰点，也可以改道。已重整的战斗可回放，不计入全程战绩。回放里的改选不影响远征结果。</p>
+        <p>通关后根据是否重整获得「绝地反击」或「一鼓作气」。无人阵亡可获「全员生还」，不招募增援可获「原班人马」，四站都从第二条路线突破可获「险路突围」。旅程结束时可下载战报。</p>
+        <p>远征使用独立的内置装备和规则，开战即保存战果。相同版本、小队、种子和选择可复现整次远征。剧情和无尽各保留一份进度，换设备前请先导出。</p>
+      </section>
+      <section id="expEndlessHelp" hidden></section>
     </div>
     <div id="expStorage" role="status" hidden></div>
     <div id="expNotice" role="status"></div>
@@ -4219,11 +4471,11 @@ function arenaModule(Arena) {
     missions=Challenges.build(Arena.presets(DRIVE_NATIVE_WEAPONS));
     bindArenaControls();
     setSound(state.soundEnabled);
-    initExpedition();
+    const openEndless = initExpedition();
     vfx.init();
     loadWeaponsDataset(DRIVE_NATIVE_WEAPONS,'drive','Drive 原生数据');
     loadScenario(state.scenario);
-    return {setup, suspend() {
+    return {setup, openEndless, suspend() {
       if (active() && !state.paused) pauseOrResume();
       clearEffects();
     }};
