@@ -68,6 +68,24 @@ class MeasurementTests(unittest.TestCase):
                 self.assertEqual(report[build]["sha256"], sha256(page.read_bytes()).hexdigest())
                 self.assertEqual(report[build]["median"]["arena"]["pss_MiB"], median)
 
+    def test_changed_card_pack_invalidates_the_measurement(self):
+        with TemporaryDirectory() as tmp:
+            page=Path(tmp)/"index.html"
+            page.write_text("test")
+            assets=page.parent/"assets"
+            assets.mkdir()
+            cards=assets/"cards.js"
+            cards.write_text("old")
+
+            def change_pack(*args):
+                cards.write_text("new")
+                return "test", {"pss_MiB": 123}
+
+            args=["benchmark.py","--page",str(page),"--samples","1","--modes","text"]
+            with patch("sys.argv",args), patch.object(benchmark,"trial",change_pack), redirect_stdout(StringIO()), \
+                    patch.object(benchmark,"sync_playwright",nullcontext), self.assertRaises(RuntimeError):
+                benchmark.main()
+
 
 if __name__ == "__main__":
     unittest.main()

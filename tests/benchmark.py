@@ -13,9 +13,9 @@ import statistics
 import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from static_site import SITE, serve_local, site_files
 
 MIB = 1024 * 1024
-SITE = "http://localhost/"
 FULL_ROSTER = Path(__file__).resolve().parents[1]/"docs/sandbox-40.json"
 STRESS_VIEWS = {"graph40": "graph", "text40": "text"}
 
@@ -113,6 +113,11 @@ def measure_analysis(page, cpu):
             "analysis_cpu_ms_per_batch": cpu_ms, "analysis_games_per_batch": 1500}
 
 
+def assets(index):
+    return {key: {"bytes": file.stat().st_size, "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+            for key, file, _ in site_files(index) if key}
+
+
 def trial(play, path, mode, seconds):
     browser = play.chromium.launch(executable_path=shutil.which("chromium"))
     try:
@@ -121,14 +126,9 @@ def trial(play, path, mode, seconds):
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
 
-        def offline(route):
-            if route.request.url == SITE:
-                route.fulfill(path=path, content_type="text/html; charset=utf-8")
-            else:
-                errors.append(route.request.url)
-                route.abort()
-
-        page.route("**/*", offline)
+        requested = set()
+        page.on("request", lambda request: requested.add(request.url))
+        serve_local(page, path, errors)
         cdp = page.context.new_cdp_session(page)
         processes = browser.new_browser_cdp_session()
         view = STRESS_VIEWS.get(mode, mode)
@@ -173,6 +173,10 @@ def trial(play, path, mode, seconds):
           animations:document.getAnimations().filter(a=>a.playState==='running').length,
           canvas_px:[...document.querySelectorAll("canvas")].reduce((sum,c)=>sum+c.width*c.height,0)
         })""")
+        # Count unique files requested at entry, before interacting. Static bytes, without HTTP compression.
+        loaded = [file for key, file, _ in site_files(path) if SITE + key in requested]
+        metrics["startup_bytes"] = sum(file.stat().st_size for file in loaded)
+        metrics["startup_images"] = sum(file.suffix == ".webp" for file in loaded)
         memory()
         metrics["idle_cpu_pct"] = sample()
         if mode == "analysis":
@@ -224,9 +228,10 @@ def main():
         cli.error("Choose a separate output file to preserve the 40-unit layout")
     reports = {}
     for name, path in builds:
-        if args.output and path == args.output.resolve():
+        if args.output and any(file.resolve() == args.output.resolve() for _, file, _ in site_files(path)):
             cli.error("Choose a separate output file for the measurements")
         reports[name] = {"bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                         "assets": assets(path),
                          "os": platform.system(), "interval_s": args.seconds, "viewport": "1366x768 @1x",
                          "trials": {mode: [] for mode in args.modes}}
         if stress:
@@ -243,8 +248,8 @@ def main():
         report = reports[name]
         if stress and report["roster_sha256"] != hashlib.sha256(FULL_ROSTER.read_bytes()).hexdigest():
             raise RuntimeError("The 40-unit layout changed during the benchmark")
-        if report["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest():
-            raise RuntimeError(f"{path} changed while the benchmark was running")
+        if report["sha256"] != hashlib.sha256(path.read_bytes()).hexdigest() or report["assets"] != assets(path):
+            raise RuntimeError(f"{path} or its assets changed while the benchmark was running")
         report["median"] = {
             mode: {k: round(statistics.median(t[k] for t in rows), 3) for k in rows[0] if all(k in t for t in rows)}
             for mode, rows in report["trials"].items()

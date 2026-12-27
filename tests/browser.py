@@ -5,6 +5,7 @@ import shutil
 import unittest
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from static_site import serve_local
 
 ROOT = Path(__file__).resolve().parents[1]
 INDEX = Path(os.environ.get("ARENA_HTML", ROOT / "index.html")).resolve()
@@ -26,13 +27,7 @@ class BrowserCase(unittest.TestCase):
         self.context = self.browser.new_context(viewport={"width": 1366, "height": 860}, locale="zh-CN")
         self.context.on("page", lambda p: p.on("pageerror", lambda e: self.errors.append(str(e))))
         # Real origin for storage, served from disk. External requests fail the test.
-        def offline(route):
-            if route.request.url == "http://localhost/":
-                route.fulfill(path=INDEX, content_type="text/html; charset=utf-8")
-            else:
-                self.errors.append(route.request.url)
-                route.abort()
-        self.context.route("**/*", offline)
+        serve_local(self.context, INDEX, self.errors)
         self.context.set_default_timeout(2500)
         self.p = self.context.new_page()
         self.p.goto("http://localhost/")
@@ -1107,11 +1102,11 @@ class ChronicleTests(BrowserCase):
             self.assertTrue(p.is_visible("#victoryBanner"))
 
         p.click("#btnAddRed")
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 14)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
         p.click('[data-deploy-group="human"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 8)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 26)
         p.click('[data-deploy-group="mythos"]')
-        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 6)
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 24)
         p.locator("#deployOptions [data-preset]").last.click()
         p.keyboard.press("Escape")
         self.assertEqual(p.locator("#redCards .unit-card").count(), 3)
@@ -1205,17 +1200,100 @@ class ChronicleTests(BrowserCase):
         p.click("#btnFinish")
         self.assertTrue(p.is_visible("#victoryText"))
 
-    def test_all_presets_have_distinct_offline_artwork_in_deployment_and_replay(self):
+    def test_deploy_filter_keeps_the_original_card_identity_and_handles_empty_results(self):
+        p = self.p
+        p.select_option("#scenario", "custom")
+        p.click("#btnAddBlue")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+        p.click('#deployFilter [data-deploy-group="new"]')
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 36)
+        p.select_option("#deployPack", "shoal")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 9)
+        p.click('#deployFilter [data-deploy-group="mythos"]')
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 4)
+        p.fill("#deploySearch", "  放电  眩晕 ")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 1)
+        p.locator("#deployOptions [data-preset]").click(click_count=2)
+        p.fill("#deploySearch", "弓箭")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 0)
+        p.click("#deployOptions [data-reset-filter]")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+        p.fill("#deploySearch", "m１３４")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 1)
+        p.click("#deployDialog .btn-go")
+        self.assertEqual(p.locator("#blueCards .card-name").all_text_contents(), ["灯脊鳗", "灯脊鳗 #2"])
+        p.locator("#blueCards [data-edit]").first.click()
+        self.assertEqual(p.input_value("#ufIcon"), "CARD:lantern_eel")
+        self.assertEqual(p.get_attribute('#palette [aria-pressed=true]', "title"), "灯脊鳗")
+        p.click("#ufSubmitBtn")
+        p.click("#btnAddRed")
+        self.assertEqual(p.input_value("#deploySearch"), "")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(), 50)
+
+    def test_small_screens_fit_long_weapon_names_and_keep_the_filter_near_the_cards(self):
+        p=self.p
+        p.set_viewport_size({"width":320,"height":568})
+        p.click("#btnAddBlue")
+        p.select_option("#deployPack", "masque")
+        self.assertLessEqual(p.eval_on_selector("#deployOptions","el=>el.scrollWidth-el.clientWidth"),1)
+        p.click("#deployDialog .btn-go")
+        p.click("#btnSandbox")
+        p.click("#sbViewText")
+        for width in [320,390,600,768]:
+            p.set_viewport_size({"width":width,"height":750})
+            panel=p.locator("#sbPalette")
+            self.assertGreater(panel.evaluate("el=>el.scrollHeight-el.clientHeight"),0)
+            self.assertLessEqual(panel.evaluate("el=>el.scrollWidth-el.clientWidth"),1)
+        p.click('[data-piece="conductor"]')
+        self.assertIn("终幕诅咒", self.text("#sbRosterTip"))
+        p.fill("#sbSearch","弩")
+        self.assertTrue(p.locator('[data-piece="surveyor"]').is_visible())
+        self.assertEqual(p.eval_on_selector("#sbPalette","el=>el.scrollTop"),0)
+        self.assertTrue(p.locator('[data-tool="select"][aria-pressed="true"]').is_visible())
+
+    def test_missing_extension_file_keeps_classic_presets_playable(self):
+        p = self.p
+        p.route("**/assets/cards.js", lambda r: r.abort())
+        p.reload()
+        p.click("#btnAddRed")
+        self.assertEqual(p.locator("#deployOptions [data-preset]").count(),14)
+        self.assertFalse(p.is_visible("#deployPack"))
+        self.assertFalse(p.is_visible('#deployFilter [data-deploy-group="new"]'))
+        p.click("#deployDialog .btn-go")
+        p.click("#btnSandbox")
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),14)
+        p.click("#sbFinish")
+        self.assertTrue(self.text("#sbResult"))
+
+    def test_themed_rosters_are_playable_from_the_scenario_menu(self):
+        p = self.p
+        for theme, red in [("shoal",5), ("colliery",4), ("canopy",5), ("masque",4)]:
+            self.assertEqual(p.locator(f'#scenario [value="{theme}"]').count(),1)
+            p.select_option("#scenario", theme)
+            self.assertEqual(p.locator("#redCards .unit-card").count(),red)
+            self.assertEqual(p.locator("#blueCards .unit-card").count(),9-red)
+            self.assertEqual(p.locator(".unit-card .portrait-art").count(),9)
+            p.click("#btnFinish")
+            self.assertTrue(p.is_visible("#victoryBanner"))
+            p.click("#btnReview")
+            self.assertIn(theme+".webp", p.locator("#shotDetail .portrait-art").evaluate(
+                "el=>getComputedStyle(el).backgroundImage"))
+            p.keyboard.press("Escape")
+
+    def test_all_presets_have_distinct_artwork_in_deployment_and_replay(self):
         p = self.p
         p.click("#btnAddRed")
         art = p.locator("#deployOptions [data-preset] .portrait-art")
-        self.assertEqual(art.count(),14)
+        self.assertEqual(art.count(),50)
+        for i in range(14,50,9):
+            art.nth(i).scroll_into_view_if_needed()
+            p.wait_for_function("el=>getComputedStyle(el).backgroundImage!=='none'", arg=art.nth(i).element_handle())
         info = art.evaluate_all("""async nodes=>{
             const ids = new Map(), coords=[];
             for(const el of nodes) {
                 const css=getComputedStyle(el), src=css.backgroundImage;
                 if (!ids.has(src)) {
-                    if(!src.startsWith('url("data:image/webp;base64,')) throw Error('missing art');
+                    if(!src.startsWith('url("http://localhost/assets/')) throw Error('missing art');
                     const img=new Image();
                     img.src=src.slice(5,-2);
                     await img.decode();
@@ -1225,7 +1303,7 @@ class ChronicleTests(BrowserCase):
             }
             return [ids.size,new Set(coords).size];
         }""")
-        self.assertEqual(info,[2,14])
+        self.assertEqual(info,[6,50])
         p.keyboard.press("Escape")
         p.select_option("#scenario","heavy_firepower")
         self.assertEqual(p.locator(".unit-card .portrait-art").count(),6)
@@ -1815,6 +1893,57 @@ class SandboxTests(BrowserCase):
         self.p.fill("#sbCell", cell)
         self.p.press("#sbCell", "Enter")
 
+    def test_theme_search_and_deployment_survive_view_switch_and_import(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.select_option("#sbScene", "empty")
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),50)
+        p.click('#sbFilter [data-deploy-group="new"]')
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),36)
+        p.select_option("#sbPack","shoal")
+        p.fill("#sbSearch","信号枪")
+        self.assertEqual(p.locator("#sbPalette [data-piece]").count(),1)
+        p.click('[data-piece="keeper"]')
+        p.click('[data-cell="B3"]')
+        p.click("#sbViewText")
+        self.assertEqual(p.input_value("#sbSearch"),"信号枪")
+        self.assertEqual(p.locator("#sandboxDialog .portrait-art").count(),0)
+        p.click('[data-side="blue"]')
+        p.fill("#sbSearch","眩晕")
+        p.click('[data-piece="lantern_eel"]')
+        self.apply_cell("G3")
+        before=self.archive()
+        self.assertEqual([(u["team"],u["name"],u["range"],u["stride"]) for u in before["units"]],
+                         [("red","守灯人",5,3),("blue","灯脊鳗",4,4)])
+        p.click("#sbViewGraph")
+        self.assertEqual(p.get_attribute('[data-piece="lantern_eel"]','aria-pressed'),"true")
+        self.assertEqual(p.locator("#sbGrid .portrait-art").count(),2)
+        p.click("#sbFinish")
+        end=self.archive()
+        p.click("#sbReset")
+        p.select_option("#sbScene","masque")
+        self.assertEqual(p.locator("#sbGrid .sb-token").count(),9)
+        self.upload(end)
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.archive(),end)
+
+    def test_full_reserve_layout_reverses_the_beacon_result_with_one_tactic(self):
+        p=self.p
+        p.click("#btnSandbox")
+        p.set_input_files("#sbFile",ROOT/"docs/sandbox-36.json")
+        p.click("#sbAcceptImport")
+        self.assertEqual(p.locator("#sbGrid .portrait-art.reserve").count(),36)
+        p.click("#sbFinish")
+        self.assertIn("红方获胜",self.text("#sbResult"))
+        self.assertIn("7 比 3",self.text("#sbResult"))
+        p.click("#sbReset")
+        p.click("#sbViewText")
+        p.select_option("#sbBlueTactic","strongest")
+        p.click("#sbFinish")
+        self.assertEqual(p.locator("#sbRows tr").count(),36)
+        self.assertIn("蓝方获胜",self.text("#sbResult"))
+        self.assertIn("5 比 6",self.text("#sbResult"))
+
     def test_switch_live_and_rewind_without_rerolling(self):
         p = self.p
         p.click("#btnSandbox")
@@ -2116,8 +2245,8 @@ class SandboxTests(BrowserCase):
         self.assertEqual(data["rules"]["redDice"],-2)
         self.assertEqual(data["seed"],4294967295)
 
-    def test_offline_without_storage_switches_and_returns_to_the_arena(self):
-        # The sole HTML response comes from disk via BrowserCase's route. Block the network as well.
+    def test_local_files_without_storage_switch_and_return_to_the_arena(self):
+        # HTML and local assets come from disk. Block the network as well.
         self.context.set_offline(True)
         p = self.p = self.context.new_page()
         p.add_init_script("""Object.defineProperty(window,'localStorage',{
@@ -2336,40 +2465,92 @@ class SandboxTests(BrowserCase):
         p.wait_for_selector(".unit-card")
         self.assertEqual(p.get_attribute("#btnSound","aria-pressed"),"false")
 
+    def test_pack_links_open_the_same_roster_in_all_views_and_ignore_unknown_names(self):
+        p=self.p
+        p.goto("http://localhost/?pack=masque#sandbox-text")
+        self.assertEqual(p.input_value("#sbScene"),"masque")
+        self.assertEqual(p.locator("#sbRows tr").count(),9)
+        self.assertIn("无面司仪", self.text("#sbRows"))
+        p.click("#sbStep")
+        p.click("#sbViewGraph")
+        self.assertEqual(self.text("#sbStepCount"),"1")
+        self.assertEqual(p.url,"http://localhost/?pack=masque#sandbox")
+        p.click("#sbClose")
+        p.wait_for_selector("main")
+        self.assertEqual(p.input_value("#scenario"),"masque")
+        self.assertIn("无面司仪", self.text("#blueCards"))
+        p.goto("http://localhost/?pack=unknown#sandbox")
+        self.assertEqual(p.input_value("#sbScene"),"quay")
+        p.goto("http://localhost/?pack=constructor")
+        self.assertEqual(p.input_value("#scenario"),"harbor")
+
+    def test_unit_editor_reveals_the_last_portrait_on_a_phone(self):
+        p=self.p
+        p.set_viewport_size({"width":360,"height":736})
+        p.select_option("#scenario","masque")
+        p.click('[aria-label="编辑 无面司仪"]')
+        chosen=p.locator('#palette [aria-pressed="true"]')
+        self.assertTrue(chosen.evaluate("""b=>{
+          const box=b.parentNode.getBoundingClientRect(), art=b.getBoundingClientRect();
+          return art.top>=box.top && art.bottom<=box.bottom;
+        }"""))
+
+    def test_swapping_a_portrait_does_not_change_equipment_or_sandbox_mobility(self):
+        p=self.p
+        p.set_viewport_size({"width":360,"height":736})
+        p.select_option("#scenario","shoal")
+        p.click('[aria-label="编辑 灯脊鳗"]')
+        p.click('[data-emoji="SVG:SWAT"]')
+        p.fill("#ufName","新头像")
+        p.click("#ufSubmitBtn")
+        p.click("#btnSandbox")
+        p.click("#sbAdopt")
+        unit=next(u for u in self.archive()["units"] if u["name"]=="新头像")
+        self.assertEqual((unit["icon"],unit["weapon"]["name"],unit["range"],unit["stride"]),
+                         ("SVG:SWAT","弧光放电",4,4))
+
     def test_direct_text_entry_defers_arena_and_all_art_until_needed(self):
         self.context.set_offline(True)
         p = self.p = self.context.new_page()
-        p.goto("http://localhost/#sandbox-text")
-        def image_rules():
-            return p.evaluate("""() => Array.from(document.styleSheets).flatMap(s=>Array.from(s.cssRules))
-                .filter(r=>r.cssText.includes('data:image/webp;base64,')).length""")
+        base = "http://localhost/coc7e-arena/"
+        serve_local(p,INDEX,self.errors,base)
+        art = set()
+        p.on("request",lambda r: art.add(r.url) if r.resource_type == "image" else None)
+        p.goto(base+"#sandbox-text")
         self.assertTrue(p.is_visible("#sbText"))
         self.assertEqual(p.locator("main, .mast, canvas, dialog:not(#sandboxDialog)").count(),0)
-        self.assertEqual(image_rules(),0)
+        self.assertFalse(b"data:image/webp" in INDEX.read_bytes())
+        self.assertFalse(art)
+        p.select_option("#sbScene","canopy")
+        self.assertEqual(p.locator("#sbRows tr").count(),9)
         p.click("#sbStep")
         p.click("#sbFinish")
         p.click("#sbReset")
-        self.assertEqual(image_rules(),0)
+        self.assertFalse(art)
         p.click("#sbViewGraph")
-        self.assertGreater(image_rules(),0)
-        self.assertIn("data:image/webp",p.evaluate("getComputedStyle(sbGrid).backgroundImage"))
+        p.wait_for_load_state("networkidle")
+        self.assertIn(base+"assets/board.webp",art)
+        self.assertIn(base+"assets/canopy.webp",art)
+        self.assertNotIn(base+"assets/masque.webp",art)
+        self.assertIn("assets/board.webp",p.evaluate("getComputedStyle(sbGrid).backgroundImage"))
         self.assertEqual(p.locator("main, canvas, dialog:not(#sandboxDialog)").count(),0)
         # The first request for the home roster mounts the arena behind the dialog, just once.
         p.click("#sbAdopt")
         self.assertEqual(len(self.archive()["units"]),6)
-        self.assertGreater(image_rules(),0)
         p.click("#sbClose")
         p.wait_for_selector("main .unit-card")
         self.assertEqual(p.locator(".unit-card").count(),6)
         self.assertEqual(p.locator("#vfxCanvas").count(),1)
-        original=image_rules()
+        p.wait_for_load_state("networkidle")
+        self.assertIn(base+"assets/scenes.webp",art)
+        original=art.copy()
         for _ in range(2):
             p.click("#btnSandbox")
             p.click("#sbViewText")
             p.click("#sbViewGraph")
             p.click("#sbClose")
             p.wait_for_selector("#btnStart")
-        self.assertEqual(image_rules(),original)
+        self.assertEqual(art,original)
         self.assertEqual(p.locator("main").count(),1)
         p.click("#btnStep")
         self.assertEqual(self.text("#reviewIndex"),"1 / 1")

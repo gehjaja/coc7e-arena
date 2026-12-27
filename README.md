@@ -2,20 +2,40 @@
 
 把调查员、特警和神话生物编成两队，在「沙盒对战」里布阵、占点、临场下令。也可以在普通竞技场比较胜率、试着改写一场败局，或带队闯过「雾港远征」的四站。
 
-**只需下载 [index.html](index.html)，用现代浏览器打开即可离线玩。** 在 GitHub 文件页点「Download raw file」即可保存。单文件约 1.39 MiB，包含 14 种预置单位、12 个剧本、104 件武器、沙盒、远征、六关逆转挑战及全部素材。无需构建、服务器或账号。
+**[打开主战场](https://gehjaja.github.io/coc7e-arena/) · [图形沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox) · [纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)**
 
-**降低占用**　把 `#sandbox-text` 加到地址末尾可直达纯文字沙盒，跳过主战场界面、图集和音效初始化。对局中随时可切回图形。也可[生成 1.27 MiB 精简版](#生成精简版)。
+现有 **50 张预置卡**、16 个剧本、104 件武器、7 个沙盒战局和一张空白场地。打开「部署 → 新卡」就能看到这次增加的 18 名人类与 18 名神话单位。主战场和沙盒都能按主题筛选，也可以搜索名字、武器或效果，例如 `燃烧`、`眩晕`、`灯塔 放电`。阵营可以自由混搭，场上最多 40 个单位。
 
-在同一场「旧港遭遇战」中，图形和纯文字沙盒的页面内存分别约为 87 和 63 MiB，播放 CPU 约为单核的 7.0% 和 1.4%。这是 Linux 无头 Chromium 以 1× 播放时的渲染进程读数，取 5 次中位数。浏览器整体开销、满员压力测试及限制见[资源占用报告](docs/performance.md)。
+## 四组新卡
 
-![沙盒对战中途暂停，蓝方拜亚基刚占领北侧据点，可切换到纯文字继续指挥](docs/sandbox.jpg)
+每组九张，点链接即可带着预设站位开局。[查看 36 张新卡的立绘、属性、打法和试算结果](docs/cards.md)。
+
+| 主题 | 沙盒目标 | 对局看点 | 直接试玩 |
+| --- | --- | --- | --- |
+| 暗潮灯塔 | 5 对 4 歼灭 | 拳手和叉手轮流顶住蟹钳，守灯人用信号枪点火 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=shoal#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=shoal#sandbox-text) |
+| 深井末班 | 4 对 5 争夺 | 斧手和技师分守上下两条矿道，提防白尘蛾抢点 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=colliery#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=colliery#sandbox-text) |
+| 雨林遗迹 | 5 对 4 歼灭 | 猎象人在远处架枪，金刃螳螂从侧翼突进 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=canopy#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=canopy#sandbox-text) |
+| 午夜剧院 | 4 对 5 争夺 | 剑客和夜鸦抢先手，司仪每次施法都要消耗理智 | [图形](https://gehjaja.github.io/coc7e-arena/?pack=masque#sandbox) · [文字](https://gehjaja.github.io/coc7e-arena/?pack=masque#sandbox-text) |
+
+**想一次看全 36 张？** 下载[新卡 18 对 18 存档](docs/sandbox-36.json)，在沙盒中点「导入」并确认。种子 `1928`，默认结算时红方在第 5 回合以 7 比 3 获胜。试试只改蓝方的选敌策略，让它夺回据点。
+
+<details>
+<summary>查看一种翻盘方法</summary>
+
+点「重新布阵」，保留种子和站位，只把蓝方的「最近敌人」改为「最高生命」。再次结算，蓝方在第 6 回合以 6 比 5 获胜。
+
+</details>
+
+**节省流量**　直接进入纯文字沙盒只需页面和卡组脚本，不请求图片。图集放在 `assets/`，部署时请把它和 `index.html` 一起上传。详见[资源占用及复测方法](docs/performance.md)和[精简版打包](#生成精简版)。
+
+[![暗潮灯塔的开局站位。右侧部署栏已按主题筛选，列出五名人类和四名神话单位](docs/shoal.jpg)](https://gehjaja.github.io/coc7e-arena/?pack=shoal#sandbox)
 
 ## 沙盒对战
 
 点首页的「沙盒对战」即可开始。顶部的「图形」「纯文字」在布阵、播放、暂停和结算时都可切换。同一局的种子、单位、指令和回看位置保持不变。把 `#sandbox` 或 `#sandbox-text` 加到页面地址末尾可直达相应模式。纯文字模式不绘制棋盘、头像或动画，也不播放战斗音效。
 
-1. **选场地**　从「旧港遭遇战」「信标争夺」「仓库守夜」开始，或选「空白场地」自由搭建。「沿用阵容」会复制主战场的初始阵容、装备、策略和规则。打开沙盒会暂停正在进行的普通战斗。
-2. **布阵**　选红蓝方和单位，连续点空格部署。选中已有单位可调属性、复制或移动，也可在桌面拖动。纯文字下选择同样的工具，在「坐标」里输入 `B3` 等格号并按回车。总人数上限 40，布局可撤销、重做。
+1. **选场地**　从四个新主题或「旧港遭遇战」「信标争夺」「仓库守夜」开始，也可以选「空白场地」自由搭建。「沿用阵容」会复制主战场的初始阵容、装备、策略和规则。新卡换头像后仍沿用自身的射程和步幅，换武器或改敏捷后会重新计算相应属性。打开沙盒会暂停正在进行的普通战斗。
+2. **布阵**　选红蓝方和单位，连续点空格部署。选卡列表中的「射」为最大攻击格数，「步」为每回合移动格数。选中已有单位可调属性、复制或移动，也可在桌面拖动。纯文字下选择同样的工具，在「坐标」里输入 `B3` 等格号并按回车。总人数上限 40，布局可撤销、重做。
 3. **指挥**　点「先下令」从第 0 步指挥，或在战斗中点单位暂停。选定单位后可移动、集火、改战术或撤令。输入目标格，或点地图取坐标，最后点「下令」。双方都可指挥。切换战术会解除先前的移动或集火目标。
 4. **回看**　支持单步、0.5× 到 8× 播放和直接结算。拖动滑块可回到任一已发生的行动。在过去下令，会从该步改写之后的行动。「重新布阵」保留起始布局，清除本局进度。
 5. **试算百局**　布阵时从当前种子连续模拟 100 局自动战斗。点胜率可回看对应的样本。种子 `0` 的默认旧港布局测得红胜 56 局、蓝胜 44 局。小样本只反映这组种子的结果。
@@ -27,7 +47,9 @@
 下载[信标争夺第 9 步存档](docs/sandbox-1928.json)，在沙盒中点「导入」并确认载入。直接「结算」时，红方在第 4 回合全歼蓝方。将滑块拖回第 9 步，选择 `B1 拜亚基`，让它从 `H2` 移动到 `H5`，点「下令」再结算。蓝方会在第 5 回合以 6 比 4 夺得据点胜利。也可以选「信标争夺」、输入种子 `1928`，单步九次到达同一个局面。
 
 <details>
-<summary>查看同一局的纯文字界面和棋盘规则</summary>
+<summary>对照同一局的图形和纯文字界面，查看棋盘规则</summary>
+
+![沙盒对战中途暂停，蓝方拜亚基刚占领北侧据点，可切换到纯文字继续指挥](docs/sandbox.jpg)
 
 ![纯文字模式的坐标、站位表、指令栏和逐步战报](docs/sandbox-text.jpg)
 
@@ -71,7 +93,7 @@
 
 **想自己组队？** 选「自定义阵容」从空场开始。在两队的「部署」中连续添加预置单位，点卡片上的铅笔换装，或用「新建单位」自定义属性、天然武器和法术。双方各需至少一个单位，合计最多 40 个。战斗中锁定阵容、策略、距离和种子，先重置或结算即可修改。切换剧本会替换整支阵容，喜欢的配置可以提前存进「阵容档案」。
 
-「选项」里可以随机生成 3 对 3 或 5 对 5，对红方做镜像复制，或互换红蓝阵营。编辑单位时，单独填写「入场 HP」即可模拟带伤上阵，留空时使用生命上限。重置、同局复盘和胜率分析都从这份入场配置开始。
+「选项」会从全部 50 张卡中抽取单位，可以随机生成 3 对 3 或 5 对 5，对红方做镜像复制，或互换红蓝阵营。编辑单位时，单独填写「入场 HP」即可模拟带伤上阵，留空时使用生命上限。重置、同局复盘和胜率分析都从这份入场配置开始。
 
 | 剧本 | 可以观察什么 |
 | --- | --- |
@@ -135,7 +157,7 @@
 - **战局回放** 包含开局阵容、实际使用的固定种子或实时投骰记录，以及改选指令。最近 12 局只在当前页面保留。点「收藏」可在本机再次打开，跨设备请用「导出回放」和「导入回放」。文件上限 16 MiB。导入时会复算战局并核对战果。点「从头回放」或「载入此步」才会替换场上阵容并暂停在所选位置。
 - **实时随机局的改选** 会先沿用已有的投骰记录，记录用尽后再实时续掷。请收藏或导出喜欢的改选版，便于下次重现续掷结果。
 - **战术战报** 支持筛选关键事件、伤亡与故障。页面最多显示最近 450 条匹配记录。清屏和筛选都不会删除战报，下载 TXT 可查看当前进度的完整记录。
-- **武器库** 支持搜索、粘贴 JSON 数组、导入本地文件，以及在「Drive 原生数据 (104件)」与「兜底内置数据 (19件)」间切换，底部状态栏与控制台会同步提示当前数据源。已部署单位保留原装备。只有主动点击「从云盘更新」才会请求原项目的 Google Drive 数据，失败时继续使用当前库。载入阵容和武器库都会先校验整份数据，文件上限 2 MiB。
+- **武器库** 支持搜索、粘贴 JSON 数组、导入本地文件，以及在「Drive 原生数据 (104件)」与「兜底内置数据 (19件)」间切换，底部状态栏与控制台会同步提示当前数据源。已部署单位保留原装备。新卡按完整武器名优先选用当前库，缺少的装备使用内置数据。只有主动点击「从云盘更新」才会请求原项目的 Google Drive 数据，失败时继续使用当前库。载入阵容和武器库都会先校验整份数据，文件上限 2 MiB。
 
 武器库接收 1 至 2,000 条记录。可以把下面的数组粘贴到「武器库」，再通过单位编辑器选装。
 
@@ -148,7 +170,7 @@
 
 | JSON 的 `format` | 内容 |
 | --- | --- |
-| `coc7e-arena` | 阵容，`version` 为 `1`。单位可选填 `startHp`，须为 `1` 到 `maxHp` 的整数。省略时以满血入场 |
+| `coc7e-arena` | 阵容，`version` 为 `1`。扩展卡的 `cardId` 用于带入沙盒，旧阵容仍可用。单位可选填 `startHp`，须为 `1` 到 `maxHp` 的整数。省略时以满血入场 |
 | `coc7e-arena-replay` | 单场回放，含规则版本 `rules`、阵容 `setup`、实时投骰记录 `draws`、改选指令 `orders` 和战果 `result` |
 | `coc7e-arena-sandbox` | 沙盒，`version` 为 `1`。存放场地、模式、地形和带站位的单位。可选的 `progress` 记录 `step`、`limit` 和 `orders` |
 | `coc7e-arena-expedition` | 远征档案，`version` 为 `1`。保存种子 `seed`、小队 `crew`、操作 `actions` 与营地计划 `plan`，读档时重建队员、物资和战局 |
@@ -170,7 +192,9 @@
 
 ## 开发与测试
 
-游戏只有 `index.html` 一个运行文件。`arena-engine` 负责共用战斗规则、数据校验和批量模拟。`sandbox-engine` 处理棋盘、寻路、指令和据点，`replay-engine` 负责回放与改选，`arena-challenges` 定义挑战，`expedition-engine` 管理路线、整备、重整、存档和全程战绩。`docs/` 和 `tests/` 无需部署。
+运行时使用 [index.html](index.html) 和 [assets/](assets/)，无需构建或后端。新增卡组集中在 [assets/cards.js](assets/cards.js)，每组对应一张同名的 3 × 3 WebP 图集。卡组中的 `key` 决定存档身份，顺序对应立绘位置。人类装备引用武器库中的完整名称，神话单位可以自带攻击。`cell`、`stance` 是主题战局的初始坐标和行动方式。
+
+`arena-engine` 负责共用战斗规则、数据校验和批量模拟。`sandbox-engine` 处理棋盘、寻路、指令和据点，`replay-engine` 负责回放与改选，`arena-challenges` 定义挑战，`expedition-engine` 管理路线、整备、重整、存档和全程战绩。`docs/` 和 `tests/` 无需部署。
 
 在仓库根目录使用 Node.js 18 或更高版本运行规则测试，无需安装 npm 依赖。
 
@@ -179,6 +203,7 @@ node tests/engine.test.mjs
 node tests/replay.test.mjs
 node tests/expedition.test.mjs
 node tests/sandbox.test.mjs
+node tests/cards.test.mjs
 ```
 
 回放测试会穷举每关的合法改选，检查即时伤害预览、闪避和唯一解。远征测试覆盖三支小队、两条终战路线、整备撤销、跨战伤势、重整、存档复算和战报。浏览器测试使用 Python、Playwright 和 Chromium，从磁盘读取实际页面，拦截外部请求，覆盖完整通关、回放交换、跨标签页进度、禁用存储、策略对照、移动布局及大阵容压力测试。
@@ -192,15 +217,15 @@ python tests/browser.py
 
 沙盒测试覆盖视线和寻路、掩体、争夺胜负、两种界面切换、40 人僵局、试算样本和上面的第 9 步存档。运行 `node tests/arena.bench.mjs` 测量主战场批量分析，`node tests/sandbox.bench.mjs` 测量沙盒引擎。用 `python tests/benchmark.py --modes arena graph text` 测量三个入口的渲染进程 CPU，用 `--modes graph40 text40` 测量满员 8× 播放，或用 `--modes analysis` 测量浏览器内每档 500 场的胜率分析。Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
 
-如需通过 HTTP 本地访问，可运行 `python -m http.server 8000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:8000/`。也可以将包含 `index.html` 的分支根目录用作 GitHub Pages 的发布来源。
+本地预览可在项目根目录运行 `python -m http.server 3000 --bind 127.0.0.1`，然后打开 `http://127.0.0.1:3000/?pack=shoal#sandbox`。GitHub Pages 可直接发布仓库根目录。静态托管时保留 `assets/` 与 `index.html` 的相对位置。如果只看到 14 张经典卡，检查 `assets/cards.js` 是否和页面一起发布。
 
 ### 生成精简版
 
-精简版只压缩可执行 JavaScript，保留全部图像、玩法和存档格式。第一次打包时 npm 需要获取 Terser，游玩时无需安装任何依赖。下面的命令会另存一份 HTML 并对它运行相同的浏览器测试。
+精简版压缩 HTML 内的可执行 JavaScript，把卡组脚本和图集原样复制到输出目录的 `assets/`。请使用独立的输出目录。第一次打包时 npm 需要获取 Terser，游玩时无需安装依赖。
 
 ```sh
-npm exec --yes --package=terser@5.44.1 -- python tools/compact.py /tmp/coc7e-arena-compact.html
-ARENA_HTML=/tmp/coc7e-arena-compact.html python tests/browser.py
+npm exec --yes --package=terser@5.44.1 -- python tools/compact.py /tmp/coc7e-arena-compact/index.html
+ARENA_HTML=/tmp/coc7e-arena-compact/index.html python tests/browser.py
 ```
 
-如果本地已有 `terser` 命令，也可以直接运行 `python tools/compact.py /tmp/coc7e-arena-compact.html`。开发时继续编辑 `index.html`。
+如果本地已有 `terser` 命令，也可以直接运行 `python tools/compact.py /tmp/coc7e-arena-compact/index.html`。需要发布时，将精简目录中的 `index.html` 和 `assets/` 一起部署。
