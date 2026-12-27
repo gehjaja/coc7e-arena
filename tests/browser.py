@@ -1,11 +1,13 @@
 """Optional end-to-end tests. Install Python Playwright and Chromium, then run this file."""
 import json
+import os
 import shutil
 import unittest
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-INDEX = Path(__file__).resolve().parents[1] / "index.html"
+ROOT = Path(__file__).resolve().parents[1]
+INDEX = Path(os.environ.get("ARENA_HTML", ROOT / "index.html")).resolve()
 
 
 class BrowserCase(unittest.TestCase):
@@ -1599,6 +1601,778 @@ class ExpeditionTests(BrowserCase):
         p.reload()
         p.click("#btnExpedition")
         self.assertEqual(self.archive(),data)
+
+class FootprintTests(BrowserCase):
+    def test_weapon_table_is_created_on_demand_and_drops_nodes_on_close(self):
+        p = self.p
+        self.assertEqual(p.locator("#dataTableBody tr").count(), 0)
+        p.click("#btnOpenData")
+        self.assertEqual(p.locator("#dataTableBody tr").count(), 104)
+        p.fill("#dataTableSearch","AK-47")
+        self.assertIn("AK-47",self.text("#dataTableBody"))
+        p.click("#dataDialog [data-close-dialog]")
+        p.wait_for_function("document.querySelector('#dataTableBody').childElementCount === 0")
+        p.click("#btnOpenData")
+        self.assertEqual(p.input_value("#dataTableSearch"),"AK-47")
+        self.assertIn("AK-47",self.text("#dataTableBody"))
+        p.fill("#jsonPasteArea",json.dumps([{"name":f"unit {n}", "damage":"1D6"} for n in range(480)]))
+        p.click("#btnParsePaste")
+        self.assertEqual(p.locator("#dataTableBody tr").count(),120)
+        p.click("#dataNext")
+        self.assertEqual(p.locator("#dataTableBody tr td").first.inner_text(),"121")
+        p.fill("#dataTableSearch","unit 479")
+        self.assertIn("unit 479",self.text("#dataTableBody"))
+        self.assertTrue(p.is_hidden("#dataPages"))
+
+    def test_idle_arena_releases_graphics_and_has_no_permanent_frame_loop(self):
+        p = self.p
+        p.fill("#seed","47")
+        canvas = p.locator("#vfxCanvas")
+        self.assertEqual(canvas.evaluate("e=>e.width*e.height"),0)
+        active = "()=>document.getAnimations().some(a=>a.animationName==='rotate'&&a.playState==='running')"
+        self.assertFalse(p.evaluate(active))
+        p.click("#btnStart")
+        self.assertTrue(p.evaluate(active))
+        p.wait_for_function("document.querySelector('#vfxCanvas').width>0")
+        p.click("#btnPause")
+        self.assertFalse(p.evaluate(active))
+        p.wait_for_function("document.querySelector('#vfxCanvas').width===0",timeout=4500)
+        p.click("#btnStep")
+        p.click("#btnReset")
+        self.assertEqual(canvas.evaluate("e=>e.width*e.height"),0)
+        self.assertFalse(p.evaluate(active))
+
+    def test_arena_reuses_surviving_initiative_tokens_and_static_controls(self):
+        p = self.p
+        p.fill("#seed","1928")
+        p.click("#btnStep")
+        counts = p.evaluate("""() => {
+          const tokens=new Set(initQueue.children);
+          const watch=new MutationObserver(()=>{});
+          for(const el of document.querySelectorAll('.tool-btn,#scenario,#btnPause,#btnStart,[data-dist]')) {
+            watch.observe(el,{childList:true,attributes:true,subtree:true});
+          }
+          btnStep.click();
+          const changes=watch.takeRecords().length;
+          watch.disconnect();
+          return [changes,[...initQueue.children].filter(t=>!tokens.has(t)).length];
+        }""")
+        self.assertEqual(counts,[0,0])
+        self.assertEqual(p.locator("#initQueue .active").count(),1)
+        p.click("#btnFinish")
+        self.assertEqual(p.locator(".init-token.active").count(),0)
+        self.assertEqual(p.locator(".init-token").count(),p.locator(".unit-card:not(.is-dead)").count())
+        self.assertTrue(p.is_enabled(".tool-btn >> nth=0"))
+        p.click("#btnReset")
+        self.assertEqual(p.locator(".init-token").count(),6)
+
+    def test_seeking_reuses_cards_restores_casualties_and_paints_the_log_once(self):
+        p = self.p
+        p.fill("#seed","1928")
+        result = p.evaluate("""() => {
+          const initial=[...document.querySelectorAll('.unit-card')];
+          const tokens=new Set(initQueue.children);
+          btnStep.click();
+          const snapshot=()=>initial.map(c=>[c.classList.contains('is-dead'),
+            ...['.hp-text','.ammo-readout','.tag-list','.damage-count'].map(s=>c.querySelector(s).textContent)]);
+          const first=snapshot();
+          btnFinish.click();
+          const last=snapshot(), report=logBody.textContent;
+          const watch=new MutationObserver(()=>{});
+          watch.observe(logBody,{childList:true});
+          function seek(n) {
+            reviewStep.value=n;
+            reviewStep.dispatchEvent(new Event('change'));
+            const inserted=watch.takeRecords().flatMap(r=>[...r.addedNodes]).filter(n=>n.nodeType===1);
+            return [inserted.length,logBody.childElementCount];
+          }
+          const count=seek(1);
+          const atFirst=snapshot(), stale=document.querySelectorAll('.float-text,.hit-flash,.recoil-hit,.lunge-left,.lunge-right').length;
+          const total=seek(reviewStep.max);
+          watch.disconnect();
+          return {connected:initial.every(c=>c.isConnected),tokens:[...initQueue.children].every(t=>tokens.has(t)),
+                  count,total,first,last,atFirst,atLast:snapshot(),stale,sameLog:report===logBody.textContent};
+        }""")
+        self.assertTrue(result["connected"] and result["tokens"])
+        self.assertEqual(result["stale"],0)
+        self.assertNotEqual(result["first"],result["last"])
+        self.assertEqual(result["atFirst"],result["first"])
+        self.assertEqual(result["atLast"],result["last"])
+        self.assertTrue(result["sameLog"])
+        for added, visible in [result["count"],result["total"]]:
+            self.assertEqual(added,visible)
+
+    def test_rotor_and_vital_bars_animate_without_resizing_the_layout(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","1928")
+        p.click("#btnStart")
+        self.assertTrue(p.evaluate("""() => {
+          const rotor = document.querySelector('.rotor');
+          return rotor.getAnimations().some(a=>a.animationName==='rotate')
+            && !rotor.ownerSVGElement;
+        }"""))
+        p.click("#btnPause")
+        self.assertEqual(p.locator(".rotor").evaluate("e=>e.getAnimations().length"),0)
+        self.assertFalse(p.locator(".unit-card").evaluate_all(
+            "els=>els.some(el=>/box-shadow|border-color/.test(getComputedStyle(el).transitionProperty))"))
+        self.assertEqual(p.locator(".ghost,.bar").evaluate_all(
+            "els=>[...new Set(els.map(el=>getComputedStyle(el).transitionProperty))]"),["transform"])
+        p.emulate_media(reduced_motion="reduce")
+        p.click("#btnFinish")
+        for row in p.locator(".vital").all():
+            fill, value, total = row.evaluate("""e=>[
+              e.querySelector('.bar').getBoundingClientRect().width/
+                e.querySelector('.track').getBoundingClientRect().width,
+              ...e.querySelector('strong').textContent.split('/').map(Number)]""")
+            self.assertAlmostEqual(fill,value/total if total else 0,places=3)
+
+    def test_canvas_fits_local_effects_and_honors_live_motion_preference(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","47")
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        self.assertTrue(p.evaluate("""() => {
+          const v=vfxCanvas.getBoundingClientRect(), s=arenaStage.getBoundingClientRect();
+          return v.width*v.height < s.width*s.height*.92 && v.left>=s.left-1 && v.top>=s.top-1
+            && v.right<=s.right+1 && v.bottom<=s.bottom+1;
+        }"""))
+        p.emulate_media(reduced_motion="reduce")
+        p.wait_for_function("vfxCanvas.width===0 && vfxCanvas.height===0",timeout=1200)
+        p.click("#btnReset")
+        p.click("#btnStep")
+        p.wait_for_timeout(120)
+        self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"),0)
+        p.emulate_media(reduced_motion="no-preference")
+        p.click("#btnReset")
+        p.click("#btnStep")
+        p.wait_for_function("vfxCanvas.width>0")
+        p.click("#btnSandbox")
+        self.assertEqual(p.evaluate("vfxCanvas.width*vfxCanvas.height"),0)
+
+    def test_large_weapon_source_only_fills_the_editor_while_open(self):
+        p = self.p
+        p.set_default_timeout(10000)
+        p.click("#btnOpenData")
+        source = [{"name":f"装备 {i}", "type":f"类型 {i}", "damage":"1D6"} for i in range(2000)]
+        p.fill("#jsonPasteArea",json.dumps(source))
+        p.click("#btnParsePaste")
+        self.assertIn("2000",self.text("#dataDialogStatus"))
+        p.keyboard.press("Escape")
+        choices = p.locator("#ufWeaponCat option,#ufWeaponSelect option")
+        self.assertEqual(choices.count(),0)
+        p.click("#btnNewUnit")
+        self.assertEqual(p.locator("#ufWeaponCat option").count(),2002)
+        self.assertEqual(p.locator("#ufWeaponSelect option").count(),2001)
+        p.fill("#ufWeaponSearch","装备 1999")
+        self.assertEqual(p.locator("#ufWeaponSelect option").count(),2)
+        self.assertEqual(p.input_value("#ufWeaponSelect"),"1999")
+        p.click("#unitDialog .dialog-actions [data-close-dialog]")
+        p.wait_for_function("!ufWeaponCat.length && !ufWeaponSelect.length && !palette.childElementCount")
+        p.click("#btnNewUnit")
+        self.assertEqual(p.input_value("#ufWeaponSearch"),"")
+        self.assertEqual(p.locator("#ufWeaponSelect option").count(),2001)
+        p.select_option("#ufWeaponCat","类型 999")
+        self.assertEqual(p.input_value("#ufWeaponSelect"),"999")
+
+    def test_transient_dialog_lists_drop_nodes_and_reopen_with_the_same_data(self):
+        p = self.p
+        p.set_default_timeout(5000)
+        for trigger,body in [("#btnAddRed","#deployOptions"),("#btnExpedition","#expScene")]:
+            for _ in range(2):
+                p.click(trigger)
+                self.assertGreater(p.locator(body+" > *").count(),0)
+                p.keyboard.press("Escape")
+                p.wait_for_selector(body+" > *",state="detached")
+        p.fill("#seed","1928")
+        p.click("#btnFinish")
+        winner=self.text("#victoryText")
+        for trigger,body in [("#btnSummary","#scoreSummary"),("#btnReview","#filmActions"),
+                             ("#btnHistory","#recentList")]:
+            for _ in range(2):
+                p.click(trigger)
+                self.assertGreater(p.locator(body+" > *").count(),0)
+                p.keyboard.press("Escape")
+                p.wait_for_selector(body+" > *",state="detached")
+        self.assertEqual(self.text("#victoryText"),winner)
+
+class SandboxTests(BrowserCase):
+    def setUp(self):
+        super().setUp()
+        self.context.set_default_timeout(4800)
+
+    def archive(self):
+        with self.p.expect_download() as item:
+            self.p.click("#sbExport")
+        return json.loads(item.value.path().read_text(encoding="utf-8-sig"))
+
+    def upload(self, data):
+        self.p.set_input_files("#sbFile", {"name": "battle.json", "mimeType": "application/json",
+                                           "buffer": json.dumps(data, ensure_ascii=False).encode()})
+
+    def apply_cell(self, cell):
+        self.p.fill("#sbCell", cell)
+        self.p.press("#sbCell", "Enter")
+
+    def test_switch_live_and_rewind_without_rerolling(self):
+        p = self.p
+        p.click("#btnSandbox")
+        self.assertTrue(p.is_visible("#sandboxDialog[open] #sbGraphic"))
+        self.assertEqual(p.locator("#sbGrid [data-cell]").count(), 135)
+        self.assertEqual(p.locator("#sbGrid .sb-token").count(), 7)
+        p.fill("#sbSeed", "0")
+        p.click("#sbStep")
+        self.assertEqual(self.text("#sbStepCount"), "1")
+        before = self.archive()
+        self.assertEqual(before["seed"], 0)
+        p.click("#sbViewText")
+        self.assertTrue(p.is_visible("#sbText"))
+        self.assertEqual(p.locator("#sbGrid, #sandboxDialog .portrait, #sandboxDialog svg:visible").count(), 0)
+        self.assertEqual(self.archive(), before)
+        p.click("#sbRun")
+        p.wait_for_function("Number(sbStepCount.innerText)>=2")
+        p.click("#sbViewGraph")
+        self.assertEqual(self.text("#sbRun").strip(), "暂停")
+        count = int(self.text("#sbStepCount"))
+        p.wait_for_function("n=>Number(sbStepCount.innerText)>n", arg=count)
+        p.click("#sbRun")
+        p.click("#sbFinish")
+        end = self.archive()
+        self.assertGreater(end["progress"]["step"], count)
+        result = self.text("#sbResult")
+        self.assertTrue(result)
+        p.click("#sbViewText")
+        self.assertEqual(self.text("#sbResult"), result)
+        p.fill("#sbSeek", "1")
+        self.assertEqual(self.text("#sbStepCount"), "1")
+        p.click("#sbFinish")
+        self.assertEqual(self.archive(), end)
+        self.assertEqual(self.text("#sbResult"), result)
+        p.click("#sbReset")
+        self.assertEqual(self.text("#sbStepCount"), "0")
+        self.assertNotIn("progress", self.archive())
+
+    def test_deploy_edit_move_copy_obstacles_and_undo(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.select_option("#sbScene", "empty")
+        p.click("#sbStep")
+        self.assertIn("双方", self.text("#sbMsg"))
+        p.click('[data-piece="ghoul"]')
+        p.click('[data-cell="C2"]')
+        p.click('[data-side="blue"]')
+        p.click('[data-piece="byakhee"]')
+        p.click('[data-cell="M5"]')
+        p.click('[data-tool="wall"]')
+        p.click('[data-cell="H3"]')
+        p.click('[data-tool="cover"]')
+        p.click('[data-cell="C2"]')
+        p.click('[data-tool="select"]')
+        p.click('[data-cell="C2"]')
+        self.assertGreater(p.locator("#sbGrid .sb-walk").count(), 0)
+        p.fill("#sbName", "裂口")
+        p.fill("#sbStride", "4")
+        p.select_option("#sbStance", "rush")
+        p.click("#sbSaveUnit")
+        p.click('[data-cell="D2"]')
+        p.click("#sbCopy")
+        p.click('[data-cell="A5"]')
+        data = self.archive()
+        self.assertEqual(data["walls"], ["H3"])
+        self.assertEqual(data["cover"], ["C2"])
+        self.assertEqual([u["cell"] for u in data["units"]], ["D2", "M5", "A5"])
+        self.assertEqual(data["units"][0]["name"], "裂口")
+        self.assertEqual(data["units"][2]["stride"], 4)
+        self.assertEqual(data["units"][2]["stance"], "rush")
+        p.click("#sbUndo")
+        self.assertEqual(p.locator(".sb-token").count(), 2)
+        p.click("#sbRedo")
+        self.assertEqual(self.archive(), data)
+        p.click('[data-tool="erase"]')
+        p.click('[data-cell="A5"]')
+        p.click('[data-cell="H3"]')
+        self.assertEqual(self.archive()["walls"], [])
+        self.assertEqual(p.locator(".sb-token").count(), 2)
+
+    def test_no_graphics_text_only_match_and_order_roundtrip(self):
+        p = self.context.new_page()
+        self.p = p
+        p.goto("http://localhost/#sandbox-text")
+        self.assertTrue(p.is_visible("#sandboxDialog[open] #sbText"))
+        self.assertEqual(p.locator(".unit-card, #sbGrid, .portrait, svg:visible, img:visible, canvas:visible").count(), 0)
+        self.assertEqual(p.locator("canvas").count(), 0)
+        p.select_option("#sbScene", "empty")
+        p.select_option("#sbMode", "control")
+        p.click('[data-tool="wall"]')
+        self.apply_cell("h2")
+        self.assertIn("据点", self.text("#sbMsg"))
+        self.apply_cell("H1")
+        p.click('[data-piece="ghoul"]')
+        self.apply_cell("b5")
+        p.click('[data-side="blue"]')
+        p.click('[data-piece="deep_one"]')
+        self.apply_cell("N5")
+        self.assertIn("B5", self.text("#sbText"))
+        self.assertIn("H1", self.text("#sbText"))
+        p.click("#sbStep")
+        p.select_option("#sbActor", "0")
+        p.select_option("#sbOrder", "move")
+        p.fill("#sbOrderCell", "h8")
+        p.click("#sbIssue")
+        p.click("#sbStep")
+        p.select_option("#sbActor", "1")
+        p.select_option("#sbOrder", "stance")
+        p.select_option("#sbOrderStance", "hold")
+        p.click("#sbIssue")
+        p.click("#sbFinish")
+        data = self.archive()
+        self.assertEqual([(o["slot"],o["type"]) for o in data["progress"]["orders"]], [(0,"move"),(1,"stance")])
+        result = self.text("#sbResult")
+        with p.expect_download() as item:
+            p.click("#sbDownloadLog")
+        log = item.value.path().read_text(encoding="utf-8-sig")
+        self.assertIn("H8", log)
+        self.assertIn("固守", log)
+        self.assertIn("1928", log)
+        p.fill("#sbSeek", "1")
+        save = self.archive()
+        p.click("#sbReset")
+        p.select_option("#sbScene", "siege")
+        self.upload(save)
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.archive(), save)
+        p.click("#sbFinish")
+        self.assertEqual(self.text("#sbResult"), result)
+        self.assertEqual(self.archive(), data)
+        p.fill("#sbSeek", "1")
+        p.select_option("#sbActor", "0")
+        p.select_option("#sbOrder", "focus")
+        p.select_option("#sbTarget", "1")
+        p.click("#sbIssue")
+        branch = self.archive()["progress"]
+        self.assertEqual(branch["limit"], 1)
+        self.assertEqual([o["type"] for o in branch["orders"]], ["move","focus"])
+        p.click("#sbClose")
+        p.wait_for_selector(".unit-card")
+        self.assertEqual(p.locator(".unit-card").count(), 6)
+        p.click("#btnSandbox")
+        self.assertEqual(self.archive()["progress"], branch)
+
+    def test_bad_save_is_non_destructive_custom_names_safe_and_close_pauses(self):
+        p = self.p
+        p.click("#btnSandbox")
+        base = self.archive()
+        self.upload(dict(base, walls=["B3"]))
+        p.wait_for_selector("#sbMsg.hint-err")
+        self.assertTrue(p.is_hidden("#sbAcceptImport"))
+        self.assertEqual(self.archive(), base)
+        base["units"][0]["name"] = '<img src=x onerror="alert(1)">'
+        self.upload(base)
+        p.click("#sbCancelImport")
+        self.assertNotEqual(self.archive(), base)
+        self.upload(base)
+        p.click("#sbAcceptImport")
+        p.click('[data-cell="B3"]')
+        self.assertEqual(p.input_value("#sbName"),base["units"][0]["name"])
+        p.click("#sbViewText")
+        self.assertIn(base["units"][0]["name"], self.text("#sbText"))
+        p.click("#sbRun")
+        p.wait_for_function("Number(sbStepCount.innerText)>=1")
+        p.keyboard.press("Escape")
+        p.wait_for_selector("#sandboxDialog", state="hidden")
+        p.click("#btnSandbox")
+        before = self.archive()
+        p.wait_for_timeout(1100)
+        self.assertEqual(self.archive(), before)
+        self.assertNotEqual(self.text("#sbRun"), "暂停")
+        p.click("#sbFinish")
+        self.assertEqual(p.locator("#sandboxDialog img").count(), 0)
+
+    def test_adopt_arena_does_not_mutate_or_resume_it(self):
+        p = self.p
+        p.fill("#seed", "20")
+        p.select_option("#redTactic","weakest")
+        p.click("#btnStart")
+        p.click("#btnSandbox")
+        p.click("#sbAdopt")
+        data = self.archive()
+        self.assertEqual(len(data["units"]), 6)
+        self.assertEqual(data["tactics"]["red"], "weakest")
+        self.assertEqual(data["seed"], 20)
+        p.click("#sbFinish")
+        p.click("#sbClose")
+        self.assertIn("继续",self.text("#btnPause"))
+        self.assertEqual(p.input_value("#seed"), "20")
+        self.assertEqual(p.input_value("#scenario"), "harbor")
+        self.assertEqual(p.locator(".unit-card").count(), 6)
+
+    def test_small_and_large_layouts_and_reduced_motion(self):
+        p = self.p
+        p.emulate_media(reduced_motion="reduce")
+        for width,height in [(320,600),(390,844),(768,900),(920,660),(1366,768),(1920,1080)]:
+            with self.subTest(width=width):
+                p.set_viewport_size({"width":width,"height":height})
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"),width)
+                p.click("#btnSandbox")
+                for mode in ("Graph","Text"):
+                    p.click("#sbView"+mode)
+                    self.assertTrue(p.evaluate("sandboxDialog.scrollWidth<=sandboxDialog.clientWidth+1"))
+                    self.assertTrue(p.is_visible("#sbRun"))
+                    if mode=="Graph":
+                        self.assertTrue(p.is_visible('[data-cell="O9"]'))
+                        if width>=920 and height>=720:
+                            self.assertTrue(p.evaluate("sandboxDialog.scrollHeight<=sandboxDialog.clientHeight+1"))
+                p.click("#sbViewGraph")
+                p.click("#sbStep")
+                self.assertFalse(p.evaluate("sandboxDialog.getAnimations({subtree:true}).some(a=>a.effect.target.closest('#sbGrid'))"))
+                p.click("#sbReset")
+                p.click("#sbClose")
+                p.wait_for_selector("#sandboxDialog",state="hidden")
+
+    def test_sandbox_batch_examples_use_matching_seeds_without_mutating_the_board(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.fill("#sbSeed", "0")
+        base = self.archive()
+        p.click("#sbSample")
+        p.wait_for_selector("[data-example=blue]")
+        self.assertIn("红胜 56%", self.text("#sbOdds"))
+        self.assertIn("蓝胜 44%", self.text("#sbOdds"))
+        self.assertEqual(self.archive(),base)
+        p.click("#sbViewText")
+        p.click("[data-example=blue]")
+        sample = self.archive()
+        self.assertEqual(sample["seed"],3)
+        self.assertEqual(sample["progress"]["step"],0)
+        self.assertGreater(sample["progress"]["limit"],5)
+        p.click("#sbFinish")
+        self.assertIn("蓝方获胜",self.text("#sbResult"))
+        p.click("#sbReset")
+        p.click("#sbUndo")
+        self.assertEqual(self.archive(),base)
+        p.click("#sbSample")
+        p.select_option("#sbScene","signal")
+        p.wait_for_timeout(450)
+        self.assertTrue(p.is_hidden("#sbOdds"))
+        self.assertEqual(self.archive()["scene"],"signal")
+        p.select_option("#sbScene","empty")
+        p.click("#sbSample")
+        self.assertIn("双方",self.text("#sbMsg"))
+
+    def test_drag_keyboard_and_first_orders_work_without_playback(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.drag_and_drop('[data-cell="C5"]','[data-cell="D4"]')
+        self.assertEqual(self.archive()["units"][1]["cell"],"D4")
+        p.click('[data-tool="cover"]')
+        p.focus('[data-cell="F1"]')
+        p.keyboard.press("ArrowLeft")
+        p.keyboard.press("ArrowDown")
+        p.keyboard.press("ArrowLeft")
+        p.keyboard.press("Enter")
+        self.assertIn("D2", self.archive()["cover"])
+        p.click("#sbPrepare")
+        self.assertEqual(self.text("#sbStepCount"), "0")
+        p.click('[data-cell="D4"]')
+        p.click('[data-cell="D5"]')
+        p.click("#sbIssue")
+        p.select_option("#sbActor", "0")
+        p.select_option("#sbOrder","focus")
+        p.click('[data-cell="M5"]')
+        p.click("#sbIssue")
+        orders = self.archive()["progress"]["orders"]
+        self.assertEqual(orders,[{"step":0,"slot":1,"type":"move","cell":"D5"},
+                                 {"step":0,"slot":0,"type":"focus","target":6}])
+        p.click("#sbViewText")
+        p.click("#sbFinish")
+        self.assertEqual(self.archive()["progress"]["orders"], orders)
+
+    def test_invalid_inputs_and_view_changes_preserve_unsubmitted_fields(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.click('[data-cell="B3"]')
+        p.fill("#sbName", "未保存")
+        p.click("#sbViewText")
+        self.assertEqual(p.input_value("#sbName"), "未保存")
+        p.click("#sbSaveUnit")
+        p.click("#sbDeselect")
+        p.click('[data-tool="wall"]')
+        self.apply_cell("C10")
+        self.assertIn("坐标", self.text("#sbMsg"))
+        self.assertNotIn("C1", self.archive()["walls"])
+        p.fill("#sbSeed", "12345678900")
+        p.click("#sbRun")
+        self.assertIn("种子", self.text("#sbMsg"))
+        self.assertEqual(self.text("#sbStepCount"),"0")
+        p.fill("#sbSeed", "4294967295")
+        p.click("#sbRules")
+        p.check('[data-rule="pulpHp"]')
+        p.select_option("#sbRedDice", "-2")
+        p.click("#sbPrepare")
+        self.assertIn("24/24", self.text("#sbRows"))
+        self.assertIn("未保存", self.text("#sbRows"))
+        data = self.archive()
+        self.assertEqual(data["rules"]["redDice"],-2)
+        self.assertEqual(data["seed"],4294967295)
+
+    def test_offline_without_storage_switches_and_returns_to_the_arena(self):
+        # The sole HTML response comes from disk via BrowserCase's route. Block the network as well.
+        self.context.set_offline(True)
+        p = self.p = self.context.new_page()
+        p.add_init_script("""Object.defineProperty(window,'localStorage',{
+            get(){throw new DOMException('blocked','SecurityError')}
+        })""")
+        p.goto("http://localhost/#sandbox-text")
+        self.assertTrue(p.is_visible("#sbText"))
+        p.click("#sbPrepare")
+        p.click("#sbStep")
+        p.click("#sbViewGraph")
+        self.assertEqual(self.text("#sbStepCount"), "1")
+        self.assertEqual(p.locator("#sbGrid [data-cell]").count(),135)
+        p.click("#sbFinish")
+        data = self.archive()
+        self.assertEqual(data["progress"]["step"],30)
+        p.click("#sbViewText")
+        self.assertEqual(self.archive(),data)
+        p.click("#sbClose")
+        p.wait_for_selector(".unit-card")
+        p.click("#btnOpenData")
+        self.assertEqual(p.locator("#dataTableBody tr").count(),104)
+        p.keyboard.press("Escape")
+        p.click("#btnFinish")
+        self.assertTrue(self.text("#victoryText"))
+
+    def test_forty_units_stalemate_bounds_the_log_and_rebuilds_it_from_a_small_save(self):
+        p = self.p
+        p.click("#btnSandbox")
+        data = self.archive()
+        unit = data["units"][0]
+        data["cover"] = []
+        data["walls"] = [f"H{n}" for n in range(1,10)]
+        data["units"] = [
+            dict(unit, team=team, name=f"守卫{i}", range=1, cell=letters[i//9]+str(i%9+1))
+            for team,letters in (("red","ABC"),("blue","ONM")) for i in range(20)
+        ]
+        self.upload(data)
+        p.click("#sbAcceptImport")
+        self.assertEqual(p.locator(".sb-token").count(),40)
+        p.click('[data-piece="ghoul"]')
+        p.click('[data-cell="F1"]')
+        self.assertIn("40",self.text("#sbMsg"))
+        p.click("#sbSample")
+        p.wait_for_selector("[data-example=draw]",timeout=12000)
+        self.assertIn("平局 100%", self.text("#sbOdds"))
+        p.click("#sbFinish")
+        self.assertEqual(self.text("#sbStepCount"),"1600")
+        self.assertEqual(p.locator("#sbLog li").count(),40)
+        self.assertIn("回合上限",self.text("#sbResult"))
+        save = self.archive()
+        self.assertEqual(save["progress"],{"step":1600,"limit":1600,"orders":[]})
+        self.assertNotIn("events",save)
+        p.fill("#sbSeek","500")
+        p.click("#sbViewText")
+        self.assertEqual(p.locator("#sbRows tr").count(),40)
+        self.assertEqual(self.text("#sbStepCount"),"500")
+        self.upload(save)
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.text("#sbStepCount"),"1600")
+        self.assertEqual(p.locator("#sbLog li").count(),40)
+        with p.expect_download() as report:
+            p.click("#sbDownloadLog")
+        lines=report.value.path().read_text(encoding="utf-8-sig").splitlines()
+        self.assertEqual(sum(line.startswith("第 ") for line in lines),1600)
+
+    def test_documented_beacon_branch_in_both_views(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.set_input_files("#sbFile",ROOT/"docs"/"sandbox-1928.json")
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.text("#sbStepCount"),"9")
+        p.click("#sbFinish")
+        self.assertIn("红方获胜（全歼）",self.text("#sbResult"))
+        p.fill("#sbSeek","9")
+        p.click('[data-cell="H2"]')
+        p.click("#sbViewText")
+        self.assertEqual(p.input_value("#sbActor"),"3")
+        p.fill("#sbOrderCell","H5")
+        p.click("#sbIssue")
+        p.click("#sbViewGraph")
+        self.assertEqual(p.locator(".sb-dest").get_attribute("data-cell"),"H5")
+        p.click("#sbFinish")
+        self.assertIn("蓝方获胜（据点达标）",self.text("#sbResult"))
+        self.assertIn("4 比 6", self.text("#sbResult"))
+
+    def test_steps_reuse_tokens_and_options_and_leave_setup_controls_alone(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.fill("#sbSeed","1928")
+        p.click("#sbPrepare")
+        # The first six moves include a hit and several changes in position, with no deaths.
+        checks = p.evaluate("""() => {
+          const tokens = [...sbGrid.querySelectorAll('.sb-token')];
+          const options = [...sbActor.options, ...sbTarget.options];
+          const setup = new MutationObserver(()=>{});
+          for (const el of [sbSeed,sbRedTactic,sbBlueTactic,sbRandom,sbBrush,sbMapbar,sbGoal]) {
+            setup.observe(el,{attributes:true,childList:true});
+          }
+          for (let i=0;i<6;i++) sbStep.click();
+          const result = [tokens.filter(t=>!t.isConnected).length,
+            options.filter(o=>!o.isConnected).length, setup.takeRecords().length];
+          setup.disconnect();
+          return result;
+        }""")
+        self.assertEqual(checks, [0,0,0])
+        self.assertEqual(self.text("#sbStepCount"),"6")
+        self.assertEqual(self.text('[data-cell="J9"] .sb-token b'),"B3")
+        self.assertIn("J9", self.text("#sbActor option[value='5']"))
+        self.assertIn("J9", self.text("#sbTarget option[value='5']"))
+        self.assertNotEqual(p.locator('[data-cell="J9"] .sb-token i').evaluate(
+            "e=>e.style.getPropertyValue('--hp')"), "100%")
+        p.click("#sbViewText")
+        self.assertIn("J9",self.text("#sbRows tr:nth-child(6)"))
+        self.assertEqual(p.locator(".sb-token").count(),0)
+        p.click("#sbBack")
+        p.click("#sbViewGraph")
+        self.assertEqual(self.text('[data-cell="M5"] .sb-token b'),"B4")
+        p.click("#sbStep")
+        self.assertEqual(self.text('[data-cell="K5"] .sb-token b'),"B4")
+
+    def test_text_step_updates_without_scheduling_animations(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.click("#sbViewText")
+        p.click("#sbStep")
+        # Force style resolution on both sides of the log prepend, as in two separate frames.
+        animations = p.evaluate("""() => {
+          void sbLog.offsetHeight;
+          sbStep.click();
+          return sbLog.getAnimations({subtree:true}).map(a=>a.transitionProperty);
+        }""")
+        self.assertEqual(animations, [])
+        self.assertEqual(self.text("#sbLog li:first-child b"),"#2")
+        self.assertEqual(self.text("#sbLog li:last-child b"),"#1")
+
+    def test_map_effects_are_local_transient_and_removed_on_view_switch(self):
+        p = self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.click("#btnSandbox")
+        p.fill("#sbSeed","1928")
+        # Check during the animation, without waiting a frame or depending on CPU speed.
+        shot = p.evaluate("""() => {
+          sbStep.click();
+          const board = sbGrid.getBoundingClientRect();
+          const svg = sbGrid.querySelector('polyline').ownerSVGElement;
+          const rect = svg.getBoundingClientRect();
+          const moving = sbGrid.getAnimations({subtree:true}).some(a=>a.effect.target.matches('.sb-token'));
+          sbStep.click();
+          const label = sbGrid.querySelector('text');
+          const outcome = [moving,rect.width>0 && rect.width<board.width,rect.height<board.height,
+            !!sbGrid.querySelector('.sb-fx path'),!!label?.textContent,
+            label?.ownerSVGElement.getBoundingClientRect().width < board.width/2];
+          sbViewText.click();
+          return outcome;
+        }""")
+        self.assertEqual(shot,[True]*6)
+        self.assertEqual(p.locator("#sbGrid,.sb-fx").count(),0)
+        p.click("#sbViewGraph")
+        p.click("#sbStep")
+        p.wait_for_function("!sbGrid.querySelector('.sb-fx *')")
+        self.assertEqual(self.text("#sbStepCount"),"3")
+
+    def test_multiple_orders_for_one_step_rebuild_in_reverse_chronological_order(self):
+        p = self.p
+        p.click("#btnSandbox")
+        p.click("#sbViewText")
+        data = self.archive()
+        orders = [dict(step=0,slot=0,type="stance",stance="hold")]
+        orders += [dict(step=1,slot=0,type="stance",stance="rush" if n%2 else "hold") for n in range(45)]
+        data["progress"] = dict(step=0,limit=2,orders=orders)
+        self.upload(data)
+        p.click("#sbAcceptImport")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 1")
+        self.assertEqual(p.locator("#sbLog li").count(),1)
+        p.click("#sbStep")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 46")
+        self.assertEqual(p.locator("#sbLog li").count(),40)
+        self.assertIn("固守",self.text("#sbLog li:first-child"))
+        self.assertIn("突进",self.text("#sbLog li:nth-child(2)"))
+        log=self.text("#sbLog")
+        p.click("#sbStep")
+        self.assertEqual(self.text("#sbLog li:first-child b"),"#2")
+        p.click("#sbBack")
+        self.assertEqual(self.text("#sbLog"),log)
+        p.click("#sbBack")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 1")
+        self.assertEqual(p.locator("#sbLog li").count(),1)
+
+    def test_sound_sleeps_after_last_effect_and_releases_on_mute_or_text(self):
+        p = self.p = self.context.new_page()
+        p.add_init_script("""window.contexts = [];
+          window.AudioContext = class extends AudioContext {
+            constructor(...args) { super(...args); contexts.push(this); }
+          };""")
+        p.goto("http://localhost/#sandbox-text")
+        p.click("#sbStep")
+        self.assertEqual(p.evaluate("contexts.length"),0)
+        p.click("#sbViewGraph")
+        p.click("#sbStep")  # Attack
+        p.wait_for_function("contexts[0]?.state==='running'")
+        p.wait_for_function("contexts[0].state==='suspended'")
+        p.click("#sbStep")
+        p.click("#sbStep")  # Another attack wakes the same device.
+        p.wait_for_function("contexts[0].state==='running'")
+        self.assertEqual(p.evaluate("contexts.length"),1)
+        p.click("#sbViewText")
+        p.wait_for_function("contexts[0].state==='closed'")
+        self.assertEqual(self.text("#sbStepCount"),"4")
+        p.click("#sbViewGraph")
+        p.click("#sbRun")
+        p.wait_for_function("contexts[1]?.state==='running'")
+        p.click("#sbSound")
+        p.wait_for_function("contexts[1].state==='closed'")
+        self.assertEqual(p.get_attribute("#sbSound","aria-pressed"),"false")
+        p.click("#sbClose")
+        p.wait_for_selector(".unit-card")
+        self.assertEqual(p.get_attribute("#btnSound","aria-pressed"),"false")
+
+    def test_direct_text_entry_defers_arena_and_all_art_until_needed(self):
+        self.context.set_offline(True)
+        p = self.p = self.context.new_page()
+        p.goto("http://localhost/#sandbox-text")
+        def image_rules():
+            return p.evaluate("""() => Array.from(document.styleSheets).flatMap(s=>Array.from(s.cssRules))
+                .filter(r=>r.cssText.includes('data:image/webp;base64,')).length""")
+        self.assertTrue(p.is_visible("#sbText"))
+        self.assertEqual(p.locator("main, .mast, canvas, dialog:not(#sandboxDialog)").count(),0)
+        self.assertEqual(image_rules(),0)
+        p.click("#sbStep")
+        p.click("#sbFinish")
+        p.click("#sbReset")
+        self.assertEqual(image_rules(),0)
+        p.click("#sbViewGraph")
+        self.assertGreater(image_rules(),0)
+        self.assertIn("data:image/webp",p.evaluate("getComputedStyle(sbGrid).backgroundImage"))
+        self.assertEqual(p.locator("main, canvas, dialog:not(#sandboxDialog)").count(),0)
+        # The first request for the home roster mounts the arena behind the dialog, just once.
+        p.click("#sbAdopt")
+        self.assertEqual(len(self.archive()["units"]),6)
+        self.assertGreater(image_rules(),0)
+        p.click("#sbClose")
+        p.wait_for_selector("main .unit-card")
+        self.assertEqual(p.locator(".unit-card").count(),6)
+        self.assertEqual(p.locator("#vfxCanvas").count(),1)
+        original=image_rules()
+        for _ in range(2):
+            p.click("#btnSandbox")
+            p.click("#sbViewText")
+            p.click("#sbViewGraph")
+            p.click("#sbClose")
+            p.wait_for_selector("#btnStart")
+        self.assertEqual(image_rules(),original)
+        self.assertEqual(p.locator("main").count(),1)
+        p.click("#btnStep")
+        self.assertEqual(self.text("#reviewIndex"),"1 / 1")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

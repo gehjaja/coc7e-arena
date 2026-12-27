@@ -1,0 +1,192 @@
+{
+  "node": "v24.22.3",
+  "before_sha256": "af87dff24b289c465a91538f0118a67415791734d84226494eec11fd371e311d",
+  "current_sha256": "1c7e13e198cecae7b94ae5a10aa47108f4da699556313586a3389b15d750f9c0",
+  "unit": "milliseconds",
+  "outer_order": [
+    "before-current",
+    "current-before",
+    "before-current",
+    "current-before"
+  ],
+  "arena": {
+    "6 units random 300 games,": {
+      "before": [
+        7.78,
+        4.64,
+        6.22,
+        4.59
+      ],
+      "current": [
+        6.05,
+        5.73,
+        5.35,
+        5.62
+      ],
+      "before_median_ms": 5.43,
+      "current_median_ms": 5.675
+    },
+    "40 units weakest 75 games,": {
+      "before": [
+        9.8,
+        9.69,
+        10.26,
+        9.88
+      ],
+      "current": [
+        7.38,
+        7.21,
+        7.6,
+        7.33
+      ],
+      "before_median_ms": 9.84,
+      "current_median_ms": 7.355
+    },
+    "40 armored random 9 games,": {
+      "before": [
+        70.7,
+        66.54,
+        69.14,
+        66.04
+      ],
+      "current": [
+        42.52,
+        44.41,
+        44.29,
+        41.98
+      ],
+      "before_median_ms": 67.84,
+      "current_median_ms": 43.405
+    },
+    "40 armored deadliest 9 games,": {
+      "before": [
+        120.03,
+        119.02,
+        122.72,
+        122.62
+      ],
+      "current": [
+        43.99,
+        43.73,
+        44.96,
+        44.61
+      ],
+      "before_median_ms": 121.325,
+      "current_median_ms": 44.3
+    }
+  },
+  "sandbox": {
+    "quay 151 games, median steps 43": {
+      "before": [
+        0.51,
+        0.553,
+        0.505,
+        0.542
+      ],
+      "current": [
+        0.406,
+        0.485,
+        0.405,
+        0.422
+      ],
+      "before_median_ms": 0.526,
+      "current_median_ms": 0.414
+    },
+    "signal 151 games, median steps 29": {
+      "before": [
+        0.428,
+        0.456,
+        0.42,
+        0.383
+      ],
+      "current": [
+        0.321,
+        0.346,
+        0.336,
+        0.279
+      ],
+      "before_median_ms": 0.424,
+      "current_median_ms": 0.3285
+    },
+    "siege 151 games, median steps 68": {
+      "before": [
+        0.653,
+        0.694,
+        0.578,
+        0.639
+      ],
+      "current": [
+        0.475,
+        0.486,
+        0.43,
+        0.471
+      ],
+      "before_median_ms": 0.646,
+      "current_median_ms": 0.473
+    },
+    "mixed 31 games, median steps 151": {
+      "before": [
+        1.795,
+        1.641,
+        1.868,
+        1.942
+      ],
+      "current": [
+        1.159,
+        1.132,
+        1.256,
+        1.276
+      ],
+      "before_median_ms": 1.8315,
+      "current_median_ms": 1.2075
+    },
+    "melee 31 games, median steps 394": {
+      "before": [
+        3.37,
+        3.23,
+        3.507,
+        3.835
+      ],
+      "current": [
+        3.058,
+        2.715,
+        3.05,
+        2.868
+      ],
+      "before_median_ms": 3.4385,
+      "current_median_ms": 2.959
+    },
+    "blocked 31 games, median steps 1600": {
+      "before": [
+        4.428,
+        4.632,
+        4.932,
+        4.579
+      ],
+      "current": [
+        3.623,
+        4.053,
+        3.845,
+        3.517
+      ],
+      "before_median_ms": 4.6055,
+      "current_median_ms": 3.734
+    },
+    "armor 31 games, median steps 131": {
+      "before": [
+        0.942,
+        1.06,
+        0.984,
+        0.926
+      ],
+      "current": [
+        0.51,
+        0.474,
+        0.511,
+        0.465
+      ],
+      "before_median_ms": 0.963,
+      "current_median_ms": 0.492
+    }
+  }
+}
