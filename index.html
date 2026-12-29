@@ -1534,7 +1534,11 @@
           if (ticket !== request) return;
           status.hidden = true;
           if (!ok) {
-            label.textContent = title + '资源加载失败，请检查网络后重试。';
+            const localFile = location.protocol === 'file:';
+            label.textContent = localFile
+              ? title + '本地资源缺失，请保留 index.html 与同级 assets/ 文件夹在同一目录后重试。'
+              : title + '资源加载失败，请检查网络后重试。';
+            other.hidden = localFile;
             other.textContent = name === 'arena' ? '进入纯文字沙盒' : '返回主战场';
             other.onclick = () => {
               if (name === 'arena') enter('sandbox', 'text');

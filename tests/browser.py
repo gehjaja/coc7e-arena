@@ -686,6 +686,84 @@ class ArenaTests(BrowserCase):
         self.assertTrue(s1.isdigit() and s2.isdigit())
         self.assertNotEqual(s1, s2)
 
+    def test_keyboard_shortcuts_turbo_speed_and_enhanced_summary(self):
+        p = self.p
+        p.fill("#seed", "1928")
+        # While input has focus, letter/number shortcuts must not hijack typing or start battle.
+        p.focus("#seed")
+        p.keyboard.press("n")
+        self.assertEqual(p.input_value("#seed"), "1928n")
+        self.assertEqual(self.text("#hudStatus"), "待命")
+        p.fill("#seed", "1928")
+        p.evaluate("document.activeElement.blur()")
+
+        # 8x turbo speed via shortcut + button state
+        p.keyboard.press("8")
+        self.assertEqual(p.get_attribute('[data-speed="8"]', "aria-pressed"), "true")
+        self.assertEqual(p.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--speed-mult').trim()"), "8")
+        p.keyboard.press("2")
+        self.assertEqual(p.get_attribute('[data-speed="2"]', "aria-pressed"), "true")
+
+        # Single-step (n), review backward/forward ([ / ]), sound toggle (m), finish (f)
+        p.keyboard.press("n")
+        p.keyboard.press("n")
+        self.assertEqual(self.text("#reviewIndex"), "2 / 2")
+        p.keyboard.press("[")
+        self.assertEqual(self.text("#reviewIndex"), "1 / 2")
+        p.keyboard.press("]")
+        self.assertEqual(self.text("#reviewIndex"), "2 / 2")
+
+        sound_before = p.get_attribute("#btnSound", "aria-pressed")
+        p.keyboard.press("m")
+        self.assertNotEqual(p.get_attribute("#btnSound", "aria-pressed"), sound_before)
+        p.keyboard.press("m")
+        self.assertEqual(p.get_attribute("#btnSound", "aria-pressed"), sound_before)
+
+        # Space toggles play/pause when focus is not on an interactive button
+        p.keyboard.press("Space")
+        self.assertEqual(self.text("#hudStatus"), "交战")
+        p.keyboard.press("Space")
+        self.assertEqual(self.text("#hudStatus"), "暂停")
+
+        # Finish (f) and inspect upgraded battle summary dialog
+        p.keyboard.press("f")
+        p.wait_for_selector("#victoryBanner", state="visible")
+        p.click("#btnSummary")
+        p.wait_for_selector("#summaryDialog[open]")
+        self.assertEqual(p.locator("#scoreSummary .summary-card").count(), 2)
+        self.assertEqual(p.locator("#scoreSummary .summary-highlights strong").count(), 4)
+        self.assertEqual(p.locator("#scoreSummary .mvp-tag").count(), 1)
+        self.assertGreaterEqual(p.locator('#scoreSummary th[scope="col"]').count(), 5)
+
+        # While dialog is open, R shortcut must not reset the arena behind it
+        p.keyboard.press("r")
+        self.assertTrue(p.is_visible("#summaryDialog"))
+        self.assertTrue(p.is_visible("#victoryBanner"))
+
+        # Copy battle summary works cleanly with clipboard API
+        copied = p.evaluate("""async () => {
+            let text = '';
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true, value: { writeText: async v => { text = v; } }
+            });
+            document.querySelector('#btnCopySummary').click();
+            await new Promise(r => setTimeout(r, 30));
+            return text;
+        }""")
+        self.assertIn("克苏鲁电子斗蛐蛐 · 战绩明细", copied)
+        self.assertIn("已复制战报摘要", self.text("#summaryMsg"))
+
+        # Close summary dialog using declarative commandfor/command="close" button
+        p.click('#summaryDialog [commandfor="summaryDialog"][command="close"]')
+        p.wait_for_selector("#summaryDialog", state="hidden")
+        p.wait_for_function("document.querySelector('#scoreSummary').childElementCount === 0")
+
+        # Reset (r) works once dialog is closed
+        p.evaluate("document.activeElement.blur()")
+        p.keyboard.press("r")
+        self.assertEqual(self.text("#hudStatus"), "待命")
+        self.assertTrue(p.is_hidden("#victoryBanner"))
+
 
 class ChronicleTests(BrowserCase):
     def setUp(self):
@@ -3317,6 +3395,23 @@ class SandboxTests(BrowserCase):
         self.assertEqual(p.locator("main").count(),1)
         p.click("#btnStep")
         self.assertEqual(self.text("#reviewIndex"),"1 / 1")
+
+    def test_sandbox_ime_safe_order_and_space_toggle(self):
+        p=self.p
+        p.goto("http://localhost/#sandbox-text")
+        p.wait_for_selector("#sbText")
+        p.click("#sbPrepare")
+        p.fill("#sbOrderCell","H5")
+        p.eval_on_selector("#sbOrderCell",
+            "el=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,cancelable:true}))")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 0")
+        p.press("#sbOrderCell","Enter")
+        self.assertEqual(self.text("#sbOrderCount"),"指令 1")
+        p.locator("#sbTitle").focus()
+        p.keyboard.press("Space")
+        self.assertIn("暂停", self.text("#sbRun"))
+        p.keyboard.press("Space")
+        self.assertIn("继续", self.text("#sbRun"))
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

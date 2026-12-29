@@ -1655,7 +1655,12 @@ function sandboxModule(Arena) {
         $('sbLocation').textContent=next;
       } else if (e.key==='Enter' && e.target.id==='sbOrderCell') {
         e.preventDefault();
+        if (e.isComposing || e.keyCode===229) return;
         attempt(issue);
+      } else if (e.key===' ' && !e.isComposing && e.keyCode!==229 && !e.ctrlKey && !e.metaKey && !e.altKey
+          && !e.target.closest('input,select,textarea,button,a,[role="button"]')) {
+        e.preventDefault();
+        attempt(()=>{ if (!$('sbRun').disabled) play(); });
       } else if (!run && (e.ctrlKey || e.metaKey) && e.key.toLowerCase()==='z' && !e.target.matches('input,select,textarea')) {
         e.preventDefault();
         if (e.shiftKey) restore(after,before);
