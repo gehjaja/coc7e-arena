@@ -603,3 +603,26 @@ test('consecutive shots reuse static priorities but update for casualties and ch
   assert.deepEqual(shots(fire('strongest')),[3,1,2]);
   assert.deepEqual(shots(fire('weakest')),[2,2,1]);
 });
+
+test('dice and damage expose exact min, mean, and max including DB and half-DB', () => {
+  const ak = engine.damage('2D6+1', '0');
+  assert.equal(ak.min, 3);
+  assert.equal(ak.mean, 8);
+  assert.equal(ak.max, 13);
+
+  const claw = engine.damage('1D6+DB', '+1D4');
+  assert.equal(claw.min, 2);
+  assert.equal(claw.mean, 6);
+  assert.equal(claw.max, 10);
+
+  const bow = engine.damage('1D6+[DB]/2', '+1D4');
+  assert.equal(bow.min, 1);
+  assert.equal(bow.mean, 4.75);
+  assert.equal(bow.max, 8);
+
+  const weak = engine.damage('1D3+DB', '-2');
+  assert.equal(weak.min, 0);
+  assert.equal(weak.mean, 0);
+  assert.equal(weak.max, 1);
+});
+

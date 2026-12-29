@@ -764,6 +764,62 @@ class ArenaTests(BrowserCase):
         self.assertEqual(self.text("#hudStatus"), "待命")
         self.assertTrue(p.is_hidden("#victoryBanner"))
 
+    def test_clone_unit_log_search_and_editor_firepower_preview(self):
+        p = self.p
+        # 1. One-click clone duplicates a unit with auto-deduped name on the same side
+        before_red = p.locator("#redCards .unit-card").count()
+        p.locator("#redCards [data-clone]").first.click()
+        self.assertEqual(p.locator("#redCards .unit-card").count(), before_red + 1)
+        self.assertIn("#2", self.text("#redCards"))
+        self.assertEqual(p.input_value("#scenario"), "custom")
+
+        # 2. Live firepower and CoC 7e threshold preview in unit editor
+        p.click("#btnNewUnit")
+        p.wait_for_selector("#unitDialog[open]")
+        spec = self.text("#ufWeaponSpec .spec-calc")
+        self.assertIn("3–13", spec)
+        self.assertIn("均 8", spec)
+        self.assertIn("贯穿均 21", spec)
+        self.assertIn("极难 ≤13", spec)
+        self.assertIn("困难 ≤32", spec)
+        p.fill("#ufSkill", "45")
+        spec_low = self.text("#ufWeaponSpec .spec-calc")
+        self.assertIn("极难 ≤9", spec_low)
+        self.assertIn("大失败 ≥96", spec_low)
+        p.select_option("#ufWeaponSelect", "__CUSTOM__")
+        p.fill("#cwExpr", "1D6+DB")
+        p.select_option("#cwImpale", "×")
+        p.fill("#ufDb", "+1D4")
+        spec_custom = self.text("#ufWeaponSpec .spec-calc")
+        self.assertIn("2–10", spec_custom)
+        self.assertIn("均 6", spec_custom)
+        self.assertIn("极难满伤 10", spec_custom)
+        p.click('#unitDialog [commandfor="unitDialog"][command="close"]')
+        p.wait_for_selector("#unitDialog", state="hidden")
+
+        # 3. Live keyword search in battle log + preservation across review scrubbing
+        p.select_option("#scenario", "harbor")
+        p.fill("#seed", "1928")
+        p.click("#btnFinish")
+        total_lines = p.locator("#logBody .log-line").count()
+        self.assertGreater(total_lines, 5)
+        p.fill("#logSearch", "修格斯")
+        filtered = p.locator("#logBody .log-line").count()
+        self.assertGreater(filtered, 0)
+        self.assertLess(filtered, total_lines)
+        self.assertTrue(all("修格斯" in row for row in p.locator("#logBody .log-msg").all_inner_texts()))
+        # Scrubbing preserves active logSearch
+        p.click("#prevReview")
+        self.assertEqual(p.input_value("#logSearch"), "修格斯")
+        self.assertTrue(all("修格斯" in row for row in p.locator("#logBody .log-msg").all_inner_texts()))
+        # Non-matching query displays empty notice cleanly
+        p.fill("#logSearch", "不存在的神秘目标XYZ")
+        self.assertEqual(p.locator("#logBody .log-line").count(), 0)
+        self.assertIn("未找到匹配", self.text("#logBody .log-empty"))
+        # Clearing restores full log lines
+        p.fill("#logSearch", "")
+        self.assertGreater(p.locator("#logBody .log-line").count(), filtered)
+
 
 class ChronicleTests(BrowserCase):
     def setUp(self):
@@ -1515,6 +1571,17 @@ class ExpeditionTests(BrowserCase):
         self.assertNotEqual(self.text("#expCounter"),before)
         p.click("#expSpeed")
         self.assertIn("2",self.text("#expSpeed"))
+        p.click("#expSpeed")
+        self.assertIn("4",self.text("#expSpeed"))
+        p.click("#expSpeed")
+        self.assertIn("8",self.text("#expSpeed"))
+        p.click("#expSpeed")
+        self.assertIn("1",self.text("#expSpeed"))
+        p.locator("#expTitle").focus()
+        p.keyboard.press("Space")
+        self.assertIn("暂停",self.text("#expPause"))
+        p.keyboard.press("Space")
+        self.assertIn("继续",self.text("#expPause"))
         p.click("#expPause")
         p.click("#expFinish")
         self.assertTrue(p.is_visible("#expResult"))

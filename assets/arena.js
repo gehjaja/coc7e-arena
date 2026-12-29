@@ -1191,12 +1191,30 @@ function arenaModule(Arena) {
         return;
       }
       const spec = Arena.damageSpec(w, state.distance);
+      const db = els.ufDb.value.trim() || '0';
+      const calc = spec.expr ? Arena.damage(spec.expr, db) : null;
+      const skill = els.ufSkill.valueAsNumber;
+      const calcParts = [];
+      if (calc) {
+        const fmtAvg = v => Number.isInteger(v) ? String(v) : v.toFixed(1);
+        const avg = fmtAvg(calc.mean);
+        const critInfo = w.impale === '√'
+          ? `贯穿均 ${fmtAvg(calc.max + calc.mean)}`
+          : `极难满伤 ${calc.max}`;
+        calcParts.push(`<span>${DIST_META[state.distance].label}单发 <strong>${calc.min}–${calc.max}</strong>（均 ${avg} · ${critInfo}）</span>`);
+      }
+      if (Number.isFinite(skill) && skill >= 1 && skill <= 99) {
+        const fumble = skill < 50 ? 96 : 100;
+        const malf = !empty(w.malfunction) && Number.isFinite(Number(w.malfunction)) ? ` · 故障 >${Number(w.malfunction)}` : '';
+        calcParts.push(`<span>检定 <strong>极难 ≤${Math.floor(skill / 5)}</strong> · 困难 ≤${Math.floor(skill / 2)} · 普通 ≤${skill} · 大失败 ≥${fumble}${malf}</span>`);
+      }
       const fields = [
         ['当前伤害',spec.expr], ['攻击',w.attacks], ['装弹',w.ammo], ['贯穿',w.impale],
         ['故障',w.malfunction], ['射程',w.range], ['伤害原文',w.damage], ['结算式',w.dmg_expr],
         ['技能',w.skill], ['类型',w.type], ['年代',w.era], ['年份',w.year], ['价格',w.price]
       ];
-      els.ufWeaponSpec.innerHTML = fields.map(([key,val]) =>
+      const preview = calcParts.length ? `<div class="spec-calc">${calcParts.join('')}</div>` : '';
+      els.ufWeaponSpec.innerHTML = preview + fields.map(([key,val]) =>
         `<div class="spec-item"><span>${key} </span><strong>${escapeHtml(dispVal(val))}</strong></div>`).join('');
     }
 
@@ -1350,6 +1368,7 @@ function arenaModule(Arena) {
           <div class="name-row">
             <h3 class="card-name" title="${name}">${name}</h3>
             <div class="card-tools">
+              <button class="icon-btn tool-btn" data-clone="${index}" aria-label="复制 ${name}" title="复制同配置单位">${icon('copy')}</button>
               <button class="icon-btn tool-btn" data-edit="${index}" aria-label="编辑 ${name}" title="编辑单位与装备">${icon('edit')}</button>
               <button class="icon-btn tool-btn del" data-remove="${index}" aria-label="移除 ${name}" title="移除单位">${icon('close')}</button>
             </div>
@@ -1558,8 +1577,9 @@ function arenaModule(Arena) {
     const logTypes = {system:'系统', normal:'检定', crit:'大成功', impale:'极难', fumble:'故障', blood:'伤亡', amber:'状态', result:'结局'};
     const logLines = [];
     let screenFrom = 0;
-    function visibleLine(entry,filter) {
-      return filter === 'all' || entry.type === filter || (filter === 'key' && !['normal','system'].includes(entry.type));
+    function visibleLine(entry, filter, query = '') {
+      const okType = filter === 'all' || entry.type === filter || (filter === 'key' && !['normal','system'].includes(entry.type));
+      return okType && (!query || entry.text.toLowerCase().includes(query) || entry.stamp.toLowerCase().includes(query));
     }
     function lineMarkup({type, stamp, text}) {
       return `<div class="log-line ${type}"><span class="log-time">${stamp}</span><span class="log-kind">${logTypes[type]}</span><span class="log-msg">${escapeHtml(text)}</span></div>`;
@@ -1568,12 +1588,16 @@ function arenaModule(Arena) {
       const log = els.logBody;
       const follow = replace || log.scrollTop + log.clientHeight >= log.scrollHeight - 12;
       // 从末尾收集可见行。万步结算或切换筛选时不复制整局记录。
-      const lines=[], filter=els.logFilter.value, start=Math.max(from,screenFrom);
+      const lines=[], filter=els.logFilter.value, query=els.logSearch.value.trim().toLowerCase(), start=Math.max(from,screenFrom);
       for (let i=logLines.length-1;i>=start && lines.length<450;i--) {
-        if (visibleLine(logLines[i],filter)) lines.push(lineMarkup(logLines[i]));
+        if (visibleLine(logLines[i],filter,query)) lines.push(lineMarkup(logLines[i]));
       }
       if (replace) log.replaceChildren();
+      else if (lines.length) log.querySelector('.log-empty')?.remove();
       if (lines.length) log.insertAdjacentHTML('beforeend',lines.reverse().join(''));
+      else if (replace && (query || filter !== 'all') && logLines.length > screenFrom) {
+        log.innerHTML = `<div class="log-empty">未找到匹配「${escapeHtml(els.logSearch.value.trim() || els.logFilter.selectedOptions[0]?.textContent || '')}」的战报</div>`;
+      }
       while (log.childElementCount > 450) log.firstElementChild.remove();
       if (follow) log.scrollTop = log.scrollHeight;
       els.btnExportLog.disabled = !logLines.length;
@@ -1583,10 +1607,11 @@ function arenaModule(Arena) {
       const stamp = round ? 'R' + String(round).padStart(2,'0') : 'SYS';
       logLines.push({type,stamp,text});
     }
-    function startLog(filter='all') {
+    function startLog(filter='all', query='') {
       logLines.length = 0;
       screenFrom = 0;
       els.logFilter.value = filter;
+      els.logSearch.value = query;
       els.logBody.replaceChildren();
     }
 
@@ -1741,7 +1766,7 @@ function arenaModule(Arena) {
       updateHud();
     }
 
-    function begin(paused, seed = readSeed(), tape = null, record = null, filter = 'all') {
+    function begin(paused, seed = readSeed(), tape = null, record = null, filter = 'all', query = '') {
       stopPlayback();
       const game = record ? Replay.start(record) : Arena.createBattle(Arena.prepare(setup()), seed, true, tape);
       state.record = record;
@@ -1751,7 +1776,7 @@ function arenaModule(Arena) {
       state.paused = paused;
       state.units = game.units;
       els.victoryBanner.hidden = true;
-      startLog(filter);
+      startLog(filter, query);
       appendLog('system',describeFight());
       // 部署发生变化时 resetBattle 已重建卡片。单步、结算和回看会立即交给 advance 绘制。
       if (!paused) {
@@ -1817,7 +1842,7 @@ function arenaModule(Arena) {
       if (!state.battle || (active() && !state.paused) || step < 1 || step > state.furthest || step === state.step) return;
       const {seed, tape} = state.battle;
       const furthest = state.furthest;
-      begin(true, seed, tape, state.record, els.logFilter.value);
+      begin(true, seed, tape, state.record, els.logFilter.value, els.logSearch.value);
       state.furthest = furthest;
       advance(true,step);
     }
@@ -2774,6 +2799,18 @@ function arenaModule(Arena) {
         if (active()) return;
         const b = e.target.closest('button');
         if (!b) return;
+        if (b.dataset.clone !== undefined) {
+          if (state.roster.length >= Arena.MAX_UNITS) {
+            notify(`战场最多容纳 ${Arena.MAX_UNITS} 个单位`);
+            return;
+          }
+          const src = state.roster[Number(b.dataset.clone)];
+          if (!src) return;
+          const name = uniqueName(src.name, src.team);
+          state.roster.push(Arena.readUnit({...src, name}, state.roster.length));
+          rosterChanged(`已复制 ${teamTag(src)} → ${name}。`);
+          return;
+        }
         if (b.dataset.edit !== undefined) openUnitModal(Number(b.dataset.edit));
         if (b.dataset.deploy) openDeployment(b.dataset.deploy);
         if (b.dataset.remove !== undefined) {
@@ -2793,6 +2830,7 @@ function arenaModule(Arena) {
       els.prevReview.addEventListener('click',()=>seek(state.step - 1));
       els.nextReview.addEventListener('click',()=>seek(state.step + 1));
       els.logFilter.addEventListener('change',()=>renderLog());
+      els.logSearch.addEventListener('input',()=>renderLog());
       els.btnClearLog.addEventListener('click',()=>{ screenFrom = logLines.length; renderLog(); });
       els.btnExportLog.addEventListener('click',exportLog);
       els.btnArchive.addEventListener('click',openArchive);
@@ -3545,7 +3583,7 @@ function arenaModule(Arena) {
           case 'expFight': act({type:'fight',...run.plan}); break;
           case 'expPause': pause(); break;
           case 'expSpeed':
-            speed = speed===4 ? 1 : speed*2;
+            speed = speed===8 ? 1 : speed*2;
             b.textContent=speed+'×';
             queueStep();
             break;
@@ -3563,6 +3601,13 @@ function arenaModule(Arena) {
         if (!button || button.disabled || !dialog.open) return;
         try { handleButton(button); }
         catch (error) { toast(error.message,true); }
+      });
+      dialog.addEventListener('keydown',e=>{
+        if (!dialog.open || !show || e.defaultPrevented || e.isComposing || e.keyCode===229 || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key===' ' && !e.target.closest('input,select,textarea,button,a,[role="button"]')) {
+          e.preventDefault();
+          pause();
+        }
       });
       dialog.addEventListener('input',e=>{
         if (endless && e.target.id==='expSeed') previewTeams();
@@ -4252,6 +4297,8 @@ function arenaModule(Arena) {
       els.ufWeaponSearch.addEventListener('input',()=>refreshWeaponSelectOptions());
       els.ufWeaponSelect.addEventListener('change',renderSelectedWeaponSpec);
       els.customWeaponFields.addEventListener('input',renderSelectedWeaponSpec);
+      els.ufSkill.addEventListener('input',renderSelectedWeaponSpec);
+      els.ufDb.addEventListener('input',renderSelectedWeaponSpec);
       els.unitForm.addEventListener('submit',submitUnit);
       els.unitForm.addEventListener('input',()=>{ els.unitError.textContent = ''; });
       els.palette.addEventListener('click',event=>{
@@ -4565,6 +4612,7 @@ function arenaModule(Arena) {
           <span>阵亡 <strong id="statKills">0</strong></span>
         </div>
         <div class="tools">
+          <input id="logSearch" type="search" placeholder="筛选单位/词条…" aria-label="按单位或关键词筛选战报" autocomplete="off" />
           <select id="logFilter" aria-label="筛选战报">
             <option value="all">全部事件</option><option value="key">关键事件</option><option value="blood">伤亡</option><option value="fumble">故障 / 大失败</option>
           </select>

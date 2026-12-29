@@ -227,6 +227,7 @@
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3ZM8 12l3 3 5-6"/></symbol>
       <symbol id="i-aid" viewBox="0 0 24 24"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></symbol>
       <symbol id="i-move" viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
 
     </defs>
   </svg>
@@ -262,7 +263,7 @@
         const expr = normalize(raw).toLowerCase();
         if (expr.length > 96 || !/^[+-]?(?:\d*d\d+|\d+)(?:[+-](?:\d*d\d+|\d+))*$/.test(expr)) return null;
         const terms = [];
-        let min = 0, max = 0, budget = 100;
+        let min = 0, max = 0, mean = 0, budget = 100;
         for (const [, op, quantity, faces] of expr.matchAll(/([+-]?)(\d*)(?:d(\d+))?(?=[+-]|$)/g)) {
           if (!quantity && !faces) continue;
           const sign = op === '-' ? -1 : 1;
@@ -272,10 +273,11 @@
           const high = sides ? n * sides : n;
           min += sign === 1 ? n : -high;
           max += sign === 1 ? high : -n;
+          mean += sign * (sides ? n * (sides + 1) / 2 : n);
           terms.push({sign, n, sides});
         }
         return {
-          min, max,
+          min, max, mean,
           roll(random, describe = true) {
             let total = 0, detail = '';
             for (const {sign, n, sides} of terms) {
@@ -306,7 +308,10 @@
         if (!base || (match && !bonus)) return null;
         const half = match && /半|\/2/.test(match[1]);
         const adjusted = n => half ? Math.trunc(n / 2) : n;
+        const meanBonus = bonus ? (half ? bonus.mean / 2 : bonus.mean) : 0;
         return {
+          min: Math.max(0, base.min + (bonus ? adjusted(bonus.min) : 0)),
+          mean: Math.max(0, base.mean + meanBonus),
           max: Math.max(0, base.max + (bonus ? adjusted(bonus.max) : 0)),
           roll(random, describe = true) {
             const result = base.roll(random, describe);
