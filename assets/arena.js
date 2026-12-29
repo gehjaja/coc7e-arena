@@ -487,6 +487,7 @@ function arenaModule(Arena) {
       releaseTimer: 0,
       lastTs: 0,
       offscreen: false,
+      anchors: new Map(),
       get reducedMotion() { return this.offscreen || motion.matches || document.hidden; },
 
       init() {
@@ -508,7 +509,12 @@ function arenaModule(Arena) {
         document.addEventListener('visibilitychange',respectMotion);
       },
 
-      resize() {
+      invalidateAnchors() {
+        this.anchors.clear();
+      },
+
+      resize(scrollOnly = false) {
+        if (!scrollOnly) this.anchors.clear();
         if (!this.ctx || !this.effects.length) return;
         const rect = els.arenaStage.getBoundingClientRect();
         this.stageW = Math.max(1,Math.floor(rect.width));
@@ -519,13 +525,13 @@ function arenaModule(Arena) {
         this.fitNext = true;
       },
 
-      // 坐标保持相对整个战场。缓冲区仅覆盖正在绘制的轨迹、粒子及其阴影。
+      // 坐标保持相对整个战场。缓冲区仅覆盖正在绘制的轨迹、粒子及其光晕。
       fit() {
         const {stageW,stageH,clipTop,clipBottom}=this;
         let x0=stageW,y0=stageH,x1=0,y1=0;
         for (const e of this.effects) {
           const r=e.type==='ring' ? e.maxR+32 : e.type==='particle' ? 20 :
-            e.type==='lock' || e.type==='tracer' ? 32 : e.type==='muzzle' ? e.size*1.25+30 : 60;
+            e.type==='lock' || e.type==='tracer' ? 32 : e.type==='muzzle' ? e.size*1.5+16 : 60;
           const ax=e.x1 ?? e.x, ay=e.y1 ?? e.y, bx=e.x2 ?? ax, by=e.y2 ?? ay;
           x0=Math.min(x0,ax-r,bx-r);
           y0=Math.min(y0,ay-r,by-r);
@@ -574,15 +580,18 @@ function arenaModule(Arena) {
 
       getAnchor(unitId, edge = 'center') {
         if (this.reducedMotion) return null;
-        const card = getCardEl(unitId);
-        if (!card) return null;
-        const sr = els.arenaStage.getBoundingClientRect();
-        const cr = card.getBoundingClientRect();
-        const cy = cr.top - sr.top + cr.height * 0.48;
-        let cx = cr.left - sr.left + cr.width * 0.5;
-        if (edge === 'right') cx = cr.left - sr.left + cr.width - 6;
-        else if (edge === 'left') cx = cr.left - sr.left + 6;
-        return { x: cx, y: cy, w: cr.width, h: cr.height };
+        let box = this.anchors.get(unitId);
+        if (!box) {
+          const card = getCardEl(unitId);
+          if (!card) return null;
+          const sr = els.arenaStage.getBoundingClientRect();
+          const cr = card.getBoundingClientRect();
+          box = { left: cr.left - sr.left, top: cr.top - sr.top, w: cr.width, h: cr.height };
+          this.anchors.set(unitId, box);
+        }
+        const cy = box.top + box.h * 0.48;
+        const cx = edge === 'right' ? box.left + box.w - 6 : edge === 'left' ? box.left + 6 : box.left + box.w * 0.5;
+        return { x: cx, y: cy, w: box.w, h: box.h };
       },
 
       push(eff) {
@@ -592,7 +601,7 @@ function arenaModule(Arena) {
         this.effects.push(eff);
         if (!this.rafId) {
           clearTimeout(this.releaseTimer);
-          this.resize();
+          this.resize(true);
           this.lastTs = performance.now();
           this.frame ??= ts=>this.tick(ts);
           this.rafId = requestAnimationFrame(this.frame);
@@ -755,7 +764,8 @@ function arenaModule(Arena) {
       },
 
       spawnImpactSparks(x, y, color, count) {
-        for (let i = 0; i < count; i++) {
+        const total = state.speed > 4 ? Math.ceil(count / 2) : count;
+        for (let i = 0; i < total; i++) {
           const ang = Math.random() * Math.PI * 2;
           const spd = 60 + Math.random() * 190;
           this.push({
@@ -792,14 +802,17 @@ function arenaModule(Arena) {
         // 低速准星和余焰按 30 Hz 绘制。滚动、调整尺寸及清空时立即重绘。
         if (count) {
           this.rafId=requestAnimationFrame(this.frame);
-          if (this.scrolled) this.resize();
+          if (this.scrolled) this.resize(true);
           const interval=1000/(fast ? 60 : 30);
           if (!this.fitNext && ts-this.lastPaint<interval-.5) return;
           this.lastPaint=this.fitNext || ts-this.lastPaint>=2*interval ? ts : this.lastPaint+interval;
         }
         const visible=count && this.fit();
         if (this.w) ctx.clearRect(this.left,this.top,this.w,this.h);
-        if (visible) for (const e of this.effects) if (e.t>=0) this.drawEffect(ctx,e,e.t/e.dur);
+        if (visible) {
+          for (const e of this.effects) if (e.t>=0) this.drawEffect(ctx,e,e.t/e.dur);
+          ctx.globalAlpha = 1;
+        }
         if (!count) {
           this.rafId = 0;
           // 相邻行动复用缓冲区。停播后将画布归零，避免长时间持有像素内存。
@@ -807,7 +820,96 @@ function arenaModule(Arena) {
         }
       },
 
+      // 用双层半透明光晕替代 shadowBlur 高斯模糊，减少软件光栅化与每帧状态保存开销。
       drawEffect(ctx, e, p) {
+        if (e.type === 'particle') {
+          const alpha = 1 - p;
+          const r = e.size * (1 - p * 0.4);
+          ctx.fillStyle = e.color;
+          if (r >= 2.2) {
+            ctx.globalAlpha = alpha * 0.25;
+            ctx.beginPath();
+            ctx.arc(e.x, e.y, r * 1.85, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = alpha;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+        if (e.type === 'smoke') {
+          ctx.globalAlpha = (1 - p) * 0.42;
+          ctx.fillStyle = '#3a4a44';
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.size * (0.7 + p * 0.9), 0, Math.PI * 2);
+          ctx.fill();
+          return;
+        }
+        if (e.type === 'tracer') {
+          const headP = Math.min(1, p * 1.25);
+          const tailP = Math.max(0, headP - 0.34);
+          const dx = e.x2 - e.x1, dy = e.y2 - e.y1;
+          const hx = e.x1 + dx * headP, hy = e.y1 + dy * headP;
+          const tx = e.x1 + dx * tailP, ty = e.y1 + dy * tailP;
+          const mx = tx + (hx - tx) * 0.65, my = ty + (hy - ty) * 0.65;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = e.color;
+          ctx.globalAlpha = 0.24;
+          ctx.lineWidth = e.width * 2.8;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(hx, hy);
+          ctx.stroke();
+          ctx.globalAlpha = 0.92;
+          ctx.lineWidth = e.width;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = Math.max(1.2, e.width * 0.72);
+          ctx.beginPath();
+          ctx.moveTo(mx, my);
+          ctx.lineTo(hx, hy);
+          ctx.stroke();
+          return;
+        }
+        if (e.type === 'ring') {
+          const r = 6 + (e.maxR - 6) * (1 - Math.pow(1 - p, 2));
+          const alpha = 1 - p;
+          const lw = e.lw * (1 - p * 0.6);
+          ctx.strokeStyle = e.color;
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
+          ctx.globalAlpha = alpha * 0.26;
+          ctx.lineWidth = lw * 2.8;
+          ctx.stroke();
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+          return;
+        }
+        if (e.type === 'lightning') {
+          const alpha = 1 - p;
+          const segs = 10;
+          ctx.beginPath();
+          ctx.moveTo(e.x1, e.y1);
+          for (let i = 1; i <= segs; i++) {
+            const f = i / segs;
+            const jitter = i === segs ? 0 : (Math.random() - 0.5) * 28;
+            ctx.lineTo(e.x1 + (e.x2 - e.x1) * f, e.y1 + (e.y2 - e.y1) * f + jitter);
+          }
+          ctx.strokeStyle = e.color;
+          ctx.globalAlpha = alpha * 0.24;
+          ctx.lineWidth = 10;
+          ctx.stroke();
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+          ctx.strokeStyle = e.core;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          return;
+        }
         ctx.save();
         if (e.type === 'lock') {
           const alpha = Math.sin(p * Math.PI) * 0.75;
@@ -834,34 +936,22 @@ function arenaModule(Arena) {
           ctx.moveTo(0, r - 4); ctx.lineTo(0, r + 5);
           ctx.stroke();
 
-        } else if (e.type === 'tracer') {
-          const headP = Math.min(1, p * 1.25);
-          const tailP = Math.max(0, headP - 0.34);
-          const hx = e.x1 + (e.x2 - e.x1) * headP;
-          const hy = e.y1 + (e.y2 - e.y1) * headP;
-          const tx = e.x1 + (e.x2 - e.x1) * tailP;
-          const ty = e.y1 + (e.y2 - e.y1) * tailP;
-          const grad = ctx.createLinearGradient(tx, ty, hx, hy);
-          grad.addColorStop(0, 'rgba(255,255,255,0)');
-          grad.addColorStop(0.65, e.color);
-          grad.addColorStop(1, '#ffffff');
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = e.width;
-          ctx.lineCap = 'round';
-          ctx.shadowColor = e.color;
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(hx, hy);
-          ctx.stroke();
-
         } else if (e.type === 'muzzle') {
-          ctx.globalAlpha = 1 - p;
-          ctx.translate(e.x, e.y);
-          ctx.fillStyle = '#fff5cc';
-          ctx.shadowColor = '#f5b038';
-          ctx.shadowBlur = 16;
+          const alpha = 1 - p;
           const sz = e.size * (1 - p * 0.4);
+          ctx.translate(e.x, e.y);
+          const halo = sz * 1.45;
+          ctx.globalAlpha = alpha * 0.34;
+          ctx.fillStyle = '#f5b038';
+          ctx.beginPath();
+          ctx.moveTo(0, -halo * 0.42);
+          ctx.lineTo(e.dir * halo * 1.25, 0);
+          ctx.lineTo(0, halo * 0.42);
+          ctx.lineTo(-e.dir * halo * 0.25, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = '#fff5cc';
           ctx.beginPath();
           ctx.moveTo(0, -sz * 0.35);
           ctx.lineTo(e.dir * sz * 1.25, 0);
@@ -870,65 +960,23 @@ function arenaModule(Arena) {
           ctx.closePath();
           ctx.fill();
 
-        } else if (e.type === 'ring') {
-          const r = 6 + (e.maxR - 6) * (1 - Math.pow(1 - p, 2));
-          ctx.globalAlpha = 1 - p;
-          ctx.strokeStyle = e.color;
-          ctx.lineWidth = e.lw * (1 - p * 0.6);
-          ctx.shadowColor = e.color;
-          ctx.shadowBlur = 12;
-          ctx.beginPath();
-          ctx.arc(e.x, e.y, r, 0, Math.PI * 2);
-          ctx.stroke();
-
-        } else if (e.type === 'lightning') {
-          ctx.globalAlpha = 1 - p;
-          const segs = 10;
-          ctx.beginPath();
-          ctx.moveTo(e.x1, e.y1);
-          for (let i = 1; i <= segs; i++) {
-            const f = i / segs;
-            const jitter = i === segs ? 0 : (Math.random() - 0.5) * 28;
-            ctx.lineTo(e.x1 + (e.x2 - e.x1) * f, e.y1 + (e.y2 - e.y1) * f + jitter);
-          }
-          ctx.strokeStyle = e.color;
-          ctx.lineWidth = 4.5;
-          ctx.shadowColor = e.color;
-          ctx.shadowBlur = 14;
-          ctx.stroke();
-          ctx.strokeStyle = e.core;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-
         } else if (e.type === 'slash') {
-          ctx.globalAlpha = 1 - p;
+          const alpha = 1 - p;
+          const lw = 3.6 * (1 - p * 0.5);
           ctx.translate(e.x, e.y);
           ctx.strokeStyle = e.color;
-          ctx.shadowColor = e.color;
-          ctx.shadowBlur = 12;
-          ctx.lineWidth = 3.6 * (1 - p * 0.5);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
           for (const off of [-10, 0, 10]) {
-            ctx.beginPath();
             ctx.moveTo(-26 + off * 0.4, -22 + off);
             ctx.quadraticCurveTo(4, off - 6, 28 + off * 0.4, 20 + off);
-            ctx.stroke();
           }
-
-        } else if (e.type === 'particle') {
-          ctx.globalAlpha = 1 - p;
-          ctx.fillStyle = e.color;
-          ctx.shadowColor = e.color;
-          ctx.shadowBlur = 6;
-          ctx.beginPath();
-          ctx.arc(e.x, e.y, e.size * (1 - p * 0.4), 0, Math.PI * 2);
-          ctx.fill();
-
-        } else if (e.type === 'smoke') {
-          ctx.globalAlpha = (1 - p) * 0.42;
-          ctx.fillStyle = '#3a4a44';
-          ctx.beginPath();
-          ctx.arc(e.x, e.y, e.size * (0.7 + p * 0.9), 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = alpha * 0.26;
+          ctx.lineWidth = lw * 2.4;
+          ctx.stroke();
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = lw;
+          ctx.stroke();
         }
         ctx.restore();
       }
@@ -995,7 +1043,7 @@ function arenaModule(Arena) {
       let currentType = '';
       const weapons = raw.map((w,i) => {
         try { return Arena.readWeapon(w); }
-        catch (error) { throw new Error(`第 ${i+1} 条：${error.message}`); }
+        catch (error) { throw new Error(`第 ${i+1} 条：${error.message}`, { cause: error }); }
       });
       const types = weapons.map(w => {
         if (!empty(w.type)) currentType = String(w.type);
@@ -1143,12 +1191,30 @@ function arenaModule(Arena) {
         return;
       }
       const spec = Arena.damageSpec(w, state.distance);
+      const db = els.ufDb.value.trim() || '0';
+      const calc = spec.expr ? Arena.damage(spec.expr, db) : null;
+      const skill = els.ufSkill.valueAsNumber;
+      const calcParts = [];
+      if (calc) {
+        const fmtAvg = v => Number.isInteger(v) ? String(v) : v.toFixed(1);
+        const avg = fmtAvg(calc.mean);
+        const critInfo = w.impale === '√'
+          ? `贯穿均 ${fmtAvg(calc.max + calc.mean)}`
+          : `极难满伤 ${calc.max}`;
+        calcParts.push(`<span>${DIST_META[state.distance].label}单发 <strong>${calc.min}–${calc.max}</strong>（均 ${avg} · ${critInfo}）</span>`);
+      }
+      if (Number.isFinite(skill) && skill >= 1 && skill <= 99) {
+        const fumble = skill < 50 ? 96 : 100;
+        const malf = !empty(w.malfunction) && Number.isFinite(Number(w.malfunction)) ? ` · 故障 >${Number(w.malfunction)}` : '';
+        calcParts.push(`<span>检定 <strong>极难 ≤${Math.floor(skill / 5)}</strong> · 困难 ≤${Math.floor(skill / 2)} · 普通 ≤${skill} · 大失败 ≥${fumble}${malf}</span>`);
+      }
       const fields = [
         ['当前伤害',spec.expr], ['攻击',w.attacks], ['装弹',w.ammo], ['贯穿',w.impale],
         ['故障',w.malfunction], ['射程',w.range], ['伤害原文',w.damage], ['结算式',w.dmg_expr],
         ['技能',w.skill], ['类型',w.type], ['年代',w.era], ['年份',w.year], ['价格',w.price]
       ];
-      els.ufWeaponSpec.innerHTML = fields.map(([key,val]) =>
+      const preview = calcParts.length ? `<div class="spec-calc">${calcParts.join('')}</div>` : '';
+      els.ufWeaponSpec.innerHTML = preview + fields.map(([key,val]) =>
         `<div class="spec-item"><span>${key} </span><strong>${escapeHtml(dispVal(val))}</strong></div>`).join('');
     }
 
@@ -1302,6 +1368,7 @@ function arenaModule(Arena) {
           <div class="name-row">
             <h3 class="card-name" title="${name}">${name}</h3>
             <div class="card-tools">
+              <button class="icon-btn tool-btn" data-clone="${index}" aria-label="复制 ${name}" title="复制同配置单位">${icon('copy')}</button>
               <button class="icon-btn tool-btn" data-edit="${index}" aria-label="编辑 ${name}" title="编辑单位与装备">${icon('edit')}</button>
               <button class="icon-btn tool-btn del" data-remove="${index}" aria-label="移除 ${name}" title="移除单位">${icon('close')}</button>
             </div>
@@ -1352,7 +1419,10 @@ function arenaModule(Arena) {
         ammo.classList.toggle('empty',u.ammo === 0);
       }
       const tags=unitTags(u), damage=u.totalDamageDealt;
-      if (old.tags!==tags) card.querySelector('.tag-list').innerHTML=tags;
+      if (old.tags!==tags) {
+        card.querySelector('.tag-list').innerHTML=tags;
+        vfx.invalidateAnchors();
+      }
       if (old.damage!==damage) card.querySelector('.damage-count').textContent=damage;
       cardValues.set(card,{hp:u.hp,san:u.san,ammo:u.ammo,tags,damage});
     }
@@ -1375,7 +1445,7 @@ function arenaModule(Arena) {
 
     const initiativeTokens = new WeakMap();
     function renderInitiative() {
-      const order = state.battle?.order.length ? state.battle.order : [...state.units].sort((a,b) => b.dex - a.dex);
+      const order = state.battle?.order.length ? state.battle.order : state.units.toSorted((a,b) => b.dex - a.dex);
       const queue=els.initQueue;
       const tokens=[];
       for (const u of order) {
@@ -1507,8 +1577,9 @@ function arenaModule(Arena) {
     const logTypes = {system:'系统', normal:'检定', crit:'大成功', impale:'极难', fumble:'故障', blood:'伤亡', amber:'状态', result:'结局'};
     const logLines = [];
     let screenFrom = 0;
-    function visibleLine(entry,filter) {
-      return filter === 'all' || entry.type === filter || (filter === 'key' && !['normal','system'].includes(entry.type));
+    function visibleLine(entry, filter, query = '') {
+      const okType = filter === 'all' || entry.type === filter || (filter === 'key' && !['normal','system'].includes(entry.type));
+      return okType && (!query || entry.text.toLowerCase().includes(query) || entry.stamp.toLowerCase().includes(query));
     }
     function lineMarkup({type, stamp, text}) {
       return `<div class="log-line ${type}"><span class="log-time">${stamp}</span><span class="log-kind">${logTypes[type]}</span><span class="log-msg">${escapeHtml(text)}</span></div>`;
@@ -1517,12 +1588,16 @@ function arenaModule(Arena) {
       const log = els.logBody;
       const follow = replace || log.scrollTop + log.clientHeight >= log.scrollHeight - 12;
       // 从末尾收集可见行。万步结算或切换筛选时不复制整局记录。
-      const lines=[], filter=els.logFilter.value, start=Math.max(from,screenFrom);
+      const lines=[], filter=els.logFilter.value, query=els.logSearch.value.trim().toLowerCase(), start=Math.max(from,screenFrom);
       for (let i=logLines.length-1;i>=start && lines.length<450;i--) {
-        if (visibleLine(logLines[i],filter)) lines.push(lineMarkup(logLines[i]));
+        if (visibleLine(logLines[i],filter,query)) lines.push(lineMarkup(logLines[i]));
       }
       if (replace) log.replaceChildren();
+      else if (lines.length) log.querySelector('.log-empty')?.remove();
       if (lines.length) log.insertAdjacentHTML('beforeend',lines.reverse().join(''));
+      else if (replace && (query || filter !== 'all') && logLines.length > screenFrom) {
+        log.innerHTML = `<div class="log-empty">未找到匹配「${escapeHtml(els.logSearch.value.trim() || els.logFilter.selectedOptions[0]?.textContent || '')}」的战报</div>`;
+      }
       while (log.childElementCount > 450) log.firstElementChild.remove();
       if (follow) log.scrollTop = log.scrollHeight;
       els.btnExportLog.disabled = !logLines.length;
@@ -1532,10 +1607,11 @@ function arenaModule(Arena) {
       const stamp = round ? 'R' + String(round).padStart(2,'0') : 'SYS';
       logLines.push({type,stamp,text});
     }
-    function startLog(filter='all') {
+    function startLog(filter='all', query='') {
       logLines.length = 0;
       screenFrom = 0;
       els.logFilter.value = filter;
+      els.logSearch.value = query;
       els.logBody.replaceChildren();
     }
 
@@ -1599,29 +1675,30 @@ function arenaModule(Arena) {
       els.duelPair.title = els.duelPair.textContent;
       if (!animate) return;
       const card = getCardEl(a.id);
-      if (e.madness) playSfx('madness');
+      const sfx = state.speed <= 4;
+      if (sfx && e.madness) playSfx('madness');
       if (style === 'fumble') {
-        playSfx(e.grade === 'fumble' ? 'fumble' : 'jam');
-        triggerClassAnim(card,'fumble-flash',400);
+        if (sfx) playSfx(e.grade === 'fumble' ? 'fumble' : 'jam');
         vfx.spawnMalfunctionBurst(a.id,e.grade === 'fumble');
+        if (v && a !== v) vfx.spawnMeleeSlash(a.id,v.id,false,false);
+        triggerClassAnim(card,'fumble-flash',400);
         if (!v) spawnFloatText(a.id,a.jammed ? '卡壳' : '哑弹','fumble');
-        else if (a !== v) vfx.spawnMeleeSlash(a.id,v.id,false,false);
       } else if (t) {
         const hit = e.grade !== 'miss' && !e.dodged;
         const boosted = hit && ['crit','impale'].includes(style);
         const dir = a.team === t.team ? 'self' : a.team === 'red' ? 'right' : 'left';
-        triggerClassAnim(card,'lunge-' + dir,290);
         vfx.spawnTargetLock(a.id,t.id,t.team === a.team ? '#e056c2' : '#f5b038');
         fireAttackVfx(a,t,a.kind,hit,boosted,hit && !e.amount,e.spent);
-        playSfx(hit ? a.kind : 'miss',e.spent);
+        triggerClassAnim(card,'lunge-' + dir,290);
+        if (sfx) playSfx(hit ? a.kind : 'miss',e.spent);
         if (boosted) {
-          playSfx(style);
+          if (sfx) playSfx(style);
           triggerClassAnim(card,'crit-flash',420);
         }
         if (hit && (a.kind === 'cannon' || boosted || a.kind === 'shotgun')) triggerShake(a.kind === 'cannon' || style === 'crit');
         if (!hit) spawnFloatText(t.id,e.dodged ? '闪避' : '未命中',e.dodged ? 'block' : 'miss');
       } else if (e.kind !== 'burn') {
-        if (e.kind === 'reload' || e.kind === 'unjam') playSfx('reload');
+        if (sfx && (e.kind === 'reload' || e.kind === 'unjam')) playSfx('reload');
         spawnFloatText(a.id,actions[e.kind],'status');
       }
       if (v) {
@@ -1632,7 +1709,7 @@ function arenaModule(Arena) {
         const text = e.amount ? `${e.impales ? '贯穿 ' : ''}−${e.amount}` : e.stunned ? '眩晕' : e.ignited ? '点燃' : '格挡';
         spawnFloatText(v.id,text,e.amount ? (style === 'hit' ? 'dmg' : style) : 'block');
       }
-      if (e.killed) playSfx('kill');
+      if (sfx && e.killed) playSfx('kill');
     }
 
 
@@ -1647,7 +1724,7 @@ function arenaModule(Arena) {
         state.record = Replay.capture(setup(),state.battle);
         rememberFilm(state.record);
       }
-      const mvp = [...state.units].sort((a,b) => b.totalDamageDealt - a.totalDamageDealt)[0];
+      const mvp = state.units.toSorted((a,b) => b.totalDamageDealt - a.totalDamageDealt)[0];
       const survivors = state.units.filter(u => u.team === winner && u.alive).length;
       const outcome = winner === 'draw' ? `平局 · 达到 ${round} 回合上限` : `${TEAMS[winner]}获胜 · ${round} 回合 · ${survivors} 人存活`;
       const summary = mvp.totalDamageDealt ? `${outcome} ｜ MVP ${teamTag(mvp)} · 输出 ${mvp.totalDamageDealt}` : outcome;
@@ -1689,7 +1766,7 @@ function arenaModule(Arena) {
       updateHud();
     }
 
-    function begin(paused, seed = readSeed(), tape = null, record = null, filter = 'all') {
+    function begin(paused, seed = readSeed(), tape = null, record = null, filter = 'all', query = '') {
       stopPlayback();
       const game = record ? Replay.start(record) : Arena.createBattle(Arena.prepare(setup()), seed, true, tape);
       state.record = record;
@@ -1699,7 +1776,7 @@ function arenaModule(Arena) {
       state.paused = paused;
       state.units = game.units;
       els.victoryBanner.hidden = true;
-      startLog(filter);
+      startLog(filter, query);
       appendLog('system',describeFight());
       // 部署发生变化时 resetBattle 已重建卡片。单步、结算和回看会立即交给 advance 绘制。
       if (!paused) {
@@ -1765,7 +1842,7 @@ function arenaModule(Arena) {
       if (!state.battle || (active() && !state.paused) || step < 1 || step > state.furthest || step === state.step) return;
       const {seed, tape} = state.battle;
       const furthest = state.furthest;
-      begin(true, seed, tape, state.record, els.logFilter.value);
+      begin(true, seed, tape, state.record, els.logFilter.value, els.logSearch.value);
       state.furthest = furthest;
       advance(true,step);
     }
@@ -1905,17 +1982,83 @@ function arenaModule(Arena) {
     const percent = (n,total) => (100 * n / total).toFixed(1) + '%';
     function scoreTable(headers, values) {
       return `<table>
-        <thead><tr><th>单位</th>${headers.map(label=>`<th>${label}</th>`).join('')}</tr></thead>
+        <thead><tr><th scope="col">单位</th>${headers.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
         <tbody>${state.units.map((u,i) => `<tr class="${u.team}">
           <td>${escapeHtml(teamTag(u))}</td>${values(u,i).map(value=>`<td>${escapeHtml(value)}</td>`).join('')}
         </tr>`).join('')}</tbody>
       </table>`;
     }
+    function teamSummary(team) {
+      const units = state.units.filter(u => u.team === team);
+      const damage = units.reduce((sum,u) => sum + u.totalDamageDealt, 0);
+      const kills = units.reduce((sum,u) => sum + u.kills, 0);
+      const hits = units.reduce((sum,u) => sum + u.hits, 0);
+      const checks = units.reduce((sum,u) => sum + u.checks, 0);
+      const alive = units.filter(u => u.alive).length;
+      return { team, total:units.length, alive, damage, kills, hits, checks, rate:checks ? percent(hits,checks) : '—' };
+    }
+    function summaryPlainText() {
+      const {stats} = state.battle;
+      const sides = ['red','blue'].map(teamSummary);
+      const header = `${els.victoryText.textContent} · 种子 ${state.battle.seed ?? '实时随机'}`;
+      const overview = sides.map(s => `${TEAMS[s.team]}：总输出 ${s.damage} · 存活 ${s.alive}/${s.total} · 命中 ${s.hits}/${s.checks}（${s.rate}） · 击杀 ${s.kills}`);
+      const highlights = `亮点：大成功 ${stats.crits} · 贯穿 ${stats.impales} · 故障/大失败 ${stats.malfs} · 阵亡 ${stats.kills}`;
+      const rows = state.units.map(u => {
+        const rate = u.checks ? `（${percent(u.hits,u.checks)}）` : '';
+        return `- ${teamTag(u)}｜HP ${u.hp}/${u.maxHp}｜命中 ${u.hits}/${u.checks}${rate}｜输出 ${u.totalDamageDealt}｜击杀 ${u.kills}`;
+      });
+      return ['克苏鲁电子斗蛐蛐 · 战绩明细', header, ...overview, highlights, '', ...rows].join('\n');
+    }
+    async function copySummary() {
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error();
+        await navigator.clipboard.writeText(summaryPlainText());
+        message(els.summaryMsg, '已复制战报摘要到剪贴板。');
+      } catch {
+        message(els.summaryMsg, '当前环境无法写入剪贴板，请使用「导出完整战报」。', true);
+      }
+    }
     function showSummary() {
       mountSummaryDialog();
+      els.summaryMsg.textContent = '';
       els.finalScore.textContent = `${els.victoryText.textContent} · 种子 ${state.battle.seed ?? '实时随机'}`;
-      els.scoreSummary.innerHTML = scoreTable(['剩余 HP','命中 / 检定','输出','击杀'], u =>
-        [u.hp, `${u.hits} / ${u.checks}`,u.totalDamageDealt,u.kills]);
+      const red = teamSummary('red'), blue = teamSummary('blue');
+      const totalDamage = red.damage + blue.damage;
+      const redShare = totalDamage ? percent(red.damage, totalDamage) : '50.0%';
+      const blueShare = totalDamage ? percent(blue.damage, totalDamage) : '50.0%';
+      const topDamage = Math.max(...state.units.map(u => u.totalDamageDealt), 0);
+      const mvp = topDamage > 0 ? state.units.find(u => u.totalDamageDealt === topDamage) : null;
+      const {stats} = state.battle;
+      const overview = `<div class="summary-overview">
+        <div class="summary-teams">${[red,blue].map(s => `<div class="summary-card ${s.team}">
+          <div class="summary-card-head"><strong>${TEAMS[s.team]}总输出</strong><b>${s.damage}</b></div>
+          <div class="summary-card-meta"><span>存活 ${s.alive}/${s.total}</span><span>命中 ${s.hits}/${s.checks} (${s.rate})</span><span>击杀 ${s.kills}</span></div>
+        </div>`).join('')}</div>
+        ${totalDamage ? `<div class="proportions" aria-hidden="true"><i class="red" style="width:${redShare}"></i><i class="blue" style="width:${blueShare}"></i></div>` : ''}
+        <div class="summary-highlights">
+          <span>大成功<strong>${stats.crits}</strong></span>
+          <span>贯穿<strong>${stats.impales}</strong></span>
+          <span>故障 / 大失败<strong>${stats.malfs}</strong></span>
+          <span>阵亡<strong>${stats.kills}</strong></span>
+        </div>
+      </div>`;
+      const teamTotals = { red:red.damage, blue:blue.damage };
+      const table = `<table>
+        <thead><tr><th scope="col">单位</th><th scope="col">剩余 HP</th><th scope="col">命中 / 检定</th><th scope="col">输出</th><th scope="col">击杀</th></tr></thead>
+        <tbody>${state.units.map(u => {
+          const hitPct = u.checks ? `<small>${Math.round(100 * u.hits / u.checks)}%</small>` : '';
+          const dmgPct = teamTotals[u.team] ? `<small>${Math.round(100 * u.totalDamageDealt / teamTotals[u.team])}%</small>` : '';
+          const badge = u === mvp ? '<span class="mvp-tag">MVP</span>' : '';
+          return `<tr class="${u.team}">
+            <td>${escapeHtml(teamTag(u))}${badge}</td>
+            <td>${u.hp}<small>/${u.maxHp}</small></td>
+            <td>${u.hits} / ${u.checks}${hitPct}</td>
+            <td>${u.totalDamageDealt}${dmgPct}</td>
+            <td>${u.kills}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>`;
+      els.scoreSummary.innerHTML = overview + table;
       els.summaryDialog.showModal();
     }
 
@@ -2522,11 +2665,13 @@ function arenaModule(Arena) {
         state.distance = b.dataset.dist;
         resetBattle(`交战距离已切换至${DIST_META[state.distance].label}，分档武器伤害已更新。`);
       }));
-      document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>{
-        state.speed = Number(b.dataset.speed);
+      function setSpeed(val) {
+        if (![1,2,4,8].includes(val)) return;
+        state.speed = val;
         document.documentElement.style.setProperty('--speed-mult',state.speed);
-        document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed',String(el === b)));
-      }));
+        document.querySelectorAll('[data-speed]').forEach(el => el.setAttribute('aria-pressed',String(Number(el.dataset.speed) === val)));
+      }
+      document.querySelectorAll('[data-speed]').forEach(b=>b.addEventListener('click',()=>setSpeed(Number(b.dataset.speed))));
       for (const team of ['red','blue']) {
         const field = els[team + 'Tactic'];
         for (const [value,label] of Object.entries(Arena.TACTICS)) field.add(new Option(label,value));
@@ -2654,6 +2799,18 @@ function arenaModule(Arena) {
         if (active()) return;
         const b = e.target.closest('button');
         if (!b) return;
+        if (b.dataset.clone !== undefined) {
+          if (state.roster.length >= Arena.MAX_UNITS) {
+            notify(`战场最多容纳 ${Arena.MAX_UNITS} 个单位`);
+            return;
+          }
+          const src = state.roster[Number(b.dataset.clone)];
+          if (!src) return;
+          const name = uniqueName(src.name, src.team);
+          state.roster.push(Arena.readUnit({...src, name}, state.roster.length));
+          rosterChanged(`已复制 ${teamTag(src)} → ${name}。`);
+          return;
+        }
         if (b.dataset.edit !== undefined) openUnitModal(Number(b.dataset.edit));
         if (b.dataset.deploy) openDeployment(b.dataset.deploy);
         if (b.dataset.remove !== undefined) {
@@ -2673,10 +2830,46 @@ function arenaModule(Arena) {
       els.prevReview.addEventListener('click',()=>seek(state.step - 1));
       els.nextReview.addEventListener('click',()=>seek(state.step + 1));
       els.logFilter.addEventListener('change',()=>renderLog());
+      els.logSearch.addEventListener('input',()=>renderLog());
       els.btnClearLog.addEventListener('click',()=>{ screenFrom = logLines.length; renderLog(); });
       els.btnExportLog.addEventListener('click',exportLog);
       els.btnArchive.addEventListener('click',openArchive);
       els.btnAnalysis.addEventListener('click',openAnalysis);
+
+      // 主战场快捷键：仅在无弹窗且焦点不在输入控件时生效，保留原生按钮的 Space/Enter 语义。
+      document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (document.querySelector('dialog[open]')) return;
+        const target = e.target;
+        if (target instanceof HTMLElement && (target.isContentEditable || target.matches('input,textarea,select'))) return;
+        if (e.key === ' ') {
+          if (target instanceof HTMLElement && target.closest('button,a,summary,[role="button"]')) return;
+          if (active()) { e.preventDefault(); pauseOrResume(); }
+          else if (!els.btnStart.disabled) { e.preventDefault(); play('auto'); }
+          return;
+        }
+        const key = e.key.toLowerCase();
+        if (key === 'n' || key === '.') {
+          if (!els.btnStep.disabled) { e.preventDefault(); play('step'); }
+        } else if (key === 'f') {
+          if (!els.btnFinish.disabled) { e.preventDefault(); play('fast'); }
+        } else if (key === 'r') {
+          e.preventDefault();
+          resetBattle();
+        } else if (key === 'm') {
+          e.preventDefault();
+          els.btnSound.click();
+        } else if (key === '1' || key === '2' || key === '4' || key === '8') {
+          e.preventDefault();
+          setSpeed(Number(key));
+        } else if (key === '[' && !els.reviewBar.hidden && !els.prevReview.disabled) {
+          e.preventDefault();
+          seek(state.step - 1);
+        } else if (key === ']' && !els.reviewBar.hidden && !els.nextReview.disabled) {
+          e.preventDefault();
+          seek(state.step + 1);
+        }
+      });
     }
 
     /* 雾港远征独立运行，只有主动载入单场回放才交给主战场。 */
@@ -3390,7 +3583,7 @@ function arenaModule(Arena) {
           case 'expFight': act({type:'fight',...run.plan}); break;
           case 'expPause': pause(); break;
           case 'expSpeed':
-            speed = speed===4 ? 1 : speed*2;
+            speed = speed===8 ? 1 : speed*2;
             b.textContent=speed+'×';
             queueStep();
             break;
@@ -3408,6 +3601,13 @@ function arenaModule(Arena) {
         if (!button || button.disabled || !dialog.open) return;
         try { handleButton(button); }
         catch (error) { toast(error.message,true); }
+      });
+      dialog.addEventListener('keydown',e=>{
+        if (!dialog.open || !show || e.defaultPrevented || e.isComposing || e.keyCode===229 || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key===' ' && !e.target.closest('input,select,textarea,button,a,[role="button"]')) {
+          e.preventDefault();
+          pause();
+        }
       });
       dialog.addEventListener('input',e=>{
         if (endless && e.target.id==='expSeed') previewTeams();
@@ -3488,7 +3688,7 @@ function arenaModule(Arena) {
         <button id="showHistory" aria-pressed="true">战局回放</button>
         <button id="showMissions" aria-pressed="false">逆转挑战</button>
       </div>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="recordDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <div id="filmMessage" role="status"></div>
@@ -3692,7 +3892,7 @@ function arenaModule(Arena) {
   <dialog id="deployDialog" aria-labelledby="deployTitle" closedby="any">
     <div class="dialog-head">
       <h2 id="deployTitle">部署单位</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="deployDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <div class="card-filter" id="deployFilter"></div>
@@ -3700,7 +3900,7 @@ function arenaModule(Arena) {
       <div class="dialog-actions">
         <span id="deployMsg" class="hint-dim" role="status"></span>
         <button id="newForTeam" class="btn">新建单位</button>
-        <button class="btn btn-go" data-close-dialog>完成</button>
+        <button type="button" class="btn btn-go" data-close-dialog commandfor="deployDialog" command="close">完成</button>
       </div>
     </div>
   </dialog>
@@ -3723,7 +3923,7 @@ function arenaModule(Arena) {
   <dialog id="optionsDialog" aria-labelledby="optionsTitle" closedby="any">
     <div class="dialog-head">
       <h2 id="optionsTitle">战局选项与快捷开局</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="optionsDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <section class="options-section">
@@ -3793,7 +3993,7 @@ function arenaModule(Arena) {
         <p class="hint-dim">进阶规则会随「阵容档案」「战局回放」和「胜率分析」一起保存与生效；恢复默认后与标准模式完全兼容。</p>
       </section>
       <div class="dialog-actions">
-        <button type="button" class="btn btn-go" data-close-dialog>完成</button>
+        <button type="button" class="btn btn-go" data-close-dialog commandfor="optionsDialog" command="close">完成</button>
       </div>
     </div>
   </dialog>
@@ -3806,7 +4006,7 @@ function arenaModule(Arena) {
   <dialog id="archiveDialog" aria-labelledby="archiveTitle" closedby="any">
     <div class="dialog-head">
       <h2 id="archiveTitle">阵容档案</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="archiveDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <div class="form-field">
@@ -3841,7 +4041,7 @@ function arenaModule(Arena) {
   <dialog id="analysisDialog" aria-labelledby="analysisTitle" closedby="any">
     <div class="dialog-head">
       <h2 id="analysisTitle">胜率分析</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="analysisDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <div class="batch-controls">
@@ -3905,15 +4105,23 @@ function arenaModule(Arena) {
   <dialog id="summaryDialog" aria-labelledby="summaryTitle" closedby="any">
     <div class="dialog-head">
       <h2 id="summaryTitle">战绩明细</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="summaryDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <div id="finalScore"></div>
       <div class="score-table" id="scoreSummary"></div>
       <p class="hint-dim">命中按攻击检定计数。输出和击杀只统计对敌人造成的实际生命损失，包含燃烧，排除溢出伤害。</p>
+      <div class="dialog-actions">
+        <span id="summaryMsg" class="hint-ok" role="status"></span>
+        <button type="button" class="btn" id="btnCopySummary">复制战报摘要</button>
+        <button type="button" class="btn plain" id="btnSummaryExport">导出完整战报</button>
+      </div>
     </div>
   </dialog>
       `);
+      els.btnCopySummary.addEventListener('click',copySummary);
+      els.btnSummaryExport.addEventListener('click',exportLog);
+      els.summaryDialog.addEventListener('close',()=>{ if (!els.summaryDialog.open) els.summaryMsg.textContent = ''; });
       clearOnClose(els.summaryDialog,els.scoreSummary);
     }
 
@@ -3922,7 +4130,7 @@ function arenaModule(Arena) {
   <dialog id="rulesDialog" aria-labelledby="rulesTitle" closedby="any">
     <div class="dialog-head">
       <h2 id="rulesTitle">推演规则</h2>
-      <button class="icon-btn" data-close-dialog aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
+      <button type="button" class="icon-btn" data-close-dialog commandfor="rulesDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body rules">
       <p>这是基于 CoC 7 版的简化自动战斗。选择剧本，或为两队部署单位，点击「开始推演」。</p>
@@ -3947,6 +4155,8 @@ function arenaModule(Arena) {
       <h3>进阶规则与快捷开局</h3>
       <p>点击「选项」可随机开局、复制红方组成镜像对决或互换阵营。双方可独立设置 −2 至 +2 奖惩骰。额外掷十位骰，奖励取最小、惩罚取最大，00 视为 100。</p>
       <p>开启「闪避对抗」后，目标用 DEX/2 检定，成功等级不低于攻击等级即可闪过。眩晕或受压制时无法闪避。「重伤休克」在首次受到重伤时检定 50% 体质，失败则眩晕。「双倍生命」同时翻倍入场 HP 和上限。进阶规则会随档案、回放与胜率分析一起保存。</p>
+      <h3>快捷键</h3>
+      <p>主战场无弹窗打开时，可用 <strong>Space</strong> 开始/暂停推演，<strong>N</strong> 或 <strong>.</strong> 单步推进，<strong>F</strong> 立即结算，<strong>R</strong> 重置战局，<strong>1 / 2 / 4 / 8</strong> 切换推演速度，<strong>[ / ]</strong> 回看上/下一步，<strong>M</strong> 开关音效。</p>
     </div>
   </dialog>
       `;
@@ -3958,7 +4168,7 @@ function arenaModule(Arena) {
   <dialog id="unitDialog" closedby="any" aria-labelledby="unitDialogTitle">
     <div class="dialog-head">
       <h1 id="unitDialogTitle">新建战斗单位</h1>
-      <button type="button" class="btn plain" data-close-dialog="unitDialog">关闭</button>
+      <button type="button" class="btn plain" data-close-dialog="unitDialog" commandfor="unitDialog" command="close">关闭</button>
     </div>
 
     <form id="unitForm" class="dialog-body">
@@ -4077,7 +4287,7 @@ function arenaModule(Arena) {
 
       <div class="hint-err" id="unitError" role="alert"></div>
       <div class="dialog-actions">
-        <button type="button" class="btn plain" data-close-dialog="unitDialog">取消</button>
+        <button type="button" class="btn plain" data-close-dialog="unitDialog" commandfor="unitDialog" command="close">取消</button>
         <button type="submit" id="ufSubmitBtn" class="btn btn-go">确认部署</button>
       </div>
     </form>
@@ -4087,6 +4297,8 @@ function arenaModule(Arena) {
       els.ufWeaponSearch.addEventListener('input',()=>refreshWeaponSelectOptions());
       els.ufWeaponSelect.addEventListener('change',renderSelectedWeaponSpec);
       els.customWeaponFields.addEventListener('input',renderSelectedWeaponSpec);
+      els.ufSkill.addEventListener('input',renderSelectedWeaponSpec);
+      els.ufDb.addEventListener('input',renderSelectedWeaponSpec);
       els.unitForm.addEventListener('submit',submitUnit);
       els.unitForm.addEventListener('input',()=>{ els.unitError.textContent = ''; });
       els.palette.addEventListener('click',event=>{
@@ -4106,7 +4318,7 @@ function arenaModule(Arena) {
   <dialog id="dataDialog" closedby="any" aria-labelledby="dataDialogTitle">
     <div class="dialog-head">
       <h1 id="dataDialogTitle">武器库</h1>
-      <button type="button" class="btn plain" data-close-dialog="dataDialog">关闭</button>
+      <button type="button" class="btn plain" data-close-dialog="dataDialog" commandfor="dataDialog" command="close">关闭</button>
     </div>
 
     <div class="dialog-body">
@@ -4188,8 +4400,10 @@ function arenaModule(Arena) {
       const template=document.createElement('template');
       template.innerHTML=markup;
       for (const node of template.content.querySelectorAll('[id]')) els[node.id]=node;
-      for (const b of template.content.querySelectorAll('[data-close-dialog]')) {
-        b.addEventListener('click',()=>b.closest('dialog').close());
+      if (!('commandForElement' in HTMLButtonElement.prototype)) {
+        for (const b of template.content.querySelectorAll('[data-close-dialog]')) {
+          b.addEventListener('click',()=>b.closest('dialog')?.close());
+        }
       }
       els.sandboxDialog.before(template.content);
     }
@@ -4351,19 +4565,20 @@ function arenaModule(Arena) {
             <div id="duelWeapon"></div>
           </div>
           <div class="playback">
-            <button id="btnStart" class="btn primary"><svg class="ic"><use href="#i-play"/></svg>开始推演</button>
-            <button id="btnPause" class="btn primary" hidden></button>
+            <button id="btnStart" class="btn primary" title="开始或继续推演 (Space)"><svg class="ic"><use href="#i-play"/></svg>开始推演</button>
+            <button id="btnPause" class="btn primary" title="暂停或继续推演 (Space)" hidden></button>
             <div class="play-tools">
-              <button id="btnStep" class="btn" title="前进一次行动"><svg class="ic"><use href="#i-step"/></svg>单步</button>
-              <button id="btnFinish" class="btn" title="跳过动画，立即结算至战斗结束"><svg class="ic"><use href="#i-fast"/></svg>结算</button>
-              <button id="btnReset" class="btn" title="恢复开战前状态"><svg class="ic"><use href="#i-reset"/></svg>重置</button>
+              <button id="btnStep" class="btn" title="前进一次行动 (N)"><svg class="ic"><use href="#i-step"/></svg>单步</button>
+              <button id="btnFinish" class="btn" title="跳过动画，立即结算至战斗结束 (F)"><svg class="ic"><use href="#i-fast"/></svg>结算</button>
+              <button id="btnReset" class="btn" title="恢复开战前状态 (R)"><svg class="ic"><use href="#i-reset"/></svg>重置</button>
             </div>
             <div class="speeds">
               <span>推演速度</span>
               <div class="seg" role="group" aria-label="播放倍速">
-                <button data-speed="1" aria-pressed="true">1×</button>
-                <button data-speed="2" aria-pressed="false">2×</button>
-                <button data-speed="4" aria-pressed="false">4×</button>
+                <button data-speed="1" aria-pressed="true" title="1× 速度 (1)">1×</button>
+                <button data-speed="2" aria-pressed="false" title="2× 速度 (2)">2×</button>
+                <button data-speed="4" aria-pressed="false" title="4× 速度 (4)">4×</button>
+                <button data-speed="8" aria-pressed="false" title="8× 极速 (8)">8×</button>
               </div>
             </div>
           </div>
@@ -4397,6 +4612,7 @@ function arenaModule(Arena) {
           <span>阵亡 <strong id="statKills">0</strong></span>
         </div>
         <div class="tools">
+          <input id="logSearch" type="search" placeholder="筛选单位/词条…" aria-label="按单位或关键词筛选战报" autocomplete="off" />
           <select id="logFilter" aria-label="筛选战报">
             <option value="all">全部事件</option><option value="key">关键事件</option><option value="blood">伤亡</option><option value="fumble">故障 / 大失败</option>
           </select>
@@ -4432,7 +4648,7 @@ function arenaModule(Arena) {
         <button class="btn sound" id="expSound" aria-label="远征音效" aria-pressed="true" title="关闭音效" hidden><svg class="ic"><use href="#i-volume"/></svg></button>
         <button class="btn plain" id="expSave" aria-label="导出远征档案" title="导出远征档案" hidden><svg class="ic"><use href="#i-down"/></svg><span>导出</span></button>
         <button class="btn plain" id="expNew" title="重新出发" aria-label="重新出发" hidden><svg class="ic"><use href="#i-reset"/></svg><span>重新出发</span></button>
-        <button class="icon-btn" data-close-dialog aria-label="离开远征"><svg class="ic"><use href="#i-close"/></svg></button>
+        <button type="button" class="icon-btn" data-close-dialog commandfor="expeditionDialog" command="close" aria-label="离开远征"><svg class="ic"><use href="#i-close"/></svg></button>
       </div>
     </div>
     <div id="expModes" class="voyage-between">

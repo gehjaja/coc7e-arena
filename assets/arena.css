@@ -194,9 +194,9 @@
 #hudStatus { border-left: 1px solid var(--line-mid); padding-left: 14px; font-size: 12px; color: #bbc0c8; }
 #hudStatus::before { content: ''; display: inline-block; width: 6px; height: 6px; background: var(--green); border-radius: 50%; margin: 0 7px 2px 0; }
 #hudStatus.paused::before { background: var(--gold); }
-.scope { position: relative; width: min(100%,clamp(207px,25vh,265px)); aspect-ratio: 1; align-self: center; color: #bb975e; }
+.scope { position: relative; width: min(100%,clamp(207px,25vh,265px)); aspect-ratio: 1; align-self: center; color: #bb975e; contain: layout style; }
 .dial, .rotor { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ring-point { filter: drop-shadow(0 0 4px #d7a05699); }
+.ring-point circle { stroke: #d7a05652; stroke-width: 2.6; }
 .dice-block {
   position: absolute; inset: 23%; display: flex; flex-direction: column; align-items: center; justify-content: center;
   color: var(--gold); text-align: center; gap: 4px;
@@ -218,15 +218,16 @@
 .play-tools .ic { width: 15px; height: 15px; }
 .speeds { justify-content: space-between; gap: 9px; color: var(--muted); font-size: 12px; }
 .speeds .seg { flex: .84; border-color: transparent; background: #191c21; }
-.speeds .seg button { height: 24px; font-family: var(--mono); padding: 0 8px; flex: 1; }
+.speeds .seg button { height: 24px; font-family: var(--mono); padding: 0 6px; flex: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .is-playing:not(.offscreen) .rotor { animation: rotate 110s linear infinite; }
+  .is-playing:not(.offscreen) .rotor { animation: rotate 110s linear infinite; will-change: transform; }
 }
 @keyframes rotate { to { transform: rotate(360deg); } }
 
 
 /* 先攻与战报 */
 .initiative, .log-panel, .victory-banner { border-radius: 6px; border: 1px solid var(--line); background: #14171c; }
+.initiative, .log-panel { contain: layout style; }
 .initiative, .log-head, .log-metrics, .initiative h2, .log-head h2, .init-token, #initQueue, .victory-banner, footer {
   display: flex; align-items: center;
 }
@@ -250,14 +251,16 @@
 #statImpales { color: #e59667; }
 #statMalfs { color: #bd9fdf; }
 #statKills { color: var(--red-team); }
-.log-head .tools { gap: 4px; margin-left: auto; }
+.log-head .tools { gap: 4px; margin-left: auto; flex-wrap: wrap; }
+#logSearch { width: clamp(112px, 14vw, 174px); font-size: 12px; padding: 4px 8px; height: 29px; color: var(--text); }
 #logFilter { font-size: 12px; padding: 4px 6px; height: 29px; color: #bec1cb; }
 .review-bar { display: flex; align-items: center; padding: 6px 14px; gap: 12px; border-bottom: 1px solid var(--line); }
 .review-bar label, .review-bar output { color: var(--gold); font-size: 12px; white-space: nowrap; }
 .review-bar output { font-family: var(--mono); }
 #prevReview svg { transform: rotate(180deg); }
 #reviewStep { padding: 0; cursor: pointer; flex: 1; accent-color: var(--gold); min-height: 26px; }
-.log-body { height: clamp(124px,17vh,235px); overflow: auto; padding: 8px 15px 12px; background: #111419; font-size: 13px; }
+.log-body { height: clamp(124px,17vh,235px); overflow: auto; padding: 8px 15px 12px; background: #111419; font-size: 13px; contain: layout style; }
+.log-empty { color: var(--muted); text-align: center; padding: 26px 8px; font-size: 12px; }
 .log-line { display: flex; gap: 11px; padding: 4px 0; color: #c2c4cc; align-items: baseline; }
 .log-time { font: 12px var(--mono); color: var(--dim); flex-shrink: 0; min-width: 40px; }
 .log-msg { overflow-wrap: anywhere; }
@@ -300,6 +303,12 @@ footer { padding: 11px 0 18px; justify-content: space-between; gap: 14px; }
 }
 .data-card { display: flex; flex-direction: column; min-width: 0; }
 .weapon-spec-box { font-size: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 4px 10px; }
+.spec-calc {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px;
+  padding: 6px 8px; margin-bottom: 4px; border-radius: 4px;
+  background: #1a1f27; border-left: 2px solid var(--gold); color: var(--muted); font: 11px/1.6 var(--mono);
+}
+.spec-calc strong { color: var(--gold); font-weight: 600; }
 .spec-item { overflow-wrap: anywhere; }
 .spec-item span { color: var(--dim); }
 .spec-item strong { font-weight: 500; }
@@ -358,6 +367,27 @@ footer { padding: 11px 0 18px; justify-content: space-between; gap: 14px; }
 .score-table th, .score-table td { text-align: right; white-space: nowrap; }
 .score-table :first-child:is(th,td) { text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .score-table td:first-child, #sampleList button { color: var(--team); }
+.score-table td small { color: var(--muted); font-size: 11px; margin-left: 3px; }
+.mvp-tag {
+  display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 3px;
+  font: 600 10px/1.6 var(--mono); color: #20170c; background: var(--gold); vertical-align: middle;
+}
+.summary-overview { display: grid; gap: 10px; margin-bottom: 12px; }
+.summary-teams { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.summary-card {
+  display: grid; gap: 4px; padding: 10px 12px; border-radius: 5px;
+  border: 1px solid rgba(var(--rgb),.32); background: linear-gradient(120deg,rgba(var(--rgb),.08),#111419 72%);
+}
+.summary-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.summary-card-head strong { color: var(--team); font-size: 13px; }
+.summary-card-head b { font: 700 16px var(--mono); color: var(--text); }
+.summary-card-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 11px; font-family: var(--mono); }
+.summary-highlights {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 7px 10px; border-radius: 4px;
+  border: 1px solid var(--line); background: #111419; color: var(--muted); font-size: 12px;
+}
+.summary-highlights strong { color: var(--gold); font-family: var(--mono); margin-left: 3px; }
+@media (max-width: 540px) { .summary-teams { grid-template-columns: minmax(0,1fr); } }
 #sampleList button { font-size: 12px; }
 #finalScore { color: var(--gold); overflow-wrap: anywhere; }
 
@@ -519,6 +549,8 @@ footer { padding: 11px 0 18px; justify-content: space-between; gap: 14px; }
   .init-token .ellipsis { display: none; }
   .initiative h2, .log-head h2 { font-size: 13px; gap: 3px; }
   .init-token { gap: 4px; padding: 3px 5px; }
+  .log-head .tools { margin-left: 0; width: 100%; }
+  #logSearch { flex: 1 1 112px; width: auto; min-width: 0; }
   .log-metrics { font-size: 11px; gap: 5px; }
   .log-metrics strong { margin: 0; font-size: 12px; }
   .log-body { font-size: 12px; }
