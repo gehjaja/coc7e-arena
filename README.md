@@ -1,5 +1,7 @@
 # CoC 7e 电子斗蛐蛐模拟器
 
+[![许可证：MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 把调查员、特警和神话生物编成两队，在沙盒里布阵、占点、临场下令。也可以带上坦克守住雾港，一波波迎战神话生物，或在主战场比较胜率、改写败局。
 
 **[无尽守港](https://gehjaja.github.io/coc7e-arena/#endless) · [打开主战场](https://gehjaja.github.io/coc7e-arena/) · [图形沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox) · [纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)**
@@ -303,3 +305,9 @@ ARENA_HTML=/tmp/coc7e-arena-compact/index.html python tests/browser.py
 
 - [gehjaja](https://github.com/gehjaja) · 项目维护者
 - OpenAI Codex · AI 辅助贡献，参与项目文档整理与许可信息核对。
+
+## 许可证
+
+本项目的原创代码采用 [MIT 许可证](LICENSE)。使用、修改或分发代码时，请在所有副本或实质性部分中保留版权声明和许可声明。
+
+本许可不涵盖《克苏鲁的呼唤》相关商标、规则书原文、第三方设定、插画或其他非代码素材。使用这些内容前，请单独核实权利人的授权。
