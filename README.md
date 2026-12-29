@@ -298,3 +298,8 @@ ARENA_HTML=/tmp/coc7e-arena-compact/index.html python tests/browser.py
 ```
 
 如果本地已有 `terser` 命令，也可以直接运行 `python tools/compact.py /tmp/coc7e-arena-compact/index.html`。需要发布时，将精简目录中的 `index.html` 和 `assets/` 一起部署。
+
+## 贡献者
+
+- [gehjaja](https://github.com/gehjaja) · 项目维护者
+- OpenAI Codex · AI 辅助贡献，参与项目文档整理与许可信息核对。
