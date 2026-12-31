@@ -100,6 +100,21 @@ class MeasurementTests(unittest.TestCase):
             report = json.loads(output.read_text())
             self.assertEqual(report["endless_sha256"], sha256(benchmark.ENDLESS_CAMP.read_bytes()).hexdigest())
 
+    def test_artillery_profiles_are_independent_and_the_field_reuses_the_wave_fixture(self):
+        with TemporaryDirectory() as tmp:
+            page, output = Path(tmp)/"index.html", Path(tmp)/"result.json"
+            page.write_text("test")
+            (page.parent/"assets").mkdir()
+            modes = ["salvo", "salvo-text", "arena-lite", "salvo-lite", "field-lite"]
+            args = ["benchmark.py", "--page", str(page), "--modes", *modes,
+                    "--samples", "1", "--output", str(output)]
+            with patch("sys.argv", args), patch.object(benchmark, "trial", return_value=("test", {"pss_MiB": 10})), \
+                    redirect_stdout(StringIO()), patch.object(benchmark, "sync_playwright", nullcontext):
+                benchmark.main()
+            report = json.loads(output.read_text())
+            self.assertEqual(set(report["trials"]),set(modes))
+            self.assertEqual(report["endless_sha256"],sha256(benchmark.ENDLESS_CAMP.read_bytes()).hexdigest())
+
     def test_changed_card_pack_invalidates_the_measurement(self):
         with TemporaryDirectory() as tmp:
             page=Path(tmp)/"index.html"

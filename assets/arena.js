@@ -114,7 +114,7 @@ function arenaModule(Arena) {
       if (frame.originalTarget !== target) orders.push({step,actor:frame.actor,target});
       return simulate(record.setup,orders,record.draws);
     }
-    return {capture,start,read,simulate,inspect,targets,branch};
+    return {capture,start,read,simulate,inspect,targets,branch,resultOf};
   })();
 
   const Challenges = (() => {
@@ -407,7 +407,7 @@ function arenaModule(Arena) {
     randomSeed, diceModLabel, activeRuleTags, message, writeText, grades, actions,
     motion, setSound, ensureAudio, releaseAudio, playSfx, readFile, download,
     portraitArt, packNames, addPackOptions, cardTitle, paintCards, cardFilter,
-    openSandbox, loadEndless, FALLBACK_WEAPONS, SCENARIOS, scenarioUnits, uniqueName,
+    openSandbox, loadEndless, loadField, FALLBACK_WEAPONS, SCENARIOS, scenarioUnits, uniqueName,
     parseJSON, MAX_FILE_BYTES, portraits, reserveArt, releaseObserver
   }) {
     const DRIVE_FILE_ID = '1WmUdPSTrErJIJCjDcnvq_BE-v1evJe6e';
@@ -1834,7 +1834,8 @@ function arenaModule(Arena) {
       if (!active()) return;
       clearTimeout(state.timer);
       state.paused = !state.paused;
-      if (!state.paused) scheduleStep(300);
+      if (state.paused) clearEffects();
+      else scheduleStep(300);
       updateHud();
     }
     // 从本局种子或实时投骰记录快速重算到目标步，避免为每一击保存全场快照。
@@ -2879,7 +2880,8 @@ function arenaModule(Arena) {
       const storyKey = 'coc7e-arena.expedition.v1', endlessKey = 'coc7e-arena.endless.v1';
       const bestKey = 'coc7e-arena.endless.best.v1';
       const memory = new Map();
-      let game = story, key = storyKey, endless = false, defense, kit;
+      let game = story, key = storyKey, endless = false, defense, kit, sandbox;
+      let fieldView = 'graph';
       let best = 0, exchange = null, rewardChoice = null, draftSeed;
       const dialog = els.expeditionDialog;
       const find = id=>document.getElementById(id);
@@ -2947,8 +2949,45 @@ function arenaModule(Arena) {
         if (!await loadEndless()) throw new Error('无尽资源加载失败，请检查网络后重试');
         if (defense) return;
         const mode = endlessModule(Arena,Replay,Expedition);
-        defense = mode.build(presets);
+        defense = mode.build(presets,()=>sandbox?.board);
         kit = mode.createView(defense,{art,icon,heading,firepower,escapeHtml,download,portraitArt});
+      }
+      function needsField() {
+        if (sandbox) return false;
+        try { return JSON.parse(localStorage.getItem(endlessKey))?.version===2; }
+        catch { return false; }
+      }
+      async function command(entry=null,step=0) {
+        let ticket = ++revision;
+        if (!sandbox) toast('正在载入指挥沙盘…');
+        try {
+          sandbox ??= await loadField();
+          if (!dialog.open || ticket!==revision) return;
+          toast();
+          const {record} = entry ?? {};
+          const session = entry ? sandbox.board.start(record.setup,{
+            step,limit:record.result.steps,orders:record.orders
+          }) : game.openField(run);
+          const {chapter,name} = entry ?? {chapter:run.chapter,name:run.routes[run.plan.road].name};
+          let changed = false;
+          sandbox.show(fieldView,{
+            session, title:`第 ${chapter+1} 波 · ${name}`, portrait:kit.portrait,
+            orderLimit:game.orderLimit, readOnly:!!entry, temporary:!!storageNote,
+            save() {
+              if (!dialog.open || ticket!==revision) throw new Error('远征进度已更新，请返回营地');
+              persist(game.progress(run,session));
+              changed = true;
+              ticket = revision;
+              return !!storageNote;
+            },
+            leave(view) {
+              fieldView = view;
+              if (changed && ticket===revision && dialog.open) render();
+            }
+          });
+        } catch(error) {
+          if (dialog.open && ticket===revision) toast(error.message,true);
+        }
       }
       function route(want) {
         if (want===(location.hash==='#endless')) return;
@@ -2973,9 +3012,12 @@ function arenaModule(Arena) {
       }
       async function switchMode(want) {
         const ticket = ++revision;
-        if (want && !defense) {
+        if (want && (!defense || needsField())) {
           toast('正在载入无尽守港…');
-          try { await ensureEndless(); }
+          try {
+            await ensureEndless();
+            if (ticket===revision && needsField()) sandbox = await loadField();
+          }
           catch (error) {
             if (dialog.open && ticket===revision) toast(error.message,true);
             return;
@@ -3045,7 +3087,7 @@ function arenaModule(Arena) {
             const title = endless ? `第 ${chapter+1} 波 · ${name}` : game.chapters[chapter].routes[road].name;
             const won = record.result.winner==='red';
             return `<button class="diary-entry" data-diary="${i}"><span class="${won?'won':'lost'}">${won?'胜':record.result.winner==='draw'?'平':'负'}</span>
-              ${title}${withdrawn?'（已重整）':''} ${icon('play')}</button>`;
+              ${title}${record.tactical?' · 沙盘':''}${withdrawn?'（已重整）':''} ${icon('play')}</button>`;
           }).join('')}
         </div>`;
       }
@@ -3157,6 +3199,7 @@ function arenaModule(Arena) {
             </details>`).join('')}
           </div>
           <div id="expFocus" role="status">${openingTargets()}</div>
+          ${endless?'<p id="expFieldInfo">沙盘出击可指挥走位和集火。炮火会误伤友军，胜负和伤亡计入守港。</p>':''}
         </section>`;
       }
       function camp() {
@@ -3177,7 +3220,8 @@ function arenaModule(Arena) {
             </select>
             <button class="btn" id="expIntelJump">敌情</button>
             <small>生命与整备跨战保留，弹药自动补满。</small>
-            <button class="btn btn-go" id="expFight">出击 · ${game.roads(run)[road].name} ${icon('move')}</button>
+            ${endless?`<button class="btn" id="expCommand" aria-describedby="expFieldInfo">${icon('board')}沙盘出击</button>`:''}
+            <button class="btn btn-go" id="expFight">${endless?'快速':''}出击<span> · ${game.roads(run)[road].name}</span> ${icon('move')}</button>
           </div>
         </section>`;
       }
@@ -3437,7 +3481,8 @@ function arenaModule(Arena) {
         els.expSave.hidden = !run;
         els.expNew.hidden = setup;
         const y = dialog.scrollTop;
-        els.expScene.innerHTML = setup ? departure() : run.stage==='camp' ? camp() : result();
+        els.expScene.innerHTML = setup ? departure() : run.stage==='camp' ? camp() :
+          run.stage==='field' ? kit.paused(run,journal()) : result();
         if (!focus) focusHeader();
         else {
           dialog.scrollTop = y;
@@ -3466,6 +3511,7 @@ function arenaModule(Arena) {
           if (!dialog.open || ticket!==revision) return;
           const target = data?.format==='coc7e-arena-endless';
           if (target) await ensureEndless();
+          if (target && data.version===2 && ticket===revision) sandbox ??= await loadField();
           if (!dialog.open || ticket!==revision) return;
           const next = (target ? defense : story).read(data);
           toast();
@@ -3519,7 +3565,9 @@ function arenaModule(Arena) {
             find('expExchange').scrollIntoView({block:'nearest'});
           } else act({type:'recruit',id:data.recruit},`[data-member="${data.recruit}"]`);
         } else if (data.diary!=null) {
-          const {record} = run.history[Number(data.diary)];
+          const entry = run.history[Number(data.diary)];
+          const {record} = entry;
+          if (record.tactical) return command(entry);
           libraryMode = 'history';
           rememberFilm(record);
           openFilm(record);
@@ -3580,6 +3628,8 @@ function arenaModule(Arena) {
             dialog.querySelector('.exp-roads').scrollIntoView({block:'start'});
             dialog.querySelector('[data-road][aria-pressed="true"]').focus({preventScroll:true});
             break;
+          case 'expCommand':
+          case 'expResumeField': command(); break;
           case 'expFight': act({type:'fight',...run.plan}); break;
           case 'expPause': pause(); break;
           case 'expSpeed':
@@ -3589,7 +3639,17 @@ function arenaModule(Arena) {
             break;
           case 'expStep': playStep(); break;
           case 'expFinish': render(); break;
-          case 'expRewatch': watch(); break;
+          case 'expHighlight': {
+            const last=run.history.at(-1);
+            command(last,last.record.blast.peak.step);
+            break;
+          }
+          case 'expRewatch': {
+            const last=run.history.at(-1);
+            if(last.record.tactical) command(last);
+            else watch();
+            break;
+          }
           case 'expRally': act({type:'rally'}); break;
           case 'expContinue':
             act(endless ? {type:'next',reward:rewardChoice ?? game.rewards(run)[0].id} : {type:'next'});
@@ -3648,7 +3708,7 @@ function arenaModule(Arena) {
         else route(want);
       }
       els.btnExpedition.addEventListener('click',()=>openExpedition());
-      window.addEventListener('storage',e=>{
+      window.addEventListener('storage',async e=>{
         if (e.key===null) {
           memory.clear();
           best = 0;
@@ -3660,7 +3720,19 @@ function arenaModule(Arena) {
           memory.delete(e.key);
           return;
         }
-        revision++;
+        const ticket=++revision;
+        if (els.sandboxDialog.open && dialog.open) els.sandboxDialog.close();
+        if (endless && needsField()) {
+          try { sandbox = await loadField(); }
+          catch (error) {
+            if (ticket!==revision) return;
+            setMode(false);
+            memory.delete(endlessKey);
+            if (dialog.open) { resetChoice(); render(); toast(error.message,true); }
+            return;
+          }
+          if (ticket!==revision) return;
+        }
         restore();
         badge();
         if (dialog.open) {
@@ -4133,6 +4205,7 @@ function arenaModule(Arena) {
       <button type="button" class="icon-btn" data-close-dialog commandfor="rulesDialog" command="close" aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body rules">
+      ${motion.control()}
       <p>这是基于 CoC 7 版的简化自动战斗。选择剧本，或为两队部署单位，点击「开始推演」。</p>
       <h3>行动顺序与目标</h3>
       <p>每轮按 DEX 从高到低行动，同敏捷随机决定先后。两方可独立选择目标策略，同优先级随机选敌。邪教徒施法消耗 1D4+2 点 SAN，归零后可能误伤友军。</p>
@@ -4436,7 +4509,7 @@ function arenaModule(Arena) {
         <span class="scene-art scene-1"></span>
         <span class="voyage-emblem"><svg class="ic"><use href="#i-board"/></svg></span>
         <span class="voyage-brand"><strong>沙盒对战</strong><small>SANDBOX</small></span>
-        <span class="sb-tagline">自由布阵 · 图形 / 纯文字</span>
+        <span class="sb-tagline">炮火封锁 · 图形 / 纯文字</span>
         <span class="voyage-cta"><span>进入沙盒</span><svg class="ic"><use href="#i-move"/></svg></span>
       </button>
       <button id="btnExpedition" title="雾港远征 · 四站剧情与无尽守港">
@@ -4660,6 +4733,7 @@ function arenaModule(Arena) {
     </div>
     <input type="file" id="expFile" accept=".json,application/json" hidden />
     <div id="expHelp" hidden>
+      ${motion.control()}
       <section id="expStoryHelp">
         <h3>在天亮前登上灯塔</h3>
         <p>选一支三人小队。每站从两条路中选一条，打赢四场即可通关。留意双方的武器射程、选敌战术和特殊规则。</p>
@@ -4693,7 +4767,7 @@ function arenaModule(Arena) {
     loadScenario(state.scenario);
     return {setup, openEndless, suspend() {
       if (active() && !state.paused) pauseOrResume();
-      clearEffects();
+      else clearEffects();
     }};
   }
   return {Replay, Challenges, Expedition, mount};

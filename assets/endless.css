@@ -126,3 +126,22 @@
 #expCreatures .portrait { width: 36px; height: 36px; border-radius: 4px; }
 .field-note { font-size: 12px; color: #c1d5cf; line-height: 1.7; }
 .intel-detail .field-note { margin-top: 4px; color: var(--sea); }
+
+/* 远征的两种出击方式放在同一条常驻操作栏。 */
+#expFieldInfo { color: var(--muted); font-size: 12px; line-height: 1.6; margin-top: 9px; }
+#expCommand { color: #ffda9b; background: #392e1e; border-color: #906f42; margin-left: auto; flex: none; }
+#expCommand:hover { background: #50412a; }
+#expCommand + #expFight { margin-left: 0; }
+#expField .voyage-between { flex-wrap: wrap; }
+#expField p { color: #d6d6ca; line-height: 1.75; }
+#expSalvo { flex-wrap: wrap; padding: 8px var(--gutter); background: #182829; color: #f2d8a6; font-size: 13px; }
+@media (max-width: 940px) {
+  .is-endless #expCamp .voyage-bottom small { display: none; }
+}
+@media (max-width: 650px) {
+  #expCommand + #expFight span, #expCommand .ic, #expCommand + #expFight .ic { display: none; }
+}
+@media (max-width: 380px) {
+  .is-endless #expTactic { padding-inline: 4px; }
+  .is-endless #expCamp .voyage-bottom { gap: 4px; padding-inline: 6px; }
+}

@@ -19,6 +19,8 @@ MIB = 1024 * 1024
 FULL_ROSTER = Path(__file__).resolve().parents[1]/"docs/sandbox-40.json"
 ENDLESS_CAMP = FULL_ROSTER.with_name("endless-0.json")
 STRESS_VIEWS = {"graph40": "graph", "text40": "text"}
+SALVO_VIEWS = {"salvo": "graph", "salvo-text": "text"}
+LITE_VIEWS = {"arena-lite": "arena", "salvo-lite": "salvo", "field-lite": "field"}
 VIEWPORTS = {"market": (390, 740)}
 DESKTOP = (1366, 768)
 
@@ -124,9 +126,13 @@ def assets(index):
 def trial(play, path, mode, seconds):
     browser = play.chromium.launch(executable_path=shutil.which("chromium"))
     try:
+        lite = mode in LITE_VIEWS
+        mode = LITE_VIEWS.get(mode, mode)
         width, height = VIEWPORTS.get(mode, DESKTOP)
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1, locale="zh-CN")
         page.set_default_timeout(12000)
+        if lite:
+            page.add_init_script("localStorage.setItem('coc7e-arena.lite.v1','1')")
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
 
@@ -135,10 +141,10 @@ def trial(play, path, mode, seconds):
         serve_local(page, path, errors)
         cdp = page.context.new_cdp_session(page)
         processes = browser.new_browser_cdp_session()
-        view = "graph" if mode == "market" else STRESS_VIEWS.get(mode, mode)
+        view = {"market":"graph", "field":"endless", **SALVO_VIEWS, **STRESS_VIEWS}.get(mode, mode)
         sandbox = view in ("graph", "text")
-        query = "?pack=market" if mode == "market" else ""
-        if mode == "endless":
+        query = "?pack=market" if mode == "market" else "?scene=salvo" if mode in SALVO_VIEWS else ""
+        if view == "endless":
             # Resume a real, reproducible wave before the random draft can request other portraits.
             encoded = json.dumps(ENDLESS_CAMP.read_text(encoding="utf-8"))
             page.add_init_script(f"localStorage.setItem('coc7e-arena.endless.v1',{encoded})")
@@ -150,16 +156,32 @@ def trial(play, path, mode, seconds):
             if mode == "market":
                 assert page.input_value("#sbScene") == "market"
                 assert page.locator("#sbGrid .sb-token").count() == 9
+            if mode in SALVO_VIEWS:
+                assert page.input_value("#sbScene") == "salvo" and page.input_value("#sbSeed") == "1928"
+                page.click("#sbPrepare")
+                page.click("#sbSuggest")
+                assert page.input_value("#sbTarget") == "5"
+                page.click("#sbIssue")
             if mode in STRESS_VIEWS:
                 page.set_input_files("#sbFile", FULL_ROSTER)
                 page.click("#sbAcceptImport")
                 page.select_option("#sbSpeed", "8")
                 units = page.locator("#sbGrid .sb-token" if view == "graph" else "#sbRows tr")
                 assert units.count() == 40 and page.input_value("#sbSpeed") == "8"
-        elif mode == "endless":
+        elif view == "endless":
             page.wait_for_selector('#expCamp [data-recruit="tank_120mm"]')
+            if mode == "field":
+                # The second route has 28 actions with this team, enough for a full playback sample.
+                page.click('[data-recruit="tank_120mm"]')
+                page.click('[data-road="1"]')
+                page.click("#expCommand")
+                page.wait_for_selector("#sbDuty")
+                assert page.locator("#sbGrid .sb-token").count() == 6
+                sandbox = True
         else:
             page.wait_for_selector(".unit-card")
+        if lite:
+            assert page.locator("html.lite-motion").count() == 1
         page.wait_for_function("performance.getEntriesByType('paint').some(e=>e.name==='first-contentful-paint')")
         pid = frame_pid(cdp, page)
         page.wait_for_timeout(600)
@@ -202,7 +224,8 @@ def trial(play, path, mode, seconds):
                 page.click("#expFight")
                 pause = page.locator("#expPause")
             else:
-                page.fill("#sbSeed" if sandbox else "#seed", "1928")
+                if mode not in SALVO_VIEWS and mode != "field":
+                    page.fill("#sbSeed" if sandbox else "#seed", "1928")
                 page.click("#sbRun" if sandbox else "#btnStart")
                 pause = page.locator("#sbRun" if sandbox else "#btnPause")
             assert pause.is_visible() and pause.inner_text().strip().startswith("暂停")
@@ -214,12 +237,18 @@ def trial(play, path, mode, seconds):
             else:
                 metrics["played_steps"] = int(page.locator("#reviewIndex").text_content().split("/")[0])
                 metrics["play_canvas_px"] = page.locator("#vfxCanvas").evaluate("c=>c.width*c.height")
+            if lite:
+                assert page.locator(".sb-fx *,.float-text").count() == 0
+                if mode == "arena":
+                    assert metrics["play_canvas_px"] == 0
             memory("play_live_", live=True)
             if pause.is_visible() and pause.inner_text().strip().startswith("暂停"):
                 pause.click()
+                if mode == "arena":
+                    metrics["pause_canvas_px"] = page.locator("#vfxCanvas").evaluate("c=>c.width*c.height")
             else:
                 print("Match finished inside the measurement interval. Use fewer seconds for playback CPU.")
-            # In the arena the last projectile and its particles can outlive the pause.
+            # Give older builds the same time to finish their projectiles before sampling memory.
             page.wait_for_timeout(550 if sandbox or mode == "endless" else 2600)
             memory("paused_")
         assert not errors, errors
@@ -232,9 +261,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
     cli.add_argument("--compare", type=Path, help="Compare with a trusted local HTML file, alternating which build runs first")
-    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "market", "analysis", "endless", *STRESS_VIEWS),
+    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "market", "analysis", "endless", "field", *SALVO_VIEWS, *STRESS_VIEWS, *LITE_VIEWS),
                      default=["home", "graph", "text"],
-                     help="endless recruits the tank on wave 3, market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
+                     help="endless and field recruit the tank on wave 3, field takes the second route on the board, salvo/salvo-text target I5, -lite disables motion, market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
     cli.add_argument("--samples", type=int, default=3)
     cli.add_argument("--seconds", type=float, default=4.0)
     cli.add_argument("--output", type=Path)
@@ -247,7 +276,7 @@ def main():
     stress = any(mode in STRESS_VIEWS for mode in args.modes)
     if stress and args.output and args.output.resolve() == FULL_ROSTER:
         cli.error("Choose a separate output file to preserve the 40-unit layout")
-    endless = "endless" in args.modes
+    endless = any(LITE_VIEWS.get(mode, mode) in ("endless", "field") for mode in args.modes)
     if endless and args.output and args.output.resolve() == ENDLESS_CAMP:
         cli.error("Choose a separate output file to preserve the endless save")
     reports = {}
