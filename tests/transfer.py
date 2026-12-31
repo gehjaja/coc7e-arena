@@ -59,6 +59,8 @@ def snapshot(builds):
 def measure(browser, base, mode):
     page = browser.new_page(viewport={"width": 390, "height": 740}, device_scale_factor=1, locale="zh-CN")
     errors = []
+    images = set()
+    page.on("request", lambda r: images.add(r.url) if urlsplit(r.url).path.endswith(".webp") else None)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("requestfailed", lambda r: errors.append(r.url))
     page.on("response", lambda r: errors.append(r.url) if not r.ok else None)
@@ -81,8 +83,19 @@ def measure(browser, base, mode):
     """)
     page.goto(base + "?pack=market#sandbox" + ("" if graph else "-text"), wait_until="networkidle")
     page.wait_for_function("performance.getEntriesByName('roster-ready').length > 0")
+    if graph:
+        # The network may be idle while the board is still being created. Count completed images,
+        # not just the first frame where the units have a size.
+        page.wait_for_function("""() => {
+          const files = performance.getEntriesByType('resource').map(r => new URL(r.name).pathname);
+          return ['board.webp', 'market.webp'].every(name => files.some(path => path.endsWith('/'+name)));
+        }""")
+    else:
+        assert not images, (base, mode, images)
     assert page.input_value("#sbScene") == "market"
-    assert page.locator("#sbPalette [data-piece]").count() == 104
+    # Fourteen classic units plus nine per theme, also when comparing different releases.
+    themes = page.locator("#sbScene optgroup option").count()
+    assert themes > 0 and page.locator("#sbPalette [data-piece]").count() == 14 + themes * 9
     result = page.evaluate("""() => {
       const files = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')];
       return {
@@ -94,7 +107,7 @@ def measure(browser, base, mode):
       };
     }""")
     assert not errors, errors
-    assert (result["images"] > 0) == graph
+    assert (result["images"] > 0) == graph, (base, mode, result, images)
     page.close()
     return result
 

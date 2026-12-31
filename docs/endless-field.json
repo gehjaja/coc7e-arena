@@ -1,0 +1,15 @@
+{
+  "format": "coc7e-arena-endless",
+  "version": 2,
+  "seed": 164,
+  "crew": "west",
+  "actions": [],
+  "plan": {
+    "road": 0,
+    "tactic": "deadliest"
+  },
+  "field": {
+    "step": 6,
+    "orders": []
+  }
+}

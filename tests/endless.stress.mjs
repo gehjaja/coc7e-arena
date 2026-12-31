@@ -3,8 +3,11 @@
 import assert from 'node:assert/strict';
 import {loadRules,weapons} from './game-source.mjs';
 
-const {Arena,Endless}=loadRules({packs:true});
-const game=Endless.build(Arena.presets(weapons));
+const {Arena,Endless,Sandbox}=loadRules({packs:true});
+const tactical=process.argv[3]==='field';
+const cards=Arena.presets(weapons);
+const board=tactical && Sandbox.build(cards);
+const game=Endless.build(cards,()=>board);
 const samples=Number(process.argv[2]??125);
 assert.ok(Number.isSafeInteger(samples) && samples>0 && samples<=0x100000000);
 const preferred={tank_120mm:120,naval:90,sniper_m82:74,rocketeer:70,mortar:66,demolitionist:63,
@@ -18,6 +21,7 @@ function rank(m) {
 const teamScore=crew=>crew.team.reduce((n,u)=>n+rank(u),0);
 const pick=units=>units.slice().sort((a,b)=>rank(b)-rank(a))[0];
 const counts={runs:0,fights:0,rounds:0,checks:0,maxBytes:0,maxHistory:0,maxActions:0,maxWave:0};
+if(tactical) Object.assign(counts,{orders:0,actions:0,blasts:0,incidents:0,draws:0});
 function check(s) {
   const file=JSON.stringify(game.pack(s));
   counts.checks++;
@@ -57,7 +61,35 @@ function play(seed,policy) {
       }
     }
     if (seed<4 || battle%5===0) check(s);
-    act('fight',{road:s.history.at(-1)?.withdrawn?1:0,tactic:choose?'fastest':'deadliest'});
+    const road=s.history.at(-1)?.withdrawn?1:0,tactic=choose?'fastest':'deadliest';
+    if (tactical) {
+      s=game.plan(s,road,tactic);
+      let r=game.openField(s);
+      if (choose) {
+        for (const actor of r.battle.units.slice(0,s.party.length)) {
+          const target=board.suggest(r.layout,r.battle.units,actor.slot);
+          if (target!=null) r.issue({type:'focus',slot:actor.slot,target});
+        }
+      }
+      r.next();
+      if (!r.battle.winner && battle%5===0) {
+        s=game.progress(s,r);
+        check(s);
+        const after=game.openField(s);
+        assert.deepEqual(after.events,r.events);
+        assert.deepEqual(after.orders,r.orders);
+        r=after;
+      }
+      r.finish();
+      s=game.progress(s,r);
+      counts.orders+=r.orderCount;
+      counts.actions+=r.battle.steps;
+      counts.draws+=Number(r.battle.winner==='draw');
+      for(const e of r.events) if(e.blast) {
+        counts.blasts++;
+        counts.incidents+=Number(e.blast.hits.some(h=>h.friendly && h.amount));
+      }
+    } else act('fight',{road,tactic});
     counts.fights++;
     counts.rounds+=s.history.at(-1).record.result.rounds;
     if (s.stage==='lost') {

@@ -1,4 +1,4 @@
-// Compare a local copy of the 104-card release against this checkout.
+// Compare the maps and cards from an earlier local release against this checkout.
 // Run outside the timing benchmark so replay/import work cannot skew the measurements.
 import assert from 'node:assert/strict';
 import {sandboxBuild,smallQuay} from './sandbox-build.mjs';

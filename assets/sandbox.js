@@ -22,6 +22,13 @@ function sandboxModule(Arena) {
         walls:'D1 D2 D4 D6 D8 D9 I2 I3 I7 I8 L5',cover:'C3 C5 C7 G5 M2 M8',
         red:[['minigun_m134','C5','hold'],['swat_officer','C3','hold'],['swat_officer','C7','hold']],
         blue:[['ghoul','K3'],['ghoul','K7'],['deep_one','M1'],['deep_one','M9'],['shoggoth','N5'],['byakhee','O4'],['byakhee','O6']]},
+      ...(Arena.packs.some(p=>p.id==='barrage') && Arena.packs.some(p=>p.id==='rift') ? [
+        {id:'salvo',name:'炮火封锁',mode:'eliminate',blast:'all',
+          walls:'D2 E2 E3 D8 E8 E7 H1 H9 K3 K7 M4 M6',cover:'B5 C6 E4 E6 G5 H3 H7 J2 J8 L5',
+          red:[['grenadier','C5','hold'],['tank_120mm','B5','hold'],['mortar','C6','hold'],['ak_investigator','G5']],
+          blue:[['flying_polyp','H5'],['elder_thing','I5'],['ghoul','I4'],['ghoul','I6'],['yithian','J5'],
+            ['colour','H2'],['flying_polyp','H8'],['moon_beast','L5'],['deep_one','J4']]}
+      ] : []),
       ...Arena.packs.map(({id,name,mode,walls,cover,cards})=>{
         const side=group=>cards.filter(c=>c.group===group).map(c=>[c.key,c.cell,c.stance]);
         return {id,name,mode,walls,cover,red:side('human'),blue:side('mythos')};
@@ -72,7 +79,9 @@ function sandboxModule(Arena) {
     }
 
     function read(file) {
-      check(file?.format===format && file.version===1,'沙盒档案格式或版本无效');
+      // 带范围伤害的对局使用新版格式，避免旧客户端把同一存档按单体规则重算。
+      check(file?.format===format && (file.version===1 && file.blast===undefined ||
+        file.version===2 && ['enemy','all'].includes(file.blast)),'沙盒档案格式或版本无效');
       check(int(file.seed,0,0xffffffff),'种子应为 0–4294967295 的整数');
       check(maps.some(m=>m.id===file.scene) && ['eliminate','control'].includes(file.mode),'场地或目标无效');
       check(teams.every(t=>known(tactics,file.tactics?.[t])),'选敌策略无效');
@@ -99,7 +108,7 @@ function sandboxModule(Arena) {
         check(int(range,1,14) && int(stride,1,4) && known(stances,stance),'射程、步幅或行动方式无效');
         return {...m,cell,range,stride,stance};
       });
-      return {format,version:1,scene:file.scene,mode:file.mode,seed:file.seed,
+      return {format,version:file.version,...(file.blast ? {blast:file.blast} : {}),scene:file.scene,mode:file.mode,seed:file.seed,
         rules:Arena.readRules(file.rules),tactics:{red:file.tactics.red,blue:file.tactics.blue},walls,cover,units};
     }
     function unique(units,base,team) {
@@ -136,7 +145,7 @@ function sandboxModule(Arena) {
         const units=[];
         for (const team of teams) for (const [key,cell,stance] of m[team]) units.push(place(units,key,team,cell,stance));
         const cells = s=>s ? s.split(' ') : [];
-        return read({format,version:1,scene,mode:m.mode,seed,units,walls:cells(m.walls),cover:cells(m.cover),
+        return read({format,version:m.blast?2:1,blast:m.blast,scene,mode:m.mode,seed,units,walls:cells(m.walls),cover:cells(m.cover),
           tactics:{red:'closest',blue:'closest'}});
       }
       function adopt({units,seed,tactics,rules}) {
@@ -178,7 +187,7 @@ function sandboxModule(Arena) {
         return read(changed);
       }
       return {width,height,maps,stances,tactics,beacons,rounds,goal,index,coord,distance,band,los,
-        make,adopt,edit,read,preview,start,open,pack,analysis,stats};
+        make,adopt,edit,read,preview,start,open,pack,analysis,stats,radius,footprint,suggest,blastStats};
     }
 
     // 先固定无障碍时的邻接顺序。等距时，原来的方向顺序决定选格及路径。
@@ -204,10 +213,16 @@ function sandboxModule(Arena) {
       return lastTerrain;
     }
 
-    // 队列属于当前棋盘，每次搜索都按最新站位重置。需要时才向外多搜一层。
-    function board(layout) {
+    // 瞄准只检查视线和掩体，不创建寻路队列。
+    function sight(layout) {
       const {clear,neighbors}=terrain(layout.walls);
       const cover=new Set(layout.cover.map(index));
+      return {clear,neighbors,cover};
+    }
+
+    // 队列属于当前棋盘，每次搜索都按最新站位重置。需要时才向外多搜一层。
+    function board(layout) {
+      const {clear,neighbors,cover}=sight(layout);
       const previous=new Uint8Array(size), depth=new Int16Array(size);
       const queue=new Uint8Array(size);
       let head,count;
@@ -278,9 +293,69 @@ function sandboxModule(Arena) {
       for(let i=0;i<size;i++) if (i!==origin && gap(origin,i)<=m.range && g.clear(origin,i)) fire.push(coord(i));
       return {walk,fire};
     }
+    // 武器表的「/N码」是爆炸范围，不能从射程或多档骰式猜测。每 3 码折一格。
+    function radius(weapon) {
+      const yards=Number(/\/\s*(\d+)\s*码\s*$/.exec(weapon.damage)?.[1] ?? 0);
+      return Math.min(3,Math.ceil(yards/3));
+    }
+    const inBlast=(g,from,to,r)=>from!==to && gap(from,to)<=r && g.clear(from,to);
+    function affected(mode,g,units,actor,center,r) {
+      const hits=[];
+      for (let i=0;i<units.length;i++) {
+        const u=units[i],friendly=u.team===actor.team;
+        if (u.alive===false || (friendly && mode!=='all')) continue;
+        const pos=u.pos ?? index(u.cell);
+        if (inBlast(g,center,pos,r)) hits.push({slot:i,cell:u.cell,distance:gap(center,pos),
+          friendly,cover:g.cover.has(pos)?2:0});
+      }
+      return hits;
+    }
+    function footprint(layout,units,slot,target) {
+      const actor=units[slot],other=units[target];
+      if (!layout.blast || !actor || !other || actor.alive===false || other.alive===false || actor.team===other.team) return null;
+      const r=radius(actor.weapon);
+      if (!r) return null;
+      const g=sight(layout),from=index(actor.cell),center=index(other.cell),cells=[];
+      for (let pos=0;pos<size;pos++) if (inBlast(g,center,pos,r)) cells.push(coord(pos));
+      return {radius:r,center:other.cell,cells,inRange:gap(from,center)<=actor.range && g.clear(from,center),
+        hits:affected(layout.blast,g,units,actor,center,r)};
+    }
+    // 只比较当前射界。先避开友军，再找敌人密集处，平手时选择较近的落点。
+    function suggest(layout,units,slot) {
+      const actor=units[slot];
+      if (!layout.blast || !actor || actor.alive===false || actor.insane) return null;
+      const r=radius(actor.weapon);
+      if (!r) return null;
+      const g=sight(layout),from=index(actor.cell);
+      let best=null,risk=Infinity,count=0,nearest=Infinity;
+      units.forEach((u,i)=>{
+        if (u.team===actor.team || u.alive===false) return;
+        const to=index(u.cell),distance=gap(from,to);
+        if (distance>actor.range || !g.clear(from,to)) return;
+        const hits=affected(layout.blast,g,units,actor,to,r);
+        const allies=hits.filter(h=>h.friendly).length,foes=hits.length-allies;
+        if (allies<risk || (allies===risk && (foes>count || (foes===count && distance<nearest)))) {
+          best=i; risk=allies; count=foes; nearest=distance;
+        }
+      });
+      return best;
+    }
     function spatial(layout) {
       const g=board(layout);
       const bands=Arena.prepareDistances(layout);
+      const radii=layout.blast && layout.units.map(u=>radius(u.weapon));
+      function explode(e,units,hurt) {
+        const radius=radii[e.actor.slot];
+        if (!radius) return;
+        const hits=affected(layout.blast,g,units,e.actor,e.target.pos,radius);
+        for (const h of hits) {
+          const u=units[h.slot];
+          h.raw=Math.floor(e.raw / 2**h.distance);
+          hurt(h,u,Arena.afterArmor(h.raw,u.armor+h.cover),e.actor,true);
+          h.hp=u.hp;
+        }
+        e.blast={radius,hits};
+      }
       const inRange = (actor,from,to)=>gap(from,to)<=actor.range && g.clear(from,to);
       const sees = (actor,other)=>inRange(actor,actor.pos,other.pos);
       // 只有移动和疯狂能让原本没有目标的射界内出现目标。减员不会打开新的射线。
@@ -430,12 +505,12 @@ function sandboxModule(Arena) {
         if (type==='stance') actor.stance=stance;
         return order;
       }
-      return {move,canFire,targets,shot,endRound,command,profiles:bands.near.profiles};
+      return {move,canFire,targets,shot,endRound,command,explode:radii?explode:null,profiles:bands.near.profiles};
     }
 
     function frame(e,game) {
       const {actor:a,target:t,victim:v}=e;
-      return {
+      const row={
         step:game.steps,round:e.round,kind:e.kind,actor:a.slot,target:t?.slot,victim:v?.slot,
         from:e.path?.[0] ?? a.cell,to:t?.cell ?? a.cell,path:e.path,
         grade:e.grade,roll:e.roll,raw:e.raw,spent:e.spent,amount:e.amount,hp:v?.hp,
@@ -443,6 +518,18 @@ function sandboxModule(Arena) {
         killed:!!e.killed,stunned:!!(e.stunned || e.woundStunned),suppressed:!!e.suppressed,
         ignited:!!e.ignited,madness:!!e.madness,sanLoss:e.sanLoss,gains:e.gains
       };
+      if (e.blast) row.blast=e.blast;
+      return row;
+    }
+    function blastStats(events) {
+      let peak=null,count=0,loss=0;
+      for (const e of events) if (e.blast) {
+        count++;
+        const hits=e.blast.hits.length;
+        for (const h of e.blast.hits) if (h.friendly) loss+=h.amount;
+        if (hits>(peak?.hits ?? 0)) peak={step:e.step,hits};
+      }
+      return {count,loss,peak};
     }
     function prepare(layout) {
       check(teams.every(t=>layout.units.some(m=>m.team===t)),'红蓝双方至少各需一个单位');
@@ -652,7 +739,7 @@ function sandboxModule(Arena) {
           const node=document.createElement('span');
           node.className='sb-token '+u.team;
           node.setAttribute('aria-hidden','true');
-          node.innerHTML=`<span class="portrait">${portraitArt(u.icon)}</span><b>${label}</b><i></i>`;
+          node.innerHTML=`<span class="portrait">${mission?mission.portrait(u):portraitArt(u.icon)}</span><b>${label}</b><i></i>`;
           t=tokens[slot]={node,icon:u.icon,label,team:u.team,bar:node.lastElementChild};
         }
         const percent=100*(u.hp ?? u.startHp ?? u.maxHp)/u.maxHp;
@@ -670,7 +757,7 @@ function sandboxModule(Arena) {
         }
         if (t.node.parentNode!==cell) cell.replaceChildren(t.node);
       }
-      function paint({layout,units,labels,selected,range,last,describe,previous}) {
+      function paint({layout,units,labels,selected,range,last,describe,previous,aim}) {
         if (!grid) mount();
         const full=!previous && paintTerrain(layout);
         stopEffects();
@@ -682,6 +769,8 @@ function sandboxModule(Arena) {
         });
         const current=units[selected];
         const goal=current?.goal==null ? null : coord(current.goal);
+        const area=aim && new Set(aim.cells);
+        const hits=aim?.hits ?? last?.blast?.hits;
         let dirty,walk,fire;
         if (previous) {
           // 顺播只复查前后两次高亮。大失败还可能误伤第三个格子。
@@ -697,6 +786,11 @@ function sandboxModule(Arena) {
           const next=new Set([...living.keys(),...walk,...fire]);
           if (goal) next.add(goal);
           if (last?.target!=null) next.add(last.to);
+          if (area) {
+            next.add(aim.center);
+            for (const cell of area) next.add(cell);
+          }
+          if (hits) for (const h of hits) next.add(h.cell);
           dirty=marked;
           for (const c of next) dirty.add(c);
           marked=next;
@@ -704,8 +798,11 @@ function sandboxModule(Arena) {
         for (const c of full ? coords : dirty) {
           const cell=cells[index(c)],slot=living.get(c),u=units[slot];
           // 高亮可能移走，但未参与这一步的单位无需更新头像、生命和说明。
+          const hit=hits?.find(h=>h.cell===c);
+          const center=aim?.center===c;
           if (!previous || !u || slot===last.actor || slot===last.victim) {
-            const title=describe(c,u,slot);
+            const title=describe(c,u,slot)+(center?' · 预定落点':hit ?
+              (hit.friendly?' · 友军误伤':' · 爆炸波及')+(aim?'':' −'+hit.amount+' HP') : '');
             if (cell.title!==title) {
               cell.title=title;
               cell.setAttribute('aria-label',title);
@@ -721,6 +818,9 @@ function sandboxModule(Arena) {
           if (goal===c) classes.push('sb-dest');
           if (last?.actor===slot && u) classes.push('sb-origin');
           if (last?.target!=null && last.to===c) classes.push('sb-mark');
+          if (area?.has(c)) classes.push('sb-area');
+          if (center) classes.push('sb-impact');
+          if (hit) classes.push(hit.friendly?'sb-risk':'sb-splash');
           const name=classes.join(' ');
           if (name!==cell.className) cell.className=name;
         }
@@ -769,6 +869,25 @@ function sandboxModule(Arena) {
           overlay(lines,left,top,Math.max(...xs)+pad-left,Math.max(...ys)+pad-top,
             [{opacity:1},{opacity:0}],duration*.83);
         }
+        if (e.blast) {
+          // 受击圈与多枚飘字共用两个局部图层，不为每个受击者启动动画。
+          const reach=e.blast.radius*100+55;
+          const ring=`<g transform="translate(${x} ${y})" fill="none">
+            <circle r="48" fill="#ffd778" fill-opacity=".35" stroke="#fff4c2" stroke-width="6"/>
+            <circle r="${reach-22}" stroke="#ffae59" stroke-width="7" stroke-dasharray="22 6"/>
+            <circle r="${reach-36}" stroke="#ffc365" stroke-width="3"/></g>`;
+          overlay(ring,x-reach,y-reach,2*reach,2*reach,
+            [{opacity:1,transform:'scale(.14)'},{opacity:.85,offset:.58},{opacity:0,transform:'scale(1)'}],duration*.8);
+          if (e.blast.hits.length) {
+            const marks=e.blast.hits.map(h=>{
+              const [a,b]=xy(h.cell);
+              return `<text x="${a}" y="${b+6}" font-size="31" font-weight="bold" text-anchor="middle"
+                fill="${h.friendly?'#ff8f83':'#ffe8b9'}" stroke="#211417" stroke-width="7" paint-order="stroke">${h.killed?'倒下':'−'+h.amount}</text>`;
+            }).join('');
+            overlay(marks,x-reach,y-reach,2*reach,2*reach,
+              [{opacity:1},{opacity:1,offset:.7},{opacity:0,transform:'translateY(-10%)'}],duration);
+          }
+        }
         if (e.kind!=='attack' && e.kind!=='burn') return;
         const hit=e.victim!=null ? units[e.victim].cell : e.to;
         const [hx,hy]=xy(hit);
@@ -803,18 +922,37 @@ function sandboxModule(Arena) {
     const fields={sbName:'name',sbHp:'maxHp',sbStartHp:'startHp',sbArmor:'armor',sbDex:'dex',
       sbSkill:'skill',sbRange:'range',sbStride:'stride',sbStance:'stance',sbTeam:'team'};
     const options=rows=>rows.map(([value,label])=>`<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
-    const sceneName=layout=>game.maps.find(m=>m.id===layout.scene).name;
+    const sceneName=layout=>mission?.title ?? game.maps.find(m=>m.id===layout.scene).name;
     const before=[],after=[];
-    let layout=game.make(opening?.id), run=null, view='graph', map, selected=-1, inspector=null;
+    const hasSalvo=game.maps.some(m=>m.id==='salvo');
+    const salvo=hasSalvo && new URLSearchParams(location.search).get('scene')==='salvo';
+    let layout=game.make(salvo?'salvo':opening?.id), run=null, view='graph', map, selected=-1, inspector=null;
     let side='red',piece='ak_investigator',tool='select', playing=false, timer, toastTimer, drag;
     let revision=0,pending=null,seedDraft=String(layout.seed),paletteView='',lastRow=null;
     let labels=[],sampleTimer=null,sample=null;
+    // 远征临时借用面板和棋盘。自由沙盒的布阵、命令和撤销栈保留在本页。
+    let mission=null,parked=null;
+    const liveField=()=>mission && !mission.readOnly;
+    function saveField() {
+      if (!liveField()) return;
+      mission.temporary=mission.save();
+      if (run.battle.winner) {
+        mission.readOnly=true;
+        mission.settled=true;
+        lastRow=null;
+      }
+    }
     const units=()=>run?.battle.units ?? layout.units;
     const alive=u=>u.alive!==false;
     const hp=u=>u.hp ?? u.startHp ?? u.maxHp;
     const speed=()=>Number($('sbSpeed').value);
     const step=()=>run?.battle.steps ?? 0;
     const caption=i=>labels[i]+' '+layout.units[i].name;
+    const rulesText=()=>{
+      const tags=activeRuleTags(layout.rules);
+      if (layout.blast) tags.push(layout.blast==='all'?'范围爆炸 · 含友军':'范围爆炸 · 仅敌军');
+      return tags;
+    };
     const normalize=raw=>raw.trim().toUpperCase();
     function toast(text,error=false) {
       clearTimeout(toastTimer);
@@ -889,6 +1027,20 @@ function sandboxModule(Arena) {
         if (e.killed) line+=' · 倒下';
         else if (detail) line+=`（余 ${e.hp}）`;
       }
+      if (e.blast) {
+        const hits=e.blast.hits;
+        line+=' · 爆炸 '+e.blast.radius+' 格';
+        if (hits.length) {
+          line+=' · 波及 '+hits.length+' 人';
+          if (detail) for (const h of hits) {
+            line+=' · '+(h.friendly?'误伤 ':'')+labels[h.slot]+' '+h.cell+' −'+h.amount+
+              (h.cover?' 掩体':'')+(h.killed?' 倒下':h.woundStunned?' 休克':'');
+          } else {
+            const allies=hits.filter(h=>h.friendly);
+            if (allies.length) line+=' · 误伤 '+allies.length+' 人';
+          }
+        }
+      }
       if (e.ignited) line+=' · 点燃';
       if (e.stunned) line+=' · 眩晕';
       if (e.suppressed) line+=' · 压制';
@@ -901,14 +1053,18 @@ function sandboxModule(Arena) {
       const {winner,round,score}=run.battle;
       const result=winner==='draw'?'平局':winner ? TEAMS[winner]+'获胜' : '尚未结束';
       const wiped=winner && winner!=='draw' && units().every(u=>!u.alive || u.team===winner);
-      const reason=!winner ? '' : wiped ? '全歼' : round===game.rounds ? '回合上限' : '据点达标';
-      return result+(reason ? `（${reason}）` : '')+` · 第 ${round} 回合`+(layout.mode==='control' ? ` · ${score.red} 比 ${score.blue}` : '');
+      const reason=!winner ? '' : wiped ? '全歼' : !units().some(alive) ? '双方全灭' :
+        round===game.rounds ? '回合上限' : '据点达标';
+      return result+(reason ? `（${reason}）` : '')+(round?` · 第 ${round} 回合`:' · 开战前')+
+        (layout.mode==='control' ? ` · ${score.red} 比 ${score.blue}` : '');
     }
+    const fireReport=({count,loss})=>`爆炸 ${count} 次 · 误伤 ${loss} HP`;
     function exportLog() {
       const lines=['沙盒对战 · '+sceneName(layout)+' · '+(layout.mode==='control'?'据点争夺':'歼灭战'),
         verdict(),`种子 ${layout.seed} · 已执行 ${step()} 步`,
         `红方 ${game.tactics[layout.tactics.red]} · 蓝方 ${game.tactics[layout.tactics.blue]}`,
-        '规则 '+(activeRuleTags(layout.rules).join('、') || '标准'),
+        '规则 '+(rulesText().join('、') || '标准'),
+        ...(layout.blast?[fireReport(game.blastStats(run.events))]:[]),
         '路障 '+(layout.walls.join(' ')||'无'),'掩体 '+(layout.cover.join(' ')||'无'),'','单位结算'];
       for (const [i,u] of units().entries()) {
         lines.push(`${caption(i)} · ${layout.units[i].cell} → ${u.cell} · ${u.weapon.name} · ${game.stances[u.stance]} · HP ${hp(u)}/${u.maxHp} · 命中 ${u.hits}/${u.checks} · 伤害 ${u.totalDamageDealt} · 击倒 ${u.kills}`);
@@ -959,8 +1115,9 @@ function sandboxModule(Arena) {
       }
       const win=run?.battle.winner;
       put('sbRound',win ? win==='draw'?'平局':TEAMS[win]+'获胜' :
-        run ? `第 ${run.battle.round} 回合` : '布阵阶段');
-      put('sbGoal',control ? '争夺据点 · 6 分' : '歼灭战 · 40 回合');
+        !run ? '布阵阶段' : run.battle.round ? `第 ${run.battle.round} 回合` : '开战前');
+      const rule=layout.blast==='all'?'爆炸含友军':'爆炸仅敌军';
+      put('sbGoal',layout.blast ? (control?'争夺':'歼灭')+' · '+rule : control ? '争夺据点 · 6 分' : '歼灭战 · 40 回合');
     }
     function renderText(range,focus,patch) {
       if (!patch) {
@@ -1009,14 +1166,20 @@ function sandboxModule(Arena) {
       const graph=view==='graph';
       if (graph) {
         const previous=patch && run.events.at(-2);
-        map.paint({layout,units:units(),labels,selected:focus,range,last,describe,previous});
+        // 单步刚开过炮时保留真实命中点，等玩家重新瞄准才覆盖。
+        map.paint({layout,units:units(),labels,selected:focus,range,last,describe,previous,
+          aim:last?.blast && !aiming ? null : aim});
         if (event) map.effect(event,units(),speed());
       } else renderText(range,focus,patch);
       if (run) {
-        $('sbNow').textContent=last ? `#${last.step}  ${eventText(last,true)}` : '已回到起点，可以下达指令或播放。';
+        $('sbNow').textContent=last ? `#${last.step}  ${eventText(last,true)}` : aim ?
+          (graph?'金框为落点，红纹为友军风险。':'请核对落点和波及名单。')+'点「下令」确认。' :
+          mission?.readOnly?'战局回顾 · 播放或单步查看，不影响守港进度。':'已回到起点，可以下达指令或播放。';
       } else if (focus>=0 && tool!=='copy') {
         $('sbNow').textContent=graph ? '青色点为可达位置，浅金为射程。点空格移动，点单位更换选择。' :
           '输入空格坐标来移动当前单位，或选择其他单位。';
+      } else if (layout.scene==='salvo' && layout.blast && tool==='select') {
+        put('sbNow','炮火封锁 · 点「先下令」预览爆炸范围，试试让榴弹兵避开前线友军。');
       } else {
         const hint=tool==='add' ? TEAMS[side]+' · '+cardTitle(pieceByKey.get(piece))+'　' : '';
         $('sbNow').textContent=hint+(graph ? brushes[tool] : tool==='select' ? '选择单位查看属性，或输入坐标后按回车。' :
@@ -1066,13 +1229,22 @@ function sandboxModule(Arena) {
       });
       for (const button of list.children) if (button.dataset.piece) portraits.observe(button);
     }
+    function equipment(weapon) {
+      const r=game.radius(weapon);
+      if (!r) return `${weapon.name} · 伤害 ${weapon.damage}`;
+      const spec=Arena.damageSpec(weapon,'near');
+      const direct=spec.isRangedTier?'直击随距离变化':'直击 '+spec.expr;
+      const rule=layout.blast?'爆炸 '+r+' 格':'单体，可在「规则」启用范围爆炸';
+      return `${weapon.name} · ${direct} · ${rule} · 原表 ${weapon.damage}`;
+    }
     function renderEditor() {
       $('sbScene').value=layout.scene;
       $('sbMode').value=layout.mode;
       $('sbUndo').disabled=!before.length;
       $('sbRedo').disabled=!after.length;
       $('sbCount').textContent=`${layout.units.length} / ${Arena.MAX_UNITS}`;
-      const tags=activeRuleTags(layout.rules);
+      const tags=rulesText();
+      $('sbBlast').value=layout.blast ?? 'off';
       $('sbRules').classList.toggle('accent',!!tags.length);
       $('sbRules').title=tags.join(' · ') || '标准规则';
       on('[data-rule]',el=>{
@@ -1098,24 +1270,41 @@ function sandboxModule(Arena) {
       $('sbInspector').hidden=!u;
       $('sbDeploy').hidden=!!u;
       const current=pieceByKey.get(piece);
-      put('sbRosterTip',tool==='add' ? `${TEAMS[side]} · ${current.weapon.name} · ${current.weapon.damage}` :
+      put('sbRosterTip',tool==='add' ? TEAMS[side]+' · '+equipment(current.weapon) :
         '射为最远攻击格数，步为每回合可走格数。');
       if (u && inspector!==u) {
         $('sbUnitTitle').className=u.team;
         $('sbUnitTitle').textContent=`${TEAMS[u.team]} ${labels[selected]} · ${u.cell}`;
-        $('sbEquipment').textContent=`${u.weapon.name} · 伤害 ${u.weapon.damage}`;
+        put('sbEquipment',equipment(u.weapon));
         for (const [id,key] of Object.entries(fields)) $(id).value=u[key] ?? '';
       }
       inspector=u;
     }
+    let aim=null,aiming=false;
+    function showAim(actor) {
+      if (!layout.blast || playing || actor.insane || $('sbOrder').value!=='focus') return;
+      aim=game.footprint(layout,units(),actor.slot,Number($('sbTarget').value));
+      if (!aim) return;
+      const allies=aim.hits.filter(h=>h.friendly);
+      const box=$('sbAim');
+      box.hidden=false;
+      box.classList.toggle('risk',allies.length>0);
+      const band=game.band(game.distance(actor.cell,aim.center));
+      const dice=Arena.damageSpec(actor.weapon,band).expr;
+      put('sbAimCell',(run.events.at(-1)?.blast && !aiming?'预判 ':'')+`${aim.center} · ${dice} · 爆炸 ${aim.radius} 格`);
+      put('sbAimCount','波及敌军 '+(aim.hits.length-allies.length)+' · 友军 '+allies.length);
+      put('sbAimNote',(aim.inRange?'':'当前无法直击 · ')+(allies.length?
+        '误伤风险 '+allies.map(h=>labels[h.slot]+' '+h.cell).join('、'):
+        aim.hits.map(h=>labels[h.slot]+' '+h.cell).join('、') || '落点周围无人'));
+    }
     function renderOrders(patch) {
       const list=units();
-      const live=list.filter(alive);
+      const live=list.filter(u=>alive(u) && (!mission || u.team==='red'));
       const actor=live.find(u=>u.slot===selected) || live[0];
       if (!actor || run.battle.winner) return;
       // 同一局内按槽位顺序排列。坐标变化时仅更新选项文本，保留集火选择。
       function populate(el,choices) {
-        const previous=el.value;
+        const previous=el.value || (el.id==='sbTarget' && actor.focus!=null ? String(actor.focus) : '');
         choices.forEach((u,i)=>{
           const value=String(u.slot);
           const label=`${caption(u.slot)} · ${u.cell}`;
@@ -1130,30 +1319,67 @@ function sandboxModule(Arena) {
       if (!patch || patch.path) {
         populate($('sbActor'),live);
         if ($('sbActor').value!==String(actor.slot)) $('sbActor').value=actor.slot;
-        populate($('sbTarget'),live.filter(u=>u.team!==actor.team));
+        populate($('sbTarget'),list.filter(u=>alive(u) && u.team!==actor.team));
       }
       const detail=[`HP ${actor.hp}/${actor.maxHp}`,`甲 ${actor.armor}`,`技能 ${actor.skill}%`];
       if (actor.ammo!=null) detail.push(`弹 ${actor.ammo}/${actor.maxAmmo}`);
       if (actor.san!=null) detail.push(`SAN ${actor.san}`);
       detail.push(game.stances[actor.stance],`射 ${actor.range} 步 ${actor.stride}`,status(actor));
+      if (layout.blast) {
+        const r=game.radius(actor.weapon);
+        if (r) detail.push('爆炸 '+r+' 格');
+      }
       put('sbActorInfo',detail.join(' · '));
       const order=$('sbOrder').value;
       show('sbOrderCell',order==='move');
       show('sbTarget',order==='focus');
       show('sbOrderStance',order==='stance');
-      put('sbOrderCount',playing?'选择单位暂停':`指令 ${run.orderCount}`);
+      put('sbOrderCount',playing?'选择单位暂停':`指令 ${run.orderCount}`+(mission?'/'+mission.orderLimit:''));
+      if (mission) $('sbIssue').disabled=run.orderCount>=mission.orderLimit;
       show('sbBranch',run.limit!==step());
+      showAim(actor);
+    }
+    function blastReport() {
+      const stats=layout.blast && game.blastStats(run.events);
+      show('sbBlasts',!!stats?.count);
+      if (!stats?.count) return;
+      const {peak}=stats;
+      put('sbBlastTotals',fireReport(stats));
+      const b=$('sbBlastPeak');
+      b.hidden=!peak;
+      if (peak) {
+        b.dataset.seek=peak.step;
+        b.textContent=`回看 #${peak.step} · 波及 ${peak.hits} 人`;
+      }
+    }
+    function renderInitiative() {
+      const visible=!!layout.blast && !playing && !run.battle.winner;
+      show('sbUpcoming',visible);
+      if (!visible) return;
+      const {round,units}=run.battle.upcoming();
+      const next=units.slice(0,5);
+      const key=round+'-'+next.map(u=>u.slot).join('-');
+      const node=$('sbUpcoming');
+      if (node.dataset.order===key) return;
+      node.dataset.order=key;
+      node.innerHTML=`<span>第 ${round} 回合 · 先攻</span><div>${next.map((u,i)=>{
+        const label=escapeHtml(caption(u.slot));
+        return `<button class="${u.team}" data-unit="${u.slot}" title="${label} · 敏捷 ${u.dex}"
+          aria-label="${i?'':'接下来 ' }${label}">${i?labels[u.slot]:label}</button>`;
+      }).join('')}${units.length>next.length?`<small>+${units.length-next.length}</small>`:''}</div>`;
     }
     function renderHistory(patch) {
       const gameState=run.battle;
       const done=!!gameState.winner;
+      if (layout.blast) renderInitiative();
       show('sbReport',done);
-      show('sbCommand',!done);
+      show('sbCommand',!done && !mission?.readOnly);
       if (done) {
         $('sbResult').textContent=verdict();
+        blastReport();
         $('sbStats').innerHTML=units().map((u,i)=>`<button class="${u.team}" data-unit="${i}" title="${escapeHtml(caption(i))} · 命中 ${u.hits}/${u.checks} · HP ${u.hp}/${u.maxHp}">
           <b>${escapeHtml(caption(i))}</b><small>伤害 ${u.totalDamageDealt} · 击倒 ${u.kills}</small></button>`).join('');
-      } else renderOrders(patch);
+      } else if (!mission?.readOnly) renderOrders(patch);
       const log=$('sbLog');
       const last=run.events.at(-1);
       if (lastRow===last && last) return;
@@ -1162,7 +1388,7 @@ function sandboxModule(Arena) {
       let cmd=run.orderCount;
       const rows=[];
       function add(at,slot,text,order=false) {
-        rows.push(`<li><button class="${layout.units[slot].team} ${order?'sb-cmd':''}" data-seek="${at}">
+        rows.push(`<li><button class="${layout.units[slot].team} ${order?'sb-cmd':''}" data-seek="${at}"${liveField()?' disabled':''}>
           <b>${order?'指令':'#'+at}</b> ${escapeHtml(text)}</button></li>`);
       }
       for (let i=step();i>=0 && rows.length<40;i--) {
@@ -1184,7 +1410,7 @@ function sandboxModule(Arena) {
     }
     function renderPlayback() {
       const done=!!run?.battle.winner;
-      const label=playing?'暂停':done?'再看一遍':run?'继续对战':'开始对战';
+      const label=playing?'暂停':done?'再看一遍':step()?'继续对战':mission?.readOnly?'播放回顾':'开始对战';
       const button=$('sbRun');
       if (button.dataset.label!==label) {
         button.innerHTML=icon(playing?'pause':done?'reset':'play')+label;
@@ -1193,7 +1419,16 @@ function sandboxModule(Arena) {
       pressed(button,playing);
       if ($('sbStep').disabled!==done) $('sbFinish').disabled=$('sbStep').disabled=done;
       put('sbStepCount',step());
-      if ($('sbBack').disabled!==!step()) $('sbBack').disabled=!step();
+      const locked=!!liveField();
+      if ($('sbBack').disabled!==(!step() || locked)) $('sbBack').disabled=!step() || locked;
+      if (mission) {
+        $('sbSeek').disabled=locked;
+        dialog.classList.toggle('sb-live',locked);
+        const status=mission.settled?'已结算':mission.readOnly?'回顾':step() || run.orderCount ?
+          (mission.temporary?'仅本页保留':'自动保存'):'下令或行动后锁定';
+        put('sbDuty',mission.title+' · '+status);
+        put('sbReturn',mission.settled?'返回结算':mission.readOnly?'结束回顾':'回营');
+      }
       if (run) {
         if ($('sbSeek').max!==String(run.limit)) $('sbSeek').max=run.limit;
         $('sbSeek').value=step();
@@ -1201,24 +1436,27 @@ function sandboxModule(Arena) {
       }
     }
     function renderControls() {
+      dialog.classList.toggle('sb-salvo',!!(run && layout.blast));
       const tools=run ? $('sbTimeline') : $('sbBrush');
       if ($('sbZoom').parentNode!==tools) tools.append($('sbZoom'));
       $('sbMapbar').hidden=$('sbBrush').hidden=!!run;
+      show('sbSalvo',hasSalvo && !run && layout.scene==='quay' && selected<0 && tool==='select');
       $('sbTimeline').hidden=$('sbHistory').hidden=!run;
       $('sbRuleset').hidden=!!run || $('sbRules').getAttribute('aria-expanded')!=='true';
       if (run) $('sbDeploy').hidden=$('sbInspector').hidden=true;
-      else $('sbCommand').hidden=$('sbReport').hidden=true;
+      else $('sbCommand').hidden=$('sbReport').hidden=$('sbUpcoming').hidden=true;
       $('sbRedTactic').value=layout.tactics.red;
       $('sbBlueTactic').value=layout.tactics.blue;
       $('sbSeed').disabled=$('sbRandom').disabled=$('sbRedTactic').disabled=$('sbBlueTactic').disabled=!!run;
       $('sbSeed').value=seedDraft;
     }
     function render(event=null) {
+      if (aim) { aim=null; show('sbAim',false); }
       if (!event || $('sbTimeline').hidden) renderControls();
       // 连续行动通常只改动出手者和受伤者。减员会影响集火，
       // 回放中的指令可改动其他单位，选中时还要重算射界，这些情况均完整核对。
       const patch=event && lastRow && lastRow===run.events.at(-2) && selected<0 &&
-        !event.killed && run.orders[run.orderCount-1]?.step!==event.step ? event : null;
+        !event.killed && !event.blast && !lastRow.blast && run.orders[run.orderCount-1]?.step!==event.step ? event : null;
       renderScore(patch);
       if (run) renderHistory(patch);
       else renderEditor();
@@ -1314,8 +1552,14 @@ function sandboxModule(Arena) {
         pause();
         const u=units()[slot];
         if (!u || !alive(u)) { toast(caption(slot)+' 已倒下。'); return; }
-        if (!run.battle.winner && $('sbOrder').value==='focus' && selected>=0 && u.team!==units()[selected].team) {
+        aiming=true;
+        if (liveField() && u.team==='blue') {
+          selected=Number($('sbActor').value);
+          $('sbOrder').value='focus';
+        }
+        if (!mission?.readOnly && !run.battle.winner && $('sbOrder').value==='focus' && selected>=0 && u.team!==units()[selected].team) {
           $('sbTarget').value=slot;
+          render();
           toast('集火目标已选，点击「下令」确认。');
           return;
         }
@@ -1329,7 +1573,7 @@ function sandboxModule(Arena) {
       const slot=units().findIndex(u=>alive(u) && u.cell===cell);
       if (run) {
         if (slot>=0) return chooseUnit(slot);
-        if (run.battle.winner) return;
+        if (run.battle.winner || mission?.readOnly) return;
         pause();
         selected=Number($('sbActor').value);
         $('sbOrder').value='move';
@@ -1353,7 +1597,8 @@ function sandboxModule(Arena) {
       playing=false;
       if (dialog.open && run) {
         renderPlayback();
-        if (!run.battle.winner) renderOrders();
+        renderInitiative();
+        if (!run.battle.winner && !mission?.readOnly) renderOrders();
       }
     }
     function schedule() {
@@ -1363,7 +1608,9 @@ function sandboxModule(Arena) {
     function tick() {
       if (!run || !dialog.open) return;
       revision++;
+      aiming=false;
       const event=run.next();
+      saveField();
       if (run.battle.winner) pause();
       if (selected>=0 && !alive(units()[selected])) selected=-1;
       render(event);
@@ -1383,6 +1630,7 @@ function sandboxModule(Arena) {
       inspector=null;
       lastRow=null;
       clearPalette();
+      $('sbTarget').replaceChildren();
       $('sbOrder').value='move';
       $('sbOrderCell').value='';
       $('sbPanel').scrollTop=0;
@@ -1397,7 +1645,9 @@ function sandboxModule(Arena) {
       tick();
     }
     function rewind(n) {
+      if (liveField()) return;
       pause();
+      aiming=false;
       run.seek(n);
       revision++;
       selected=-1;
@@ -1406,9 +1656,12 @@ function sandboxModule(Arena) {
     }
     function issue() {
       pause();
+      if (mission && (mission.readOnly || run.orderCount>=mission.orderLimit)) return;
       const action={slot:Number($('sbActor').value),type:$('sbOrder').value,
         cell:normalize($('sbOrderCell').value),target:Number($('sbTarget').value),stance:$('sbOrderStance').value};
+      if (mission && units()[action.slot]?.team!=='red') return;
       const order=run.issue(action);
+      saveField();
       revision++;
       lastRow=null;
       selected=order.slot;
@@ -1417,6 +1670,7 @@ function sandboxModule(Arena) {
     }
     function reset() {
       pause();
+      $('sbUpcoming').removeAttribute('data-order');
       revision++;
       run=null;
       lastRow=null;
@@ -1437,7 +1691,7 @@ function sandboxModule(Arena) {
       $('sbCancelImport').focus({preventScroll:true});
     }
     async function loadFile(file) {
-      if (!file) return;
+      if (mission || !file) return;
       stopSample();
       pause();
       setPending(null);
@@ -1454,6 +1708,10 @@ function sandboxModule(Arena) {
       if (!pending) return;
       revision++;
       ({layout,run}=pending);
+      $('sbTarget').replaceChildren();
+      $('sbUpcoming').hidden=true;
+      $('sbUpcoming').removeAttribute('data-order');
+      aiming=false;
       if (run) clearPalette();
       setPending(null);
       seedDraft=String(layout.seed);
@@ -1490,7 +1748,7 @@ function sandboxModule(Arena) {
         $('sbLocation').textContent='';
       }
       render();
-      route(graph?'#sandbox':'#sandbox-text');
+      if (!mission) route(graph?'#sandbox':'#sandbox-text');
     }
     function help(open) {
       if (open) { pause(); dialog.scrollTop=0; }
@@ -1512,6 +1770,7 @@ function sandboxModule(Arena) {
       switch(id) {
         case 'sbViewGraph': setView('graph'); break;
         case 'sbViewText': setView('text'); break;
+        case 'sbReturn':
         case 'sbClose': dialog.close(); break;
         case 'sbHelp': help($('sbManual').hidden); break;
         case 'sbHideHelp': help(false); break;
@@ -1540,17 +1799,36 @@ function sandboxModule(Arena) {
         case 'sbRemove': changeLayout(game.edit(layout,{type:'remove',slot:selected})); break;
         case 'sbDeselect': chooseTool('select'); break;
         case 'sbRandom': stopSample(); seedDraft=$('sbSeed').value=String(randomSeed()); revision++; break;
-        case 'sbPrepare': prepareRun(); render(); break;
+        case 'sbSalvo':
+          changeLayout(game.make('salvo'),-1,true);
+          break;
+        case 'sbPrepare':
+          prepareRun();
+          if (layout.blast && game.radius(units()[0].weapon)) {
+            selected=0;
+            $('sbOrder').value='focus';
+          }
+          render();
+          break;
+        case 'sbSuggest': {
+          const target=game.suggest(layout,units(),Number($('sbActor').value));
+          if (target==null) { toast('当前射界内没有可直接攻击的敌人。'); break; }
+          $('sbTarget').value=target;
+          aiming=true;
+          render();
+          break;
+        }
         case 'sbSample': toggleSample(); break;
         case 'sbStep': pause(); prepareRun(); tick(); break;
         case 'sbRun': play(); break;
         case 'sbBack': rewind(step()-1); break;
         case 'sbFinish':
-          pause(); prepareRun(); run.finish(); revision++; selected=-1; render();
+          pause(); prepareRun(); run.finish(); saveField(); revision++; selected=-1; render();
           break;
-        case 'sbReset': reset(); break;
+        case 'sbReset': if (!mission) reset(); break;
         case 'sbIssue': issue(); break;
         case 'sbExport':
+          if (liveField()) break;
           applySeed();
           download(`沙盒-${layout.seed}.json`,JSON.stringify(game.pack(layout,run),null,2),'application/json');
           break;
@@ -1564,6 +1842,10 @@ function sandboxModule(Arena) {
       if (el.dataset.rule) {
         const value=el.type==='checkbox' ? el.checked : Number(el.value);
         changeLayout(game.read({...layout,rules:{...layout.rules,[el.dataset.rule]:value}}),selected);
+      } else if (el.id==='sbBlast') {
+        const blast=el.value==='off'?undefined:el.value;
+        inspector=null;
+        changeLayout(game.read({...layout,version:blast?2:1,blast}),selected);
       } else if (el.id==='sbScene') {
         tool='select';
         changeLayout(game.make(el.value,layout.seed));
@@ -1577,7 +1859,8 @@ function sandboxModule(Arena) {
         const file=el.files[0];
         el.value='';
         loadFile(file);
-      } else if (el.id==='sbActor' || el.id==='sbOrder') {
+      } else if (el.id==='sbActor' || el.id==='sbOrder' || el.id==='sbTarget') {
+        aiming=true;
         selected=Number($('sbActor').value);
         pause();
         $('sbOrderStance').value=units()[selected].stance;
@@ -1707,8 +1990,7 @@ function sandboxModule(Arena) {
       if (pending) { e.preventDefault(); setPending(null); }
       else if (!$('sbManual').hidden) { e.preventDefault(); help(false); }
     });
-    dialog.addEventListener('close',()=>{
-      if (dialog.open) return;
+    function unmount() {
       revision++;
       pause();
       stopSample();
@@ -1717,16 +1999,31 @@ function sandboxModule(Arena) {
       releaseAudio();
       map.clear();
       clearPalette();
-      map=pending=lastRow=inspector=picker=null;
+      map=pending=lastRow=inspector=picker=aim=null;
+      aiming=false;
       dialog.replaceChildren();
       document.documentElement.classList.remove('sb-front');
+      if (mission) {
+        const {leave}=mission,mode=view;
+        ({layout,run,view,selected,seedDraft}=parked);
+        parked=mission=null;
+        dialog.classList.remove('sb-mission','sb-live');
+        leave(mode);
+        return;
+      }
+    }
+    dialog.addEventListener('close',()=>{
+      if (dialog.open || !map) return;
+      const field=!!mission;
+      unmount();
+      if (field) return;
       if (sandboxRoute()) route('');
       onClose();
     });
     function mount() {
       dialog.innerHTML = `
     <header class="dialog-head sb-header">
-      <h2 id="sbTitle" tabindex="-1" autofocus><svg class="ic"><use href="#i-board"/></svg>沙盒对战<small>FIELD OPS &nbsp; / &nbsp; 15 × 9</small></h2>
+      <h2 id="sbTitle" tabindex="-1" autofocus><svg class="ic"><use href="#i-board"/></svg>${mission?(mission.readOnly?'战局回顾':'沙盘出击'):'沙盒对战'}<small>FIELD OPS &nbsp; / &nbsp; 15 × 9</small></h2>
       <div class="seg sb-views" role="group" aria-label="显示方式">
         <button id="sbViewGraph"><svg class="ic"><use href="#i-board"/></svg>图形</button>
         <button id="sbViewText"><svg class="ic"><use href="#i-log"/></svg>纯文字</button>
@@ -1735,26 +2032,33 @@ function sandboxModule(Arena) {
         <button class="btn plain" id="sbHelp" aria-expanded="false" aria-controls="sbManual"><svg class="ic"><use href="#i-book"/></svg>玩法</button>
         <button class="btn plain" id="sbImport" title="打开沙盒 JSON 存档"><svg class="ic"><use href="#i-import"/></svg>导入</button>
         <input type="file" id="sbFile" accept=".json,application/json" hidden aria-label="选择沙盒存档">
-        <button class="btn plain" id="sbExport" title="下载沙盒 JSON 存档"><svg class="ic"><use href="#i-box"/></svg>导出</button>
+        <button class="btn plain" id="sbExport" title="${mission?'下载独立沙盒副本，可在自由沙盒改写战局':'下载沙盒 JSON 存档'}"><svg class="ic"><use href="#i-box"/></svg>${mission?'存为沙盒':'导出'}</button>
         <button class="icon-btn" id="sbSound" aria-label="音效"></button>
         <button class="icon-btn" id="sbClose" title="关闭，保留本页进度" aria-label="关闭沙盒"><svg class="ic"><use href="#i-close"/></svg><span>关闭</span></button>
       </div>
     </header>
     <section class="sb-manual" id="sbManual" hidden>
+      ${motion.control()}
       <div>
-        <h3>自选一场战斗</h3>
-        <p>直接开战，或选空白场地自行布阵。先选红蓝方和单位，再点空格，可连续部署。选中场上单位后，点空格移动。擦除时优先移走单位。最多 40 个单位。</p>
+        ${mission?`<h3>无尽守港 · ${mission.title}</h3>
+        <p>指挥红方，点己方切换队员，点敌人选择集火目标，点空格选择移动目的地。按「下令」确认。范围爆炸可能误伤友军。</p>
+        <p>首条指令或行动会锁定本波，回营后可继续。战斗结束前不能倒带。战后可回看，或用「存为沙盒」下载独立副本。备份守港进度请在营地导出远征档案。</p>`:
+        `<h3>自选一场战斗</h3>
+        <p>直接开战，或选空白场地自行布阵。先选红蓝方和单位，再点空格，可连续部署。选中场上单位后，点空格移动。擦除时优先移走单位。最多 40 个单位。</p>`}
         <p>纯文字下输入 A1 至 O9 的坐标并按回车。图形下可用方向键移到相邻格，按回车操作。两种模式共享战局、种子与指令。</p>
       </div>
       <div>
         <h3>路障、掩体和据点</h3>
         <p>直走与斜走均为一格。路障挡路、挡射线，不能穿角。单位只挡移动。站在掩体上受到非相邻攻击时，每次命中多抵消 2 点伤害。1–3 格为近距，4–6 格为中距，7 格以上为远距。</p>
         <p>歼灭对方即可获胜。争夺模式下，每回合结束占据 H2、H5、H8 各得 1 分。达到 6 分且领先即胜。40 回合时比分高者胜，同分或歼灭战超时为平局。</p>
+        <h3>范围爆炸</h3>
+        <p>在「规则」选择只波及敌军或包含友军。武器伤害末尾的码数每 3 码折 1 格，向上取整，最多 3 格。直击命中且未被闪避才会爆炸。每远一格，原始伤害减半并向下取整，再扣各自护甲和掩体。路障阻挡爆炸。含友军时自己也可能受伤，双方同时全灭判平局。</p>
       </div>
       <div>
         <h3>暂停指挥与回放</h3>
-        <p>稳进会寻求射击位置或占点，突进会贴近对手，固守不会主动移动，游击会边打边拉开距离。点击单位可暂停，给双方下达移动、集火或变更行动方式的指令。新指令替代旧目标，移动按步幅逐轮执行。</p>
-        <p>回看后下令将改写后续行动。关闭沙盒会在本页保留进度，刷新前请导出 JSON 存档。重新布阵会清空这局的指令和记录。</p>
+        <p>稳进会寻求射击位置或占点，突进会贴近对手，固守不会主动移动，游击会边打边拉开距离。点击单位可暂停。新指令替代旧目标，移动按步幅逐轮执行。</p>
+        ${mission?'':'<p>自由沙盒可以指挥双方，回看后下令将改写后续行动。关闭沙盒会在本页保留进度，刷新前请导出 JSON 存档。重新布阵会清空这局的指令和记录。</p>'}
+        <p>选用爆炸武器时，暂停后选「集火」查看当前站位下的波及范围。「建议落点」在射界内先避开友军，再比较能波及的敌人数，平手时选更近的目标。点「下令」才会执行。走位或减员都可能改变实际落点。</p>
       </div>
       <button class="btn" id="sbHideHelp">收起玩法</button>
     </section>
@@ -1782,6 +2086,9 @@ function sandboxModule(Arena) {
           <label><input type="checkbox" data-rule="dodge">闪避</label>
           <label><input type="checkbox" data-rule="majorWoundStun">重伤休克</label>
           <label><input type="checkbox" data-rule="pulpHp">双倍生命</label>
+          <label>爆炸<select id="sbBlast" aria-label="爆炸范围">
+            <option value="off">单体</option><option value="enemy">仅波及敌军</option><option value="all">波及敌我</option>
+          </select></label>
         </div>
         <div class="sb-row" id="sbOdds" hidden></div>
         <div class="sb-score">
@@ -1816,11 +2123,14 @@ function sandboxModule(Arena) {
           <button id="sbZoom" class="btn plain" aria-pressed="false"><svg class="ic"><use href="#i-plusglass"/></svg><span>放大</span></button>
         </div>
         <div class="sb-row sb-controls" id="sbTimeline" hidden>
+          <span id="sbFieldTip">指挥红方 · 选队员，再点敌人集火或点空格移动</span>
           <button id="sbBack" class="btn" title="退回一个行动"><svg class="ic"><use href="#i-left"/></svg>上一步</button>
           <label for="sbSeek">回看</label><input type="range" id="sbSeek" min="0" max="0" value="0" step="1">
           <span id="sbSeekValue"></span><button id="sbReset" class="btn" title="保留初始布局，清除本局战斗进度"><svg class="ic"><use href="#i-reset"/></svg>重新布阵</button>
         </div>
-        <div class="sb-feed"><span id="sbNow" role="status"></span><span id="sbLocation" aria-hidden="true"></span></div>
+        <div class="sb-feed"><span id="sbNow" role="status"></span>
+          <button id="sbSalvo" hidden title="切换到种子 1928 的炮火封锁，支持撤销">试试炮火封锁 →</button>
+          <span id="sbLocation" aria-hidden="true"></span></div>
       </section>
       <aside class="sb-side" aria-label="单位与指令">
         <div class="sb-panel custom-scroll" id="sbPanel">
@@ -1872,12 +2182,19 @@ function sandboxModule(Arena) {
               <select id="sbOrderStance" aria-label="新的行动方式" hidden></select>
               <button id="sbIssue" class="btn accent">下令</button>
             </div>
+            <div id="sbAim" role="status" hidden>
+              <div class="sb-row"><strong id="sbAimCell"></strong>
+                <button class="btn" id="sbSuggest" title="只预选当前射界内的落点，按「下令」执行">建议落点</button></div>
+              <div id="sbAimCount"></div><small id="sbAimNote"></small>
+            </div>
             <p id="sbBranch" hidden>回看中。下达新指令将替换之后的战斗。</p>
           </section>
           <section id="sbReport" hidden>
             <h3 id="sbResult"></h3>
+            <div id="sbBlasts" hidden><span id="sbBlastTotals"></span><button class="btn" id="sbBlastPeak"></button></div>
             <div class="custom-scroll" id="sbStats"></div>
           </section>
+          <section id="sbUpcoming" aria-label="下一位和本回合剩余单位" hidden></section>
           <section id="sbHistory" hidden>
             <div class="sb-row sb-section-head"><h3>行动记录</h3><button class="btn plain" id="sbDownloadLog">导出战报</button></div>
             <ol id="sbLog" class="custom-scroll" aria-label="最近的行动，点击回看"></ol>
@@ -1887,6 +2204,7 @@ function sandboxModule(Arena) {
     </div>
     <div id="sbMsg" role="status" hidden></div>
     <footer class="sb-footer">
+      ${mission?`<div class="sb-row sb-duty-row"><span id="sbDuty"></span><button class="btn accent" id="sbReturn">回营</button></div>`:''}
       <div class="sb-row sb-settings">
         <label class="sb-row">种子<input id="sbSeed" inputmode="numeric" maxlength="20" placeholder="随机" autocomplete="off"></label>
         <button class="icon-btn" id="sbRandom" title="更换随机种子" aria-label="更换随机种子"><svg class="ic"><use href="#i-die"/></svg><span>换种</span></button>
@@ -1920,15 +2238,36 @@ function sandboxModule(Arena) {
       $('sbRedDice').innerHTML=$('sbBlueDice').innerHTML=options([-2,-1,0,1,2].map(v=>[v,v ? diceModLabel(v) : '标准']));
       setSound(state.soundEnabled);
     }
-    return next=>{
+    function open(next,field=null) {
+      // close 事件会延迟一帧。快速重开和地址栏跳转也要先归还上一局。
+      if (mission && dialog.open && !field) dialog.close();
+      if (!dialog.open && map) unmount();
       if (!dialog.open) {
+        if (field) {
+          parked={layout,run,view,selected,seedDraft};
+          mission=field;
+          run=field.session;
+          layout=run.layout;
+          seedDraft=String(layout.seed);
+          const recent=run.orders.at(-1)?.slot;
+          selected=field.readOnly ? -1 : recent!=null && alive(units()[recent]) ? recent :
+            units().findIndex(u=>u.team==='red' && alive(u));
+          dialog.classList.add('sb-mission');
+        }
         if (!dialog.childElementCount) mount();
+        if (mission && selected>=0) {
+          const actor=units()[selected];
+          if (actor.goal!=null) $('sbOrderCell').value=game.coord(actor.goal);
+          else if (actor.focus!=null || game.radius(actor.weapon)) $('sbOrder').value='focus';
+          $('sbOrderStance').value=actor.stance;
+        }
         document.documentElement.classList.add('sb-front');
         dialog.showModal();
         dialog.scrollTop=0;
       }
       setView(next ?? view);
-    };
+    }
+    return {show:open,board:game};
   }
   return {Sandbox, mount:createView};
 }

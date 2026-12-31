@@ -97,6 +97,17 @@ html.sb-front body > :is(header,main) { display: none; }
 }
 .sb-space:is(.sb-selected,.sb-origin) { background: #fbd58333; box-shadow: inset 0 0 0 2px #fbd68a; }
 .sb-space:is(.sb-mark,.sb-threat) { box-shadow: inset 0 0 0 2px #ff8f74b5; }
+.sb-space.sb-area { background: #fcac402f; box-shadow: inset 0 0 0 1px #ffc56c8a; }
+.sb-space.sb-splash { box-shadow: inset 0 0 0 2px #ffae58; background-color: #e789394a; }
+.sb-space.sb-risk {
+  box-shadow: inset 0 0 0 2px #ff8374;
+  background: repeating-linear-gradient(135deg,#ff5a4180 0 4px,#ff5a4125 4px 8px);
+}
+.sb-space.sb-impact { box-shadow: inset 0 0 0 3px #ffde8b; background: #ffc24861; }
+.sb-space.sb-impact::after {
+  content: ''; position: absolute; inset: -7%; border-radius: 50%; border: 2px dashed #fff1b7;
+  z-index: 3; pointer-events: none;
+}
 .sb-space.sb-dest::after {
   content:''; position: absolute; inset: 14%; border: 2px dashed #f6cd78; border-radius: 50%;
 }
@@ -145,6 +156,8 @@ html.sb-front body > :is(header,main) { display: none; }
 #sbSeekValue { font: 12px var(--mono); }
 .sb-feed { justify-content: space-between; color: #c6c7c4; min-height: 24px; padding-inline: 3px; font-size: 13px; }
 #sbNow, #sbLocation { overflow-wrap: anywhere; }
+#sbSalvo { flex: none; padding: 4px 7px; color: #f4ce88; background: #372e24; border: 1px solid #725b3b; border-radius: 5px; }
+#sbSalvo:hover { background: #50402e; }
 #sbLocation { flex-shrink: 0; color: #d9bd89; font: bold 14px var(--mono); }
 #sbMsg {
   padding: 7px var(--sb-gap); position: fixed; bottom: 12dvh; z-index: 15;
@@ -203,6 +216,16 @@ html.sb-front body > :is(header,main) { display: none; }
 .sb-order { margin: 9px 0 3px; }
 #sbIssue { margin-left: auto; }
 #sbBranch { color: var(--gold); }
+#sbAim, #sbBlasts {
+  margin: 10px 0; padding: 9px 10px; line-height: 1.55;
+  background: #1a292a; border: 1px solid #345354; border-radius: 6px; overflow-wrap: anywhere;
+}
+#sbAim .sb-row, #sbBlasts:not([hidden]) { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; align-items: center; }
+#sbAim strong, #sbBlasts span { color: #f0d499; }
+#sbAim small { font-size: 12px; color: #a1d0c6; }
+#sbAim.risk { background: #372422; border-color: #8a5149; }
+#sbAim.risk small { color: #ffab98; }
+#sandboxDialog :is(#sbSuggest,#sbBlastPeak) { min-height: 30px; font-size: 12px; color: #ffda97; }
 #sbResult { color: var(--gold); font-size: 17px; margin-bottom: 8px; }
 #sbStats { max-height: 248px; overflow: auto; }
 #sbStats button {
@@ -399,4 +422,40 @@ html.sb-front body > :is(header,main) { display: none; }
 }
 @media (max-height:540px) {
   #sandboxDialog .sb-header { position: static; }
+}
+
+/* 远征借用同一张棋盘。实战不可倒带，战局回顾只读。 */
+#sbFieldTip, #sandboxDialog.sb-mission :is(#sbReset,#sbImport,.sb-settings), #sandboxDialog.sb-live #sbExport,
+#sandboxDialog.sb-live #sbTimeline :is(#sbBack,label,#sbSeek,#sbSeekValue) { display: none; }
+#sandboxDialog.sb-live #sbFieldTip { display: block; color: #d6c49e; font-size: 12px; line-height: 1.5; }
+.sb-duty-row { justify-content: space-between; color: #e6d5b2; font-size: 13px; }
+#sbReturn { flex: none; }
+#sandboxDialog.sb-live #sbLog button:disabled { opacity: 1; cursor: default; }
+@media (max-width: 840px) {
+  .sb-duty-row { width: 100%; font-size: 12px; }
+}
+#sbUpcoming { background: #171f23; border-top: 1px solid var(--sb-line); padding-block: 9px; }
+#sbUpcoming span { font-size: 12px; color: #bcc7c7; }
+#sbUpcoming div { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+#sbUpcoming button {
+  min-width: 31px; height: 30px; padding: 3px; color: var(--team); font: 12px var(--mono);
+  border: 1px solid var(--line-mid); background: #10171b; border-radius: 5px;
+}
+#sbUpcoming button:first-child {
+  flex: 1; padding-inline: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: #2e2a20; border-color: #8f794d; font-weight: 700;
+}
+#sbUpcoming button:hover { background: #354349; }
+#sbUpcoming small { font: 11px var(--mono); color: #b4c0c6; }
+@media (max-width: 680px) {
+  #sandboxDialog.sb-salvo .sb-tools { width: auto; gap: 0; }
+  #sandboxDialog.sb-salvo .sb-tools :is(.btn,.icon-btn) { min-width: 29px; padding-inline: 3px; }
+  #sandboxDialog.sb-salvo :is(#sbClose,.sb-views) { margin: 0; }
+  #sandboxDialog.sb-salvo .sb-views button { padding-inline: 5px; }
+  #sandboxDialog.sb-salvo .sb-views .ic { display: none; }
+  #sandboxDialog.sb-live #sbFieldTip { font-size: 11px; }
+  #sandboxDialog.sb-salvo #sbCommand { padding-block: 8px; }
+  #sandboxDialog.sb-salvo :is(#sbAim,#sbActorInfo) { margin: 6px 0; }
+  #sandboxDialog.sb-salvo #sbAim { padding-block: 5px; }
+  #sandboxDialog.sb-salvo .sb-feed { font-size: 12px; }
 }

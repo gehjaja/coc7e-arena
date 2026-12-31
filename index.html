@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="CoC 7e 电子斗蛐蛐模拟器，内置 122 张预置卡和 104 件武器。带上坦克无尽守港，或在 15×9 沙盒里布阵、下令，随时切换图形与纯文字。" />
+  <meta name="description" content="CoC 7e 电子斗蛐蛐模拟器，内置 122 张预置卡和 104 件武器。指挥坦克无尽守港，在 15×9 沙盒预判炮火落点，随时切换图形与纯文字。" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23060908'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23e2bf82' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23f5b038'/%3E%3C/svg%3E" />
   <title>CoC 7e 电子斗蛐蛐模拟器 // MISKATONIC TACTICAL ARENA</title>
   <style>
@@ -121,10 +121,17 @@
       .dialog-head { padding: 8px 12px; }
       .dialog-head h1, .dialog-head h2 { font-size: 15px; }
     }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { transition: none !important; }
-      .float-text { display: none; }
+    .lite-motion *, .lite-motion *::before, .lite-motion *::after {
+      transition: none !important; animation: none !important;
     }
+    .lite-motion .rotor { will-change: auto !important; }
+    .motion-choice {
+      grid-column: 1/-1; display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border: 1px solid var(--line); background: #13191d;
+      border-radius: 6px; color: var(--gold); cursor: pointer; line-height: 1.55;
+    }
+    .motion-choice input { width: 17px; height: 17px; flex: none; accent-color: var(--gold); }
+    .motion-choice small { display: block; color: #bdc6c9; font-size: 12px; }
     .portrait-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
     .portrait-art.coast { background-image: url('assets/coast.webp'); }
     .portrait-art.reserve { background-image: var(--atlas); }
@@ -159,7 +166,7 @@
     const loadView = (() => {
       const files = new Map();
       function load(name, css) {
-        const url = 'assets/' + name + (css ? '.css' : '.js') + '?v=3';
+        const url = 'assets/' + name + (css ? '.css' : '.js') + '?v=4';
         if (files.has(url)) return files.get(url);
         const node = document.createElement(css ? 'link' : 'script');
         if (css) {
@@ -596,8 +603,8 @@
         }
 
         // 入参为逐发扣甲后的伤害。战绩按敌方实际损失的 HP 结算。
-        function hurt(event, target, amount, source) {
-          event.victim = target;
+        function hurt(event, target, amount, source, splash=false) {
+          if (!splash) event.victim = target;
           event.amount = Math.min(target.hp, amount);
           target.hp -= event.amount;
           const rank=priorities[target.team];
@@ -753,6 +760,7 @@
           stats.impales += event.impales;
           const boosted = event.grade === 'critical' || event.grade === 'extreme';
           hurt(event, target, amount, actor);
+          if (field?.explode) field.explode(event,units,hurt);
           if (!target.alive) return;
           if (profile.spec.hasBurn) {
             target.burnTurns = 2;
@@ -805,13 +813,29 @@
           event.kind = 'attack';
           attack(event);
           event.more = shot < shots && event.grade !== 'fumble' && event.grade !== 'malfunction';
-          if (field && event.more && !field.canFire(actor,units)) event.more = false;
+          if (field && event.more && (!actor.alive || !field.canFire(actor,units))) event.more = false;
           if (!event.more && !actor.jammed && !actor.misfire) actor.reloadCooldown = actor.profile.cooldown;
         }
 
         // 每轮仍按原始槽位顺序为所有存活单位取一次随机数，只复用排序用的平局数值。
         const ties=[];
         const initiative=(a,b)=>b.dex-a.dex || ties[b.slot]-ties[a.slot];
+        function turnOrder(roll) {
+          const order=[];
+          for (const u of units) if (u.alive) {
+            ties[u.slot]=roll();
+            order.push(u);
+          }
+          return order.sort(initiative);
+        }
+        // 同敏捷的先后用随机流的副本判断。移动、燃烧和连射都可能让同一单位继续行动。
+        if (field && seeded) battle.upcoming=()=>{
+          if (battle.winner) return null;
+          if (!actor && cursor>=battle.order.length) return {round:battle.round+1,units:turnOrder(random.fork())};
+          const rest=battle.order.slice(cursor).filter(u=>u.alive);
+          if (actor) rest.unshift(actor);
+          return {round:battle.round,units:rest};
+        };
 
         // 一步只处理一发、一次齐射、一个持续伤害或一次跳过。没有异步状态写入。
         function next() {
@@ -822,12 +846,7 @@
           if (fresh) {
             if (cursor >= battle.order.length) {
               battle.round++;
-              const order=[];
-              for (const u of units) if (u.alive) {
-                ties[u.slot]=random();
-                order.push(u);
-              }
-              battle.order=order.sort(initiative);
+              battle.order=turnOrder(random);
               cursor = 0;
             }
             actor = battle.order[cursor++];
@@ -844,7 +863,7 @@
             turn(event);
           }
           if (commanded && !(event.directed && event.canChange)) throw new Error('回放指令只能用于可改选的命中行动');
-          if (!living.red.length || !living.blue.length) battle.winner = living.red.length ? 'red' : 'blue';
+          if (!living.red.length || !living.blue.length) battle.winner = living.red.length ? 'red' : living.blue.length ? 'blue' : 'draw';
           if (!event.more || battle.winner) {
             actor = null;
             while (cursor < battle.order.length && !battle.order[cursor].alive) cursor++;
@@ -1154,7 +1173,47 @@
         return units;
       }
 
-      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      // 只影响呈现。尊重系统偏好，本页三个入口共享设置，不写入战局。
+      const motion = (() => {
+        const system=window.matchMedia('(prefers-reduced-motion: reduce)');
+        const preference=new EventTarget(), key='coc7e-arena.lite.v1';
+        let lite=false, temporary=false;
+        try { lite=localStorage.getItem(key)==='1'; }
+        catch { temporary=true; }
+        const hint=()=>system.matches ? '系统已开启减弱动态效果。' :
+          '保留棋盘和战报，关闭弹道、飘字与震动。'+(temporary?'设置仅本页有效。':'');
+        preference.control=()=>`<label class="motion-choice">
+          <input type="checkbox" data-lite ${preference.matches?'checked':''} ${system.matches?'disabled':''}>
+          <span><b>精简动效</b><small>${hint()}</small></span></label>`;
+        function update() {
+          preference.matches=system.matches || lite;
+          document.documentElement.classList.toggle('lite-motion',preference.matches);
+          for (const input of document.querySelectorAll('[data-lite]')) {
+            input.checked=preference.matches;
+            input.disabled=system.matches;
+            input.parentElement.querySelector('small').textContent=hint();
+          }
+          preference.dispatchEvent(new Event('change'));
+        }
+        document.addEventListener('change',e=>{
+          if (!e.target.matches?.('[data-lite]') || system.matches) return;
+          lite=e.target.checked;
+          try {
+            if (lite) localStorage.setItem(key,'1');
+            else localStorage.removeItem(key);
+            temporary=false;
+          } catch { temporary=true; }
+          update();
+        });
+        window.addEventListener('storage',e=>{
+          if (e.key!==key && e.key!==null) return;
+          lite=e.newValue==='1';
+          update();
+        });
+        system.addEventListener?.('change',update);
+        update();
+        return preference;
+      })();
       /* 两个入口共用一套 Web Audio 音效。 */
       let audioCtx = null;
       let noiseBuf = null;
@@ -1502,7 +1561,7 @@
         motion, setSound, ensureAudio, releaseAudio, playSfx, readFile, download,
         portraitArt, packNames, addPackOptions, cardTitle, paintCards, cardFilter
       };
-      let arena, showSandbox, request = 0;
+      let arena, sandbox, request = 0;
       const status = document.getElementById('viewStatus');
       const controls = status.querySelector('.tools');
       const retry = document.getElementById('retryView');
@@ -1514,13 +1573,20 @@
         const units = scenarioUnits(state.scenario, Arena.presets(DRIVE_NATIVE_WEAPONS));
         return {units, tactics:state.tactics, rules:state.rules};
       }
+      function initSandbox() {
+        return sandbox ??= sandboxModule(Arena).mount({...shared,getSetup,onClose:()=>enter('arena')});
+      }
+      async function loadField() {
+        if (!sandbox && !await loadView('sandbox')) throw new Error('沙盘资源加载失败，请检查网络后重试');
+        return initSandbox();
+      }
       function enter(name, view, ready) {
         const ticket = ++request;
         status.hidden = true;
         if (name === 'sandbox') {
           // 发起切换就暂停，避免下载期间主战场继续推进。
           arena?.suspend();
-          if (showSandbox) return showSandbox(view);
+          if (sandbox) return sandbox.show(view);
         } else if (arena) {
           if (location.hash==='#endless') arena.openEndless();
           else els.btnSandbox.focus({preventScroll:true});
@@ -1561,13 +1627,12 @@
           if (name === 'arena') {
             arena = arenaModule(Arena).mount({...shared, FALLBACK_WEAPONS, SCENARIOS, scenarioUnits, uniqueName,
               parseJSON, MAX_FILE_BYTES, portraits, reserveArt, releaseObserver, openSandbox:() => enter('sandbox'),
-              loadEndless:() => loadView('endless')});
+              loadEndless:() => loadView('endless'), loadField});
             if (location.hash==='#endless') arena.openEndless();
             else if (ticket > 1) els.btnSandbox.focus({preventScroll:true});
           } else {
-            showSandbox = sandboxModule(Arena).mount({...shared, getSetup, onClose:() => enter('arena')});
             arena?.suspend();
-            showSandbox(view);
+            initSandbox().show(view);
           }
         });
       }

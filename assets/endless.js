@@ -1,4 +1,4 @@
-// 无尽守港。只有请求此模式时才下载和构建。卡片来源与竞技场一致，战斗仍使用 Replay。
+// 无尽守港。快速出击使用 Replay，选择沙盘出击或读取对应档案时才需要沙盒。
 function endlessModule(Arena,Replay,Expedition) {
   'use strict';
   const format='coc7e-arena-endless';
@@ -32,6 +32,13 @@ function endlessModule(Arena,Replay,Expedition) {
     ['仓库街',1],['煤烟巷',1],['钟表长街',1],['旧城车站',1],
     ['遗迹深井',2],['封印地窖',2],['潮下石窟',2],['祭坛密道',2]
   ];
+  // 堤岸留出射界，街区有两翼掩护，遗迹需要绕过中间的石柱。
+  const fronts=[
+    ['D1 D9 H2 H8 L1 L9','B5 E3 E7 G4 G6 J5 K3 K7 M5'],
+    ['D2 D3 D7 D8 G2 H3 H7 I8 L2 L3 L7 L8','C5 E4 E6 F5 H4 H6 J5 K4 K6 M5'],
+    ['C2 C8 F2 F8 H1 H4 H5 H6 H9 J2 J8 M2 M8','B4 B6 E5 G3 G7 I3 I7 K5 M4 M6']
+  ];
+  const orderLimit=64;
   const tactics=Object.keys(Arena.TACTICS);
   const check=(ok,msg='无尽档案数据无效')=>{ if (!ok) throw new Error(msg); };
   const integer=(n,min,max)=>Number.isSafeInteger(n) && n>=min && n<=max;
@@ -57,7 +64,7 @@ function endlessModule(Arena,Replay,Expedition) {
   const blankTotals=()=>({wins:0,rounds:0,kills:0,damage:0,deaths:0,hires:0,rallies:0,risks:0});
   const blankBoosts=()=>Object.fromEntries(projects.map(p=>[p.id,0]));
 
-  function build(presets) {
+  function build(presets,getBoard) {
     const allies=new Map(), foes=[];
     for(const spec of presets) {
       const human=spec.group==='human';
@@ -99,13 +106,15 @@ function endlessModule(Arena,Replay,Expedition) {
       throw new Error('本批种子未找到坦克，请再试一次');
     }
 
-    // 高潮位逐步增加威胁。首领增伤直接写到本战武器上，回放和主战场可独立复算。
-    function enemy(u,tier,boss,distance) {
+    // 增伤写入各段骰式。快速出击读取路线对应的一段，沙盘移动后按当前距离取值。
+    function enemy(u,tier,boss) {
       const extra=Math.min(45,tier*2+(boss?5:0));
       let weapon=u.weapon;
       if (extra) {
-        const {expr,hasStun,hasBurn}=Arena.damageSpec(weapon,distance);
-        const damage=extra+'+'+expr+(hasStun?'+眩晕':'')+(hasBurn?'+燃烧':'');
+        const {expr,isRangedTier,hasStun,hasBurn}=Arena.damageSpec(weapon,'near');
+        const base=isRangedTier ? Arena.DISTANCES.map(d=>extra+'+'+Arena.damageSpec(weapon,d).expr).join('/') :
+          extra+'+'+expr;
+        const damage=base+(hasStun?'+眩晕':'')+(hasBurn?'+燃烧':'');
         weapon={...weapon,damage};
         delete weapon.dmg_expr;
       }
@@ -130,7 +139,7 @@ function endlessModule(Arena,Replay,Expedition) {
         if (leader) team.unshift(leader);
         const tactic=road ? pick(tactics,die) : pick(['random','strongest','heaviest'],die);
         return {name,scene,tactic,distance,boss,reward:(road?5:3)+(boss?2:0),
-          dodge:road===1 && die()<.4,foes:team.map((u,i)=>enemy(u,tier,boss && i===0,distance))};
+          dodge:road===1 && die()<.4,foes:team.map((u,i)=>enemy(u,tier,boss && i===0))};
       });
     }
     function camp(run) {
@@ -196,9 +205,47 @@ function endlessModule(Arena,Replay,Expedition) {
         rules:{dodge:site.dodge,redDice:run.buff==='flare'?1:0,blueDice:run.buff==='fog'?-1:0},
         tactics:{red:tactic,blue:site.tactic},units:[...run.party.map(m=>({...m,startHp:m.hp,dex:m.dex+(run.buff==='haste'?20:0)})),...site.foes]};
     }
-    function fight(run) {
-      const {road,tactic}=run.plan;
-      const site=run.routes[road],record=Replay.simulate(setup(run));
+    function validateOrders(run,orders) {
+      check(Array.isArray(orders) && orders.length<=orderLimit &&
+        orders.every(cmd=>integer(cmd?.slot,0,run.party.length-1)),'沙盘只接受我方指令，每波最多 64 条');
+    }
+    function openField(run) {
+      check(run.stage==='camp' || run.stage==='field','当前无法出击');
+      const board=getBoard?.();
+      check(board,'沙盘尚未载入');
+      const site=run.routes[run.plan.road];
+      const layout=board.adopt(setup(run));
+      const [left,right]={near:[5,8],mid:[4,10],far:[1,12]}[site.distance];
+      const rows=[5,4,6,3,7,5];
+      layout.units.forEach((u,i)=>{
+        const j=i-run.party.length;
+        const x=j<0 ? left-Number(i===3) : right+Number(j===5);
+        const y=j<0 ? [5,3,7,6][i] : rows[j];
+        u.cell=board.coord((y-1)*board.width+x);
+      });
+      const [walls,cover]=fronts[site.scene];
+      const field=run.field;
+      if(field) validateOrders(run,field.orders);
+      return board.start({...layout,version:2,blast:'all',walls:walls.split(' '),cover:cover.split(' ')},
+        field && {...field,limit:field.step});
+    }
+    const position=({step,orders})=>({step,orders:orders.map(o=>({...o}))});
+    // 实战只存游标和指令。读档时从路线、队员和种子重建地图，战果由引擎复算。
+    function progress(run,session) {
+      check(run.stage==='camp' || run.stage==='field','本波已结算');
+      const {battle,orders}=session;
+      validateOrders(run,orders);
+      if (!battle.steps && !orders.length) return run;
+      const field=position({step:battle.steps,orders});
+      if(!battle.winner) return {...run,stage:'field',field};
+      const {field:pending,...camp}=run;
+      const record={tactical:true,setup:session.layout,result:Replay.resultOf(battle),orders:field.orders,
+        blast:getBoard().blastStats(session.events)};
+      return settle(camp,record,{type:'sortie',...run.plan,...field});
+    }
+    function settle(run,record,action) {
+      const {road}=run.plan;
+      const site=run.routes[road];
       const won=record.result.winner==='red';
       const total={...run.totals},party=[],losses=[];
       total.rounds+=record.result.rounds;
@@ -214,7 +261,7 @@ function endlessModule(Arena,Replay,Expedition) {
       const last={chapter:run.chapter,record,road,losses,reward,name:site.name,boss:site.boss};
       const prior=won||run.rallied ? null : {party:run.party,totals:run.totals};
       return {...run,prior,stage:won?'result':'lost',supply:run.supply+reward,totals:total,party,
-        history:run.history.concat(last),actions:run.actions.concat({type:'fight',road,tactic})};
+        history:run.history.concat(last),actions:run.actions.concat(action)};
     }
 
     // 两项长期建设和一项当波补给；击退首领会优先提供三项建设。
@@ -250,7 +297,13 @@ function endlessModule(Arena,Replay,Expedition) {
       check(typeof type==='string','无效的无尽指令');
       if (run.stage==='camp') {
         if(type==='refresh'||Object.hasOwn(costs,type)) return purchase(run,action);
-        if(type==='fight') return fight(plan(run,action.road,action.tactic));
+        if(type==='fight' || type==='sortie') {
+          const camp=plan(run,action.road,action.tactic);
+          if(type==='fight') return settle(camp,Replay.simulate(setup(camp)),{type,...camp.plan});
+          const session=openField({...camp,field:action});
+          check(session.battle.winner,'沙盘战斗尚未结束');
+          return progress(camp,session);
+        }
       }
       if (type==='next' && run.stage==='result') return advance(run,action.reward);
       if (type==='rally' && run.stage==='lost' && run.prior) {
@@ -272,9 +325,11 @@ function endlessModule(Arena,Replay,Expedition) {
         party:party.map(({id,hp,plates,training})=>({id,hp,plates,training}))}};
     }
     function pack(run) {
-      const {seed,crew,checkpoint,actions}=run;
-      return {format,version:1,seed,crew,...(checkpoint?{checkpoint}:{}),actions:actions.map(a=>({...a})),
-        ...(run.stage==='camp'?{plan:{...run.plan}}:{})};
+      const {seed,crew,checkpoint,actions,field}=run;
+      const version=field || actions.some(a=>a.type==='sortie') ? 2 : 1;
+      return {format,version,seed,crew,...(checkpoint?{checkpoint}:{}),
+        actions:actions.map(a=>a.type==='sortie'?{...a,...position(a)}:{...a}),
+        ...(run.stage==='camp' || field ? {plan:{...run.plan}} : {}),...(field?{field:position(field)}:{})};
     }
     function restore(run,point) {
       const {chapter,totals,party,supply,buff}=point??{};
@@ -308,12 +363,20 @@ function endlessModule(Arena,Replay,Expedition) {
       return camp({...state,checkpoint});
     }
     function read(file) {
-      check(file?.format===format && file.version===1 && Array.isArray(file.actions) && file.actions.length<=512,
+      check(file?.format===format && Array.isArray(file.actions) && file.actions.length<=512,
         '无尽档案格式或版本不符');
+      const active=Object.hasOwn(file,'field');
+      const sorties=file.actions.filter(a=>a?.type==='sortie').length;
+      check(file.version===(active || sorties ? 2 : 1) && sorties<=2*(cycle+1),'无尽档案格式或版本不符');
       let run=start(file.seed,file.crew);
       if(Object.hasOwn(file,'checkpoint')) run=restore(run,file.checkpoint);
       for (const action of file.actions) run=act(run,action);
-      return Object.hasOwn(file,'plan')?plan(run,file.plan?.road,file.plan?.tactic):run;
+      if(Object.hasOwn(file,'plan')) run=plan(run,file.plan?.road,file.plan?.tactic);
+      if(!active) return run;
+      check(file.field && file.plan && run.stage==='camp');
+      const session=openField({...run,field:file.field});
+      check(!session.battle.winner && (session.battle.steps || session.orders.length),'沙盘进度无效');
+      return progress(run,session);
     }
     const canUndo=run=>{
       const last=run.actions.at(-1)?.type;
@@ -324,14 +387,14 @@ function endlessModule(Arena,Replay,Expedition) {
       return read({...pack(run),actions:run.actions.slice(0,-1)});
     }
     return {start,plan,act,draft,armored,recruits,read,pack,undo,canUndo,crews,costs,projects,spoils,capacity,
-      maxSupply,maxRefresh,canRefresh,refreshCost,cycle,bossWave,roster,rewards,payout,
+      maxSupply,maxRefresh,canRefresh,refreshCost,cycle,bossWave,roster,rewards,payout,openField,progress,orderLimit,
       roads:run=>run.routes,priorities:run=>forecast(setup(run)),report:run=>({...run.totals})};
   }
   function createView(game,{art,icon,heading,firepower,escapeHtml,download,portraitArt}) {
     const badges=new Map([...projects,...spoils].map(p=>[p.id,p]));
     const squad=run=>crews.find(c=>c.id===run.crew).name;
     const wave=run=>run.chapter+1;
-    const brief=s=>`无尽守港 · 第 ${wave(s)} 波 · ${s.stage==='camp'?'整备中':s.stage==='result'?'已守住':s.rallied?'守港结束':'可重整'}`;
+    const brief=s=>`无尽守港 · 第 ${wave(s)} 波 · ${s.stage==='camp'?'整备中':s.stage==='field'?'沙盘指挥中':s.stage==='result'?'已守住':s.rallied?'守港结束':'可重整'}`;
     // tools/expedition-atlas.mjs 将每组九张卡按四列打包。经典头像沿用首页的两张图。
     const columns=12, rows=Math.ceil(Arena.packs.length/4)*3;
     const positions=new Map();
@@ -376,7 +439,8 @@ function endlessModule(Arena,Replay,Expedition) {
 
     const guide=()=>`<h3>无尽守港</h3>
       <p>从 ${game.roster.length} 张人类卡中抽三支小队，每队有一名火力担当。可以重抽，也能用「坦克开局」找到有坦克的种子。种子、小队和历次选择决定战况。</p>
-      <p>没有最后一波。每五波出现一名首领，敌人逐轮变强。第二条险路多给 2 物资，路线只显示仓库能装下的份数。点队员的武器查看原表和装填信息，点敌人查看装备。伤害按路线距离显示实际骰式，炮弹只攻击单个目标。</p>
+      <p>没有最后一波。每五波出现一名首领，敌人逐轮变强。第二条险路多给 2 物资，路线只显示仓库能装下的份数。点队员的武器查看原表和装填信息，点敌人查看装备。快速出击按路线距离作战，炮弹只攻击单个目标。</p>
+      <p>沙盘出击在堤岸、街区或遗迹交战。路线决定初始间距，之后按站位计算距离。你指挥红方，射击有爆炸范围时也会误伤友军。40 回合未歼灭敌人算守港失败。首次下令或行动后锁定路线并自动保存，每波最多下达 64 条指令。回营可导出进度，战后可回看。</p>
       <p>第 3、8、13… 波，队里还没有坦克时，首批增援必有一辆。招募花 4 物资，满员可替换选中的队员。阵亡或离队的卡以后还能刷到，重新加入时不保留个人整备。每波可刷新 3 次，首刷免费，之后每次消耗 1 物资。</p>
       <p>队员可加固、训练各两次，技能最高 95。治疗每次回复 6 HP，物资最多存 30 份。整备和刷新可逐次撤销。出击即保存战果，每五波有 1 次重整，失败后回到战前再试一次。</p>
       <p>每次获胜可选一项奖励。永久建设也惠及后来的增援。照明弹、烟幕、抢占先机只影响下一波。击败首领补回重整机会，不叠加。</p>
@@ -464,6 +528,25 @@ function endlessModule(Arena,Replay,Expedition) {
             ${icon(p.icon)}<span><strong>${p.name}</strong><em>${label}</em><small>${title}</small></span></button>`;
         }).join('')}</div></div>`;
     }
+    function paused(run,journal) {
+      const site=run.routes[run.plan.road];
+      return `<section id="expField">
+        ${heading(site.name,`第 ${wave(run)} 波 · ${squad(run)} · 沙盘指挥中`,
+          `已完成 ${run.field.step} 次行动 · 已下达 ${run.field.orders.length} 条指令`,'voyage-station')}
+        <div class="voyage-padded voyage-between">
+          <p>本波已出击。继续指挥，或在沙盘中点「结算」自动打完。</p>
+          <button class="btn btn-go" id="expResumeField">${icon('board')}继续指挥</button>
+        </div>
+        ${journal}
+      </section>`;
+    }
+    const fireReport=({count,loss})=>`爆炸 ${count} 次 · 误伤 ${loss} HP`;
+    function highlight({blast}) {
+      if (!blast?.count) return '';
+      const {peak}=blast;
+      return `<div id="expSalvo" class="voyage-between"><span>${fireReport(blast)}</span>
+        ${peak?`<button class="btn" id="expHighlight">${icon('play')}回看 #${peak.step} · 波及 ${peak.hits} 人</button>`:''}</div>`;
+    }
     function result(run,best,summary,journal,selected) {
       const last=run.history.at(-1),n=wave(run),total=run.totals;
       const lost=run.stage==='lost', retry=lost && !run.rallied;
@@ -472,8 +555,9 @@ function endlessModule(Arena,Replay,Expedition) {
         (last.losses.length?last.losses.map(m=>m.name).join('、')+'阵亡。':'全员生还。')+
         (last.boss?'下一轮恢复一次重整机会。':'下一波将补满弹药。');
       return `<section id="expResult">
-        ${heading(title,`第 ${n} 波 &nbsp; / &nbsp; ${last.name} · ${squad(run)} · 种子 ${run.seed}`,body,lost?'voyage-defeat':'voyage-victory')}
+        ${heading(title,`第 ${n} 波 &nbsp; / &nbsp; ${last.name} · ${squad(run)} · 种子 ${run.seed}${last.record.tactical?' · 沙盘出击':''}`,body,lost?'voyage-defeat':'voyage-victory')}
         ${lost?'':rewardPicker(run,selected)}
+        ${highlight(last.record)}
         ${summary}
         <div class="endless-score" id="expHonors"><div class="voyage-between"><h3>守港战绩</h3>
           <button id="expReport" class="btn">${icon('down')} 下载战报</button></div>
@@ -498,13 +582,14 @@ function endlessModule(Arena,Replay,Expedition) {
         const {setup,result}=h.record;
         const outcome=h.withdrawn?'已重整，不计入累计战绩':({red:'胜',blue:'负',draw:'平'})[result.winner];
         lines.push(`第 ${h.chapter+1} 波 · ${h.name} · ${outcome} · ${result.rounds} 回合 · 物资 +${h.reward} · 战斗种子 ${setup.seed}`,
+          ...(h.record.tactical?[`沙盘出击　${h.record.orders.length} 条指令 · ${result.steps} 次行动 · ${fireReport(h.record.blast)}`]:[]),
           `我方　${setup.units.filter(u=>u.team==='red').map(u=>u.name).join('、')}`,
           `敌方　${setup.units.filter(u=>u.team==='blue').map(u=>u.name).join('、')}`);
         if(h.choice) lines.push('战利品　'+badges.get(h.choice).name);
       }
       download(`无尽守港-${t.wins}波-${run.seed}.txt`,lines.join('\n'),'text/plain');
     }
-    return {guide,portrait,sighting,brief,teams,departure,banner,market,result,report};
+    return {guide,portrait,sighting,brief,teams,departure,banner,market,paused,result,report};
   }
   return {build,format,createView};
 }
