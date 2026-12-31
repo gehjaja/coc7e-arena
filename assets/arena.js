@@ -479,19 +479,32 @@ function arenaModule(Arena) {
     }
 
     /* 战斗特效按需创建画布，跟随浏览器刷新。 */
+    const effectPadding={particle:10,tracer:9,lock:31,lightning:22,slash:40,smoke:40};
     const vfx = {
       ctx: null,
       w: 0,
       h: 0,
       effects: [],
       rafId: 0,
+      wakeId: 0,
       releaseTimer: 0,
       lastTs: 0,
+      lastFrame: null,
+      refreshMs: 1000/60,
+      nextPaint: 0,
+      painted: false,
+      hitDelay: 0,
       offscreen: false,
       anchors: new Map(),
       get reducedMotion() { return this.offscreen || motion.matches || document.hidden; },
 
       init() {
+        this.frame = ts=>this.tick(ts);
+        this.wake = () => {
+          clearTimeout(this.wakeId);
+          this.wakeId=0;
+          if (!this.rafId) this.rafId=requestAnimationFrame(this.frame);
+        };
         if (typeof ResizeObserver !== 'undefined') {
           new ResizeObserver(() => this.resize()).observe(els.arenaStage);
         }
@@ -503,7 +516,11 @@ function arenaModule(Arena) {
           }).observe(els.arenaStage);
         }
         // 滚动时只在有活动特效的下一帧重新读取位置。
-        window.addEventListener('scroll', () => { if (this.rafId) this.scrolled=true; }, {passive:true});
+        window.addEventListener('scroll', () => {
+          if (!this.effects.length) return;
+          this.scrolled=true;
+          this.wake();
+        }, {passive:true});
         window.addEventListener('resize', () => this.resize());
         const respectMotion = () => { if (this.reducedMotion) clearEffects(); };
         motion.addEventListener?.('change',respectMotion);
@@ -524,20 +541,23 @@ function arenaModule(Arena) {
         this.clipBottom = Math.min(this.stageH,Math.ceil(window.innerHeight-rect.top)+64);
         this.scrolled = false;
         this.fitNext = true;
+        if (this.wakeId) this.wake();
       },
 
       // 坐标保持相对整个战场。缓冲区仅覆盖正在绘制的轨迹、粒子及其光晕。
       fit() {
         const {stageW,stageH,clipTop,clipBottom}=this;
+        const refit=this.fitNext;
+        this.fitNext=false;
         let x0=stageW,y0=stageH,x1=0,y1=0;
         for (const e of this.effects) {
-          const r=e.type==='ring' ? e.maxR+32 : e.type==='particle' ? 20 :
-            e.type==='lock' || e.type==='tracer' ? 32 : e.type==='muzzle' ? e.size*1.5+16 : 60;
+          // 准星只出现在目标端，起点仅有虚线。
+          const r=e.pad, start=e.type==='lock' ? 2 : r;
           const ax=e.x1 ?? e.x, ay=e.y1 ?? e.y, bx=e.x2 ?? ax, by=e.y2 ?? ay;
-          x0=Math.min(x0,ax-r,bx-r);
-          y0=Math.min(y0,ay-r,by-r);
-          x1=Math.max(x1,ax+r,bx+r);
-          y1=Math.max(y1,ay+r,by+r);
+          x0=Math.min(x0,ax-start,bx-r);
+          y0=Math.min(y0,ay-start,by-r);
+          x1=Math.max(x1,ax+start,bx+r);
+          y1=Math.max(y1,ay+start,by+r);
         }
         x0=Math.max(0,x0);
         // 纵向长阵也保留完整弹道坐标，只为可见部分及上下各 64 像素分配缓冲区。
@@ -545,12 +565,11 @@ function arenaModule(Arena) {
         x1=Math.min(stageW,x1);
         y1=Math.min(clipBottom,y1);
         if (x1<=x0 || y1<=y0) return false;
-        // 按 64 像素分档，给粒子留出移动余量，避免为短弹道和余焰占用大块空白。
-        const extent=n=>Math.max(128,Math.ceil((n+32)/64)*64);
+        // 按 32 像素分档，给粒子留出移动余量。弹道消失后及时收窄到命中点。
+        const extent=n=>Math.max(128,Math.ceil((n+24)/32)*32);
         const w=Math.min(stageW,extent(x1-x0)),h=Math.min(clipBottom-clipTop,extent(y1-y0));
-        if (!this.fitNext && x0>=this.left && y0>=this.top && x1<=this.left+this.w && y1<=this.top+this.h
-            && this.w*this.h<=w*h*4) return true;
-        this.fitNext=false;
+        if (!refit && x0>=this.left && y0>=this.top && x1<=this.left+this.w && y1<=this.top+this.h
+            && this.w*this.h<=w*h*2) return true;
         const left=Math.max(0,Math.min(stageW-w,Math.floor((x0+x1-w)/2)));
         const top=Math.max(clipTop,Math.min(clipBottom-h,Math.floor((y0+y1-h)/2)));
         const scale=Math.min(window.devicePixelRatio || 1,2,8192/Math.max(w,h),Math.sqrt(8000000/(w*h)));
@@ -569,9 +588,13 @@ function arenaModule(Arena) {
 
       clear() {
         clearTimeout(this.releaseTimer);
+        clearTimeout(this.wakeId);
         cancelAnimationFrame(this.rafId);
-        this.rafId = 0;
+        this.rafId = this.wakeId = 0;
+        this.refreshMs=1000/60;
+        this.lastFrame=null;
         this.effects.length = 0;
+        this.painted=false;
         this.w=this.h=0;
         if (els.vfxCanvas.width) {
           els.vfxCanvas.width = els.vfxCanvas.height = 0;
@@ -599,13 +622,18 @@ function arenaModule(Arena) {
         if (this.reducedMotion) return;
         this.ctx ??= els.vfxCanvas.getContext('2d');
         if (!this.ctx) return;
+        eff.pad=effectPadding[eff.type] ?? (eff.type==='ring' ? eff.maxR+7 : eff.size*2);
+        eff.t-=this.hitDelay;
         this.effects.push(eff);
-        if (!this.rafId) {
+        if (this.effects.length===1) {
           clearTimeout(this.releaseTimer);
           this.resize(true);
           this.lastTs = performance.now();
-          this.frame ??= ts=>this.tick(ts);
-          this.rafId = requestAnimationFrame(this.frame);
+          this.wake();
+        } else if (this.wakeId) {
+          // 等待余焰的下一帧时也允许立即发起新一击。
+          this.fitNext=true;
+          this.wake();
         }
       },
 
@@ -778,44 +806,93 @@ function arenaModule(Arena) {
         }
       },
 
+      // 时间戳可能被浏览器取整。允许 1/10 个刷新周期的误差，避免跳过本该画的帧。
+      framesUntilPaint(ts) {
+        return Math.ceil((this.nextPaint-ts)/this.refreshMs-.1);
+      },
+
+      // 只提前半个刷新周期唤醒，给 90 / 144 Hz 等屏幕留出对齐下一帧的时间。
+      schedule(ts,frames=this.framesUntilPaint(ts)) {
+        const wait=ts+(frames-.5)*this.refreshMs-performance.now();
+        if (frames>1 && wait>3) this.wakeId=setTimeout(this.wake,wait);
+        else this.wake();
+      },
+
+      // 擦除上一帧时沿用原坐标。若仅剩两端的弹壳和火花，跳过中间的大片透明区域。
+      erase() {
+        if (!this.painted) return;
+        const {ctx,left,top,w,h}=this;
+        if (w>=512) {
+          const mid=left+w/2, right=left+w;
+          let leftEnd=left, rightStart=right;
+          for (const e of this.effects) {
+            if (e.type!=='particle') { leftEnd=right; break; }
+            if (e.x<mid) leftEnd=Math.max(leftEnd,e.x+e.pad);
+            else rightStart=Math.min(rightStart,e.x-e.pad);
+          }
+          if (rightStart-leftEnd>w/3) {
+            if (leftEnd>left) ctx.clearRect(left,top,Math.ceil(leftEnd)-left,h);
+            if (rightStart<right) ctx.clearRect(Math.floor(rightStart),top,right-Math.floor(rightStart),h);
+            return;
+          }
+        }
+        ctx.clearRect(left,top,w,h);
+      },
+
       tick(ts) {
+        this.rafId=0;
+        if (this.lastFrame!=null) {
+          const gap=ts-this.lastFrame;
+          if (gap>=2) this.refreshMs=Math.min(this.refreshMs,gap);
+        }
+        this.lastFrame=ts;
+        if (this.scrolled) this.resize(true);
+        const remaining=this.fitNext ? 0 : this.framesUntilPaint(ts);
+        if (remaining>0) {
+          this.schedule(ts,remaining);
+          return;
+        }
         const dt = Math.max(0,Math.min(0.05, (ts - this.lastTs) / 1000));
         this.lastTs = ts;
         const ctx = this.ctx;
+        this.erase();
         // 先更新位置，再决定画布范围。onDone 新加的特效也会在本帧进入循环。
         let count=0, fast=state.speed>1;
         for (const e of this.effects) {
           e.t += dt;
           if (e.t >= e.dur) {
-            e.onDone?.();
+            if (e.onDone) {
+              // 命中后新生的特效只走本帧剩余的时间。
+              this.hitDelay=dt-(e.t-e.dur);
+              e.onDone();
+              this.hitDelay=0;
+            }
             continue;
           }
           if (e.t >= 0 && e.vx!=null) {
-            e.vy += (e.gravity || 0) * dt;
-            e.x += e.vx * dt;
-            e.y += e.vy * dt;
+            // 延迟发射的弹壳从实际出膛时刻起算，匀加速位移与刷新率无关。
+            const elapsed=Math.min(e.t,dt);
+            const dv=(e.gravity || 0)*elapsed;
+            e.x+=e.vx*elapsed;
+            e.y+=(e.vy+dv/2)*elapsed;
+            e.vy+=dv;
           }
           if (e.type==='lightning' || (e.type==='tracer' && e.t<e.dur*.8)) fast=true;
           this.effects[count++]=e;
         }
         this.effects.length=count;
-        // 仍按每帧更新物理和命中时间。飞行弹道、电光及加速播放按 60 Hz 绘制，
-        // 低速准星和余焰按 30 Hz 绘制。滚动、调整尺寸及清空时立即重绘。
+        // 飞行弹道、电光及加速播放保持 60 Hz，低速准星和余焰保持 30 Hz。
         if (count) {
-          this.rafId=requestAnimationFrame(this.frame);
-          if (this.scrolled) this.resize(true);
           const interval=1000/(fast ? 60 : 30);
-          if (!this.fitNext && ts-this.lastPaint<interval-.5) return;
-          this.lastPaint=this.fitNext || ts-this.lastPaint>=2*interval ? ts : this.lastPaint+interval;
+          this.nextPaint=(this.fitNext || ts-this.nextPaint>=interval ? ts : this.nextPaint)+interval;
+          this.schedule(ts);
         }
-        const visible=count && this.fit();
-        if (this.w) ctx.clearRect(this.left,this.top,this.w,this.h);
-        if (visible) {
+        this.painted=count>0 && this.fit();
+        if (this.painted) {
           for (const e of this.effects) if (e.t>=0) this.drawEffect(ctx,e,e.t/e.dur);
           ctx.globalAlpha = 1;
         }
         if (!count) {
-          this.rafId = 0;
           // 相邻行动复用缓冲区。停播后将画布归零，避免长时间持有像素内存。
           this.releaseTimer = setTimeout(()=>this.clear(),1100);
         }
@@ -892,6 +969,7 @@ function arenaModule(Arena) {
         if (e.type === 'lightning') {
           const alpha = 1 - p;
           const segs = 10;
+          ctx.lineJoin = 'round';
           ctx.beginPath();
           ctx.moveTo(e.x1, e.y1);
           for (let i = 1; i <= segs; i++) {
@@ -1467,6 +1545,7 @@ function arenaModule(Arena) {
       else if (tokens.length!==queue.childElementCount || tokens.some((t,i)=>queue.children[i]!==t)) {
         queue.replaceChildren(...tokens);
       }
+      writeText(els.initiativeHint,active() ? '本轮行动顺序' : 'DEX 高者先攻');
       const current = els.initQueue.querySelector('.active');
       if (current) {
         const viewport = els.initQueue.parentElement;
@@ -1474,7 +1553,6 @@ function arenaModule(Arena) {
         if (tokenBox.right > box.right) viewport.scrollLeft += tokenBox.right - box.right;
         if (tokenBox.left < box.left) viewport.scrollLeft -= box.left - tokenBox.left;
       }
-      writeText(els.initiativeHint,active() ? '本轮行动顺序' : 'DEX 高者先攻');
     }
 
     function displayGauge(event) {
@@ -1533,8 +1611,8 @@ function arenaModule(Arena) {
       els.hudStatus.title = state.paused ? '暂停中：点击「重置」或「结算」后可解锁编辑阵容' : '';
       els.hudStatus.classList.toggle('paused',state.paused);
       els.arenaStage.classList.toggle('is-playing',locked && !state.paused);
-      els.scenario.querySelector('[value="custom"]').textContent = state.scenario === 'custom' && state.name !== '自定义阵容' ? `自定义阵容 · ${state.name}` : '自定义阵容';
-      els.scenario.value = state.scenario;
+      writeText(els.scenario.querySelector('[value="custom"]'),state.scenario === 'custom' && state.name !== '自定义阵容' ? `自定义阵容 · ${state.name}` : '自定义阵容');
+      if (els.scenario.value!==state.scenario) els.scenario.value = state.scenario;
       els.seed.placeholder = game && game.seed != null ? String(game.seed) : '实时随机';
       els.btnStart.hidden = locked;
       els.btnStart.disabled = !ready;
@@ -1586,9 +1664,12 @@ function arenaModule(Arena) {
     function lineMarkup({type, stamp, text}) {
       return `<div class="log-line ${type}"><span class="log-time">${stamp}</span><span class="log-kind">${logTypes[type]}</span><span class="log-msg">${escapeHtml(text)}</span></div>`;
     }
-    function renderLog(from = screenFrom, replace = true) {
+    function renderLog() {
+      syncLog(screenFrom,true);
+      els.logBody.scrollTop=els.logBody.scrollHeight;
+    }
+    function syncLog(from,replace) {
       const log = els.logBody;
-      const follow = replace || log.scrollTop + log.clientHeight >= log.scrollHeight - 12;
       // 从末尾收集可见行。万步结算或切换筛选时不复制整局记录。
       const lines=[], filter=els.logFilter.value, query=els.logSearch.value.trim().toLowerCase(), start=Math.max(from,screenFrom);
       for (let i=logLines.length-1;i>=start && lines.length<450;i--) {
@@ -1601,7 +1682,6 @@ function arenaModule(Arena) {
         log.innerHTML = `<div class="log-empty">未找到匹配「${escapeHtml(els.logSearch.value.trim() || els.logFilter.selectedOptions[0]?.textContent || '')}」的战报</div>`;
       }
       while (log.childElementCount > 450) log.firstElementChild.remove();
-      if (follow) log.scrollTop = log.scrollHeight;
       els.btnExportLog.disabled = !logLines.length;
     }
     function appendLog(type, text) {
@@ -1666,16 +1746,19 @@ function arenaModule(Arena) {
       if (e.killed) appendLog('blood', `${teamTag(v)} 阵亡。`);
     }
 
-    function showEvent(e, animate) {
-      const {actor:a,target:t,victim:v} = e;
+    function showEvent(e) {
+      const {actor:a,target:t} = e;
       const style = e.dodged ? 'miss' : eventStyle(e);
-      els.diceReadout.textContent = e.roll ? String(e.roll).padStart(2,'0') : '--';
+      writeText(els.diceReadout,e.roll ? String(e.roll).padStart(2,'0') : '--');
       els.diceReadout.parentElement.className = 'dice-block ' + style;
-      els.diceVerdict.textContent = e.dodged ? '目标闪避' : (grades[e.grade] || actions[e.kind]);
-      els.duelPair.textContent = t ? `${a.name} → ${t.name}` : a.name;
-      els.duelWeapon.textContent = t ? `${a.weapon.name} · 技能 ${a.skill}%` : `${a.weapon.name} · ${actions[e.kind]}`;
+      writeText(els.diceVerdict,e.dodged ? '目标闪避' : (grades[e.grade] || actions[e.kind]));
+      writeText(els.duelPair,t ? `${a.name} → ${t.name}` : a.name);
+      writeText(els.duelWeapon,t ? `${a.weapon.name} · 技能 ${a.skill}%` : `${a.weapon.name} · ${actions[e.kind]}`);
       els.duelPair.title = els.duelPair.textContent;
-      if (!animate) return;
+      return style;
+    }
+    function animateEvent(e,style) {
+      const {actor:a,target:t,victim:v} = e;
       const card = getCardEl(a.id);
       const sfx = state.speed <= 4;
       if (sfx && e.madness) playSfx('madness');
@@ -1794,6 +1877,8 @@ function arenaModule(Arena) {
       const from = logLines.length;
       const previous = state.last;
       const initial = state.paused && !previous;
+      const log=els.logBody;
+      const follow=initial || log.scrollTop+log.clientHeight>=log.scrollHeight-12;
       do {
         const round = game.round;
         state.last = game.next();
@@ -1808,10 +1893,12 @@ function arenaModule(Arena) {
         const changed = new Set([previous?.actor,previous?.target,previous?.victim,state.last.actor,state.last.target,state.last.victim]);
         for (const u of changed) if (u) syncCard(u);
       }
+      // 先写完卡片、战报和检定结果，再统一读取先攻条、战报和弹道的布局。
+      syncLog(initial ? screenFrom : from,initial);
+      const style=showEvent(state.last);
       updateHud(initial || !!game.winner);
-      showEvent(state.last,!fast);
-      if (initial) renderLog();
-      else renderLog(from,false);
+      if (follow) log.scrollTop=log.scrollHeight;
+      if (!fast) animateEvent(state.last,style);
       if (active() && !state.paused) scheduleStep(state.last.more ? 520 : 900);
     }
     function scheduleStep(delay) {

@@ -1,5 +1,73 @@
 # 资源占用与复测
 
+## 主战场完整动效
+
+[打开主战场](https://gehjaja.github.io/coc7e-arena/) · [旧港防线原始数据](arena-cpu.json) · [其他阵容和窗口原始数据](arena-devices.json)
+
+### 旧港防线
+
+在首页选择「旧港防线」，输入种子 `1928`，使用默认 1 倍速、音效和完整动效。开局依次出现步枪齐射、利爪、霰弹、触须电光、装甲车开炮和第二次齐射。前五次检定的点数是 32、29、49、77、11。
+
+与 [联合防线版 `4c8b2c7`](https://github.com/gehjaja/coc7e-arena/commit/4c8b2c74d00327d322b513f38df2131f8ebb2fb3) 交替测试 16 组。每个样本均推进 6 步。页面播放 CPU 中位数下降 **10.6 个百分点**，相对降幅 **14.7%**。同一浏览器所有进程的 CPU 合计中位数下降 **17.4%**。
+
+| 旧港防线 3 对 3 | 上一版 | 本版 |
+| --- | ---: | ---: |
+| 页面播放 CPU 中位数 | 72.1% | 61.5% |
+| 页面播放 CPU 范围 | 57.2%–89.9% | 53.9%–78.1% |
+| 浏览器播放 CPU 中位数 | 135.8% | 112.2% |
+| 页面空闲 CPU 中位数 | 0.19% | 0.19% |
+| 页面播放 PSS 中位数 | 109.9 MiB | 102.2 MiB |
+| 浏览器播放 PSS 中位数 | 397.6 MiB | 383.9 MiB |
+| 暂停后页面 PSS 中位数 | 99.3 MiB | 99.7 MiB |
+| 首屏文件合计（未压缩） | 891.8 KiB | 895.4 KiB |
+
+单核满载计作 100%，多进程合计可超过 100%。16 组中有 13 组新版页面 CPU 较低。各次读数有重叠，无法保证每局都能省下同样多的 CPU。
+
+### 其他场景
+
+同样使用种子 `1928` 和 1 倍速，各测 6 组。箭头两侧为上一版和本版的中位数，最后一行开启游戏内的精简动效。
+
+| 场景 | 采样步数 | 页面 CPU | 浏览器 CPU 合计 | 页面播放 PSS（MiB） |
+| --- | ---: | ---: | ---: | ---: |
+| 旧港防线 · 窄屏 | 6 | 56.5% → 48.5% | 85.9% → 73.0% | 89.9 → 88.6 |
+| 迷雾巷战 · 2 对 2 | 6 | 64.5% → 63.1% | 121.2% → 117.5% | 109.5 → 100.4 |
+| 装甲车对抗神话小队 · 1 对 3 | 6 | 61.8% → 54.4% | 115.9% → 102.1% | 99.7 → 97.6 |
+| 重火力清除神话 · 3 对 3 | 6–7 | 56.8% → 54.9% | 110.3% → 99.1% | 108.1 → 111.9 |
+| 旧港防线 · 精简动效 | 6 | 13.6% → 14.2% | 21.1% → 21.8% | 95.1 → 94.1 |
+
+窄屏和装甲车战中，新版各有 5 组页面 CPU 更低。重火力剧本两版各有 1 次进入第 7 步，播放内存比上一版高约 3.8 MiB。精简动效的 CPU 中位数略有上升。
+
+**巷战没有稳定的 CPU 降幅。** 上表第一轮巷战的 6 组中，只有 1 组新版页面 CPU 更低。又按相同条件[加测 10 组](arena-duel.json)，把两批原始样本合在一起取中位数，页面 CPU 从 62.1% 到 63.1%，浏览器合计从 119.6% 到 117.9%。页面播放内存从 108.9 降至 101.1 MiB，16 组都更低。
+
+### 动效的开销降在哪里
+
+- **少唤醒浏览器**　飞行弹道、电光和加速播放以 60 帧/秒为目标，慢速准星和余焰以 30 帧/秒为目标。根据测得的屏幕刷新间隔，在需要绘制之前唤醒，跳过中间的无效回调。弹壳从各自出膛时刻开始计算位移，命中后的粒子只推进本帧剩下的时间。
+- **缩小绘制范围**　准星只在目标端预留空间。弹道消失后，画布随剩余效果收窄。若只剩两端的弹壳与火花，擦除时可以跳过中间透明区域。暂停、离开战场可见区或开启精简动效时取消特效的帧回调和定时器，画布立即归零。
+- **减少重复排版**　每次行动先统一更新卡片、战报与骰点，再定位先攻标记和特效。阅读旧战报时保持滚动位置。三人以内的队伍只在可见的自动播放期间为存活卡片预留图层。表盘仍用 110 秒转一圈，装饰外圈按每秒 15 次更新，每次位移不到半个 CSS 像素。
+
+`tests/browser.py` 中的 `test_small_arena_visual_effects_coalesce_extra_refreshes` 按同一虚拟时钟驱动帧和计时器。固定装饰粒子的随机值为 0.5，在 1366 × 860 窗口模拟 120 Hz，第一轮齐射实际画出 **35 帧**，与上一版相同。动画帧回调从 96 次降至 37 次。累计请求清空的画布面积从 747 万降至 622 万像素。这里统计 `requestAnimationFrame` 和 `clearRect`，不代表实际 CPU 降幅。测试还覆盖 60、90、144、240 Hz 和取整到 2 毫秒的时间戳，检查弹壳、命中时机、残影和定时器清理。
+
+### 复测本版
+
+在仓库根目录安装[测试依赖](../README.md#开发与测试)。命令会运行本地游戏脚本，请选用可信快照。复测这组数据时让测试独占浏览器，避免同时跑其他压测。
+
+```sh
+work=$(mktemp -d)
+git archive 4c8b2c7 index.html assets | tar -xf - -C "$work"
+python -B tests/test_benchmark.py
+python -B tests/browser.py FootprintTests
+python -B tests/benchmark.py --compare "$work/index.html" --modes arena --samples 16 --seconds 5.3 --output "$work/arena-cpu.json"
+python -B tests/benchmark.py --compare "$work/index.html" --modes arena-mobile arena-duel arena-tank arena-heavy arena-lite --samples 6 --seconds 5.3 --output "$work/arena-devices.json"
+python -B tests/benchmark.py --compare "$work/index.html" --modes arena-duel --samples 10 --seconds 5.3 --output "$work/arena-duel.json"
+```
+
+每个样本使用独立的 Linux 无头 Chromium 156.0.8078.79。每组轮换新旧版的先后顺序。每次先采集 5.3 秒空闲数据，再自动播放 5.3 秒。CPU 是各进程在采样期间增加的 CPU 时间除以实际经过时间，单核满载记为 100%。页面只计游戏渲染进程，浏览器合计包括该页面及同一 Chromium 实例的其他进程。两次快照的进程名单不一致或进程计时回退时，省略浏览器合计值。
+
+内存使用 Linux PSS，单位 MiB，共享内存按比例分摊。播放中采样不强制回收垃圾。暂停后即时检查画布，等 2.6 秒再回收 JavaScript 垃圾并读取内存。单次采样的画布像素数只表示采样时刻的大小。默认窗口为 1366 × 768，窄屏为同一台电脑上的 390 × 740 窗口，均为 1 倍像素密度。短测可用于比较版本，真机耗电和帧率还受显卡、浏览器、窗口大小与负载影响。
+
+<details>
+<summary>联合防线的记录（复测请切换至 4c8b2c7）</summary>
+
 ## 联合防线
 
 [开始守港](https://gehjaja.github.io/coc7e-arena/#frontline) · [试玩达贡战](https://gehjaja.github.io/coc7e-arena/#dagon) · [本次测试的第五波存档](frontline-13.json) · [原始测量](frontline-results.json) · [旧入口对照](frontline-comparison.json) · [手机限速测试](frontline-transfer.json)
@@ -70,7 +138,7 @@
 - 经典无尽快速出击对照 1,024 场，覆盖两条路线、三档距离、61 种敌人和高波次检查点。3,021 回合共 15,341 步，战果、阵容、累计统计、物资和存档一致。
 - 用旧版三支小队和 256 个种子跑四站剧情，核对 5,944 个存档状态，原有 20,472 个招募选项保留顺序。新增队员单列在后。主战场和沙盒十六组主题共 [64,000 场试算](cards.md#试算结果)。
 
-### 复测本版
+### 复测联合防线版
 
 在仓库根目录安装[测试依赖](../README.md#开发与测试)。以下对照脚本会执行指定快照中的游戏代码，请使用可信的本地版本。
 
@@ -89,6 +157,8 @@ python -B tests/benchmark.py --compare "$work/index.html" --modes arena graph te
 python -B tests/benchmark.py --compare "$work/index.html" --modes arena --samples 5 --seconds 4 --output "$work/frontline-playback.json"
 python -B tests/transfer.py --compare "$work/index.html" --samples 3 > "$work/frontline-transfer.json"
 ```
+
+</details>
 
 <details>
 <summary>炮火封锁与沙盘出击的记录（复测请切换至 687b31a）</summary>

@@ -12,6 +12,17 @@ import benchmark
 
 
 class MeasurementTests(unittest.TestCase):
+    def test_cpu_counts_one_core_per_100_percent_and_preserves_the_renderer(self):
+        before = {41: 12, 42: 2.25, 43: 4}
+        after = {41: 13, 42: 3, 43: 5.25}
+        self.assertEqual(benchmark.cpu_usage(before, after, 42, 2),
+                         {"cpu_pct": 37.5, "browser_cpu_pct": 150})
+        # A disappearing or restarted sibling would make the browser sum misleading.
+        for changed in ({41: 13, 42: 3}, {**after, 44: .5}, {**after, 43: 0}):
+            self.assertEqual(benchmark.cpu_usage(before, changed, 42, 2), {"cpu_pct": 37.5})
+        with self.assertRaises(RuntimeError):
+            benchmark.cpu_usage(before, {**after, 42: 0}, 42, 2)
+
     def test_renderer_is_part_of_one_browser_total(self):
         session = Mock()
         session.send.return_value = {"processInfo": [
@@ -77,13 +88,15 @@ class MeasurementTests(unittest.TestCase):
             assets.mkdir()
             for name in ("sandbox.js", "cards.js", "sandbox.css", "board.webp"):
                 (assets/name).write_bytes(b"abc")
-            args = ["benchmark.py", "--page", str(page), "--modes", "market", "text",
-                    "--samples", "1", "--output", str(output)]
+            args = ["benchmark.py", "--page", str(page), "--modes", "market", "text", "arena-mobile", "arena-duel",
+                    "arena-tank", "arena-heavy", "--samples", "1", "--output", str(output)]
             with patch("sys.argv", args), patch.object(benchmark, "trial", return_value=("test", {"pss_MiB": 10})), \
                     redirect_stdout(StringIO()), patch.object(benchmark, "sync_playwright", nullcontext):
                 benchmark.main()
             report = json.loads(output.read_text())
-            self.assertEqual(report["viewports"], {"market": "390x740 @1x", "text": "1366x768 @1x"})
+            self.assertEqual(report["viewports"], {"market": "390x740 @1x", "text": "1366x768 @1x",
+                                                   "arena-mobile": "390x740 @1x", "arena-duel": "1366x768 @1x",
+                                                   "arena-tank": "1366x768 @1x", "arena-heavy": "1366x768 @1x"})
             self.assertEqual(len(report["assets"]),4)
             self.assertEqual(report["assets"]["assets/sandbox.css"]["bytes"],3)
 
