@@ -31,7 +31,9 @@
   grid-template-columns: minmax(0,1fr) clamp(232px,20.6vw,305px) minmax(0,1fr);
   gap: clamp(16px,2vw,38px);
 }
-#vfxCanvas { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 45; }
+#vfxCanvas { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 45; contain: strict; }
+/* 分开处理两队和卡片的布局，保留越过卡片边缘的前冲、飘字和光晕。 */
+.arena-stage, .team, .unit-card { contain: layout style; }
 .team { min-width: 0; container-type: inline-size; }
 .team-head, .team-name, .team-tools, .tactic { display: flex; align-items: center; }
 .team-head { border-bottom: 1px solid rgba(var(--rgb), .42); justify-content: space-between; padding: 2px 0 11px; margin-bottom: 12px; }
@@ -220,7 +222,10 @@
 .speeds .seg { flex: .84; border-color: transparent; background: #191c21; }
 .speeds .seg button { height: 24px; font-family: var(--mono); padding: 0 6px; flex: 1; }
 @media (prefers-reduced-motion: no-preference) {
-  .is-playing:not(.offscreen) .rotor { animation: rotate 110s linear infinite; will-change: transform; }
+  /* 每 110 秒仍转一周，最大尺寸下外圈每次移动不足半个 CSS 像素。 */
+  .is-playing:not(.offscreen) .rotor { animation: rotate 110s steps(1650) infinite; will-change: transform; }
+  /* 只在可见的小队自动播放期间复用图层。大阵容不为每人预留一层。 */
+  :root:not(.lite-motion) .is-playing:not(.offscreen) .unit-grid:not(.squad) > .unit-card:not(.is-dead) { will-change: transform; }
 }
 @keyframes rotate { to { transform: rotate(360deg); } }
 

@@ -1,7 +1,7 @@
 """Measure one local build at a time. Requires the same Playwright setup as browser.py.
 
-CPU is for the game renderer relative to one core. Linux PSS includes the JS heap. The browser
-total includes the renderer and all other processes listed by that Chromium instance via CDP.
+CPU is relative to one core. Linux PSS includes the JS heap. Browser totals include the game
+renderer and all other processes listed by that Chromium instance via CDP.
 No requests leave localhost.
 """
 import argparse
@@ -23,7 +23,9 @@ FRONT_VIEWS = {"frontline", "rescue", "rescue-text"}
 STRESS_VIEWS = {"graph40": "graph", "text40": "text"}
 SALVO_VIEWS = {"salvo": "graph", "salvo-text": "text"}
 LITE_VIEWS = {"arena-lite": "arena", "salvo-lite": "salvo", "field-lite": "field", "rescue-lite": "rescue"}
-VIEWPORTS = {"market": (390, 740)}
+VIEWPORTS = {"market": (390, 740), "arena-mobile": (390, 740)}
+ARENA_SCENES = {"arena-mobile": "harbor", "arena-duel": "duel", "arena-tank": "tank_vs_mythos",
+                "arena-heavy": "heavy_firepower"}
 DESKTOP = (1366, 768)
 
 
@@ -56,6 +58,17 @@ def resident(pid):
         return next(int(x.split()[1])/1024 for x in lines if x.startswith("Pss:"))
     except (OSError, StopIteration):
         return None
+
+
+def cpu_usage(before, after, renderer, seconds):
+    """Report the renderer independently when the browser's process list changes."""
+    delta = after[renderer] - before[renderer]
+    if delta < 0:
+        raise RuntimeError("Renderer CPU time reset during measurement")
+    data = {"cpu_pct": delta * 100 / seconds}
+    if before.keys() == after.keys() and all(after[p] >= before[p] for p in before):
+        data["browser_cpu_pct"] = sum(after[p] - before[p] for p in before) * 100 / seconds
+    return data
 
 
 def memory_snapshot(session, renderer):
@@ -131,7 +144,8 @@ def trial(play, path, mode, seconds):
         lite = mode in LITE_VIEWS
         mode = LITE_VIEWS.get(mode, mode)
         width, height = VIEWPORTS.get(mode, DESKTOP)
-        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1, locale="zh-CN")
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1,
+                                locale="zh-CN", reduced_motion="no-preference")
         page.set_default_timeout(12000)
         if lite:
             page.add_init_script("localStorage.setItem('coc7e-arena.lite.v1','1')")
@@ -195,15 +209,18 @@ def trial(play, path, mode, seconds):
                 sandbox = True
         else:
             page.wait_for_selector(".unit-card")
+            if mode in ARENA_SCENES:
+                page.select_option("#scenario", ARENA_SCENES[mode])
+                mode = "arena"
         if lite:
             assert page.locator("html.lite-motion").count() == 1
         page.wait_for_function("performance.getEntriesByType('paint').some(e=>e.name==='first-contentful-paint')")
         pid = frame_pid(cdp, page)
         page.wait_for_timeout(600)
 
-        def cpu():
+        def cpu_times():
             rows = processes.send("SystemInfo.getProcessInfo")["processInfo"]
-            return next(x["cpuTime"] for x in rows if x["id"] == pid)
+            return {x["id"]: x["cpuTime"] for x in rows}
 
         def memory(prefix="", live=False):
             if not live:
@@ -212,10 +229,15 @@ def trial(play, path, mode, seconds):
             for key, value in memory_snapshot(processes, pid).items():
                 metrics[prefix+key] = value
 
-        def sample():
-            start, before = time.perf_counter(), cpu()
+        def sample(prefix):
+            before = cpu_times()
+            start = time.perf_counter()
             page.wait_for_timeout(seconds*1000)
-            return (cpu()-before)*100/(time.perf_counter()-start)
+            after = cpu_times()
+            elapsed = time.perf_counter() - start
+            metrics[prefix+"seconds"] = elapsed
+            for key, value in cpu_usage(before, after, pid, elapsed).items():
+                metrics[prefix+key] = value
 
         metrics = page.evaluate("""() => ({
           load_ms:performance.getEntriesByType('navigation')[0].loadEventEnd,
@@ -229,9 +251,9 @@ def trial(play, path, mode, seconds):
         metrics["startup_bytes"] = sum(file.stat().st_size for file in loaded)
         metrics["startup_images"] = sum(file.suffix == ".webp" for file in loaded)
         memory()
-        metrics["idle_cpu_pct"] = sample()
+        sample("idle_")
         if mode == "analysis":
-            metrics.update(measure_analysis(page, cpu))
+            metrics.update(measure_analysis(page, lambda: cpu_times()[pid]))
             memory("analysis_", live=True)
         elif mode != "home":
             if mode in ("endless", "frontline"):
@@ -245,7 +267,7 @@ def trial(play, path, mode, seconds):
                 page.click("#sbRun" if sandbox else "#btnStart")
                 pause = page.locator("#sbRun" if sandbox else "#btnPause")
             assert pause.is_visible() and pause.inner_text().strip().startswith("暂停")
-            metrics["play_cpu_pct"] = sample()
+            sample("play_")
             if sandbox:
                 metrics["played_steps"] = int(page.locator("#sbStepCount").inner_text())
             elif mode in ("endless", "frontline"):
@@ -277,9 +299,11 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--page", type=Path, default=Path(__file__).resolve().parents[1]/"index.html")
     cli.add_argument("--compare", type=Path, help="Compare with a trusted local HTML file, alternating which build runs first")
-    cli.add_argument("--modes", nargs="+", choices=("home", "arena", "graph", "text", "market", "analysis", "endless", "field", *sorted(FRONT_VIEWS), *SALVO_VIEWS, *STRESS_VIEWS, *LITE_VIEWS),
+    cli.add_argument("--modes", nargs="+", choices=("home", "arena", *ARENA_SCENES, "graph", "text", "market", "analysis", "endless", "field", *sorted(FRONT_VIEWS), *SALVO_VIEWS, *STRESS_VIEWS, *LITE_VIEWS),
                      default=["home", "graph", "text"],
-                     help="frontline and rescue play the wave 5 rescue via quick combat and the board respectively, rescue-text switches the board to text, endless and field recruit the tank on wave 3, field takes the second route on the board, salvo/salvo-text target I5, -lite disables motion, market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
+                     help="arena-mobile plays harbor at 390x740, arena-duel plays 2v2, arena-tank plays tank_vs_mythos, "
+                          "arena-heavy plays heavy_firepower, "
+                          "frontline and rescue play the wave 5 rescue via quick combat and the board respectively, rescue-text switches the board to text, endless and field recruit the tank on wave 3, field takes the second route on the board, salvo/salvo-text target I5, -lite disables motion, market opens the night market at 390x740, analysis runs 1,500 games per batch, graph40/text40 use 40 units at 8x")
     cli.add_argument("--samples", type=int, default=3)
     cli.add_argument("--seconds", type=float, default=4.0)
     cli.add_argument("--output", type=Path)

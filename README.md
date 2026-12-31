@@ -178,9 +178,11 @@
 
 </details>
 
-**低占用玩法**　[直接打开纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)，可从 158 张卡中搜索并部署单位，也可以点「沿用阵容」。这些操作都无需加载主战场、棋盘和头像。纯文字首屏共 **284.7 KiB**（未压缩）。[炮火封锁的纯文字版](https://gehjaja.github.io/coc7e-arena/?scene=salvo#sandbox-text)同样不请求图片，需要看走位时可以原局切到图形模式。[查看资源占用与实测方法](docs/performance.md)
+**低占用玩法**　[直接打开纯文字沙盒](https://gehjaja.github.io/coc7e-arena/#sandbox-text)，可从 158 张卡中搜索并部署单位，也可以点「沿用阵容」。这些操作都无需加载主战场、棋盘和头像。纯文字首屏共 **284.8 KiB**（未压缩）。[炮火封锁的纯文字版](https://gehjaja.github.io/coc7e-arena/?scene=salvo#sandbox-text)同样不请求图片，需要看走位时可以原局切到图形模式。[查看资源占用与实测方法](docs/performance.md)
 
-**播放实测**　同一场第五波达贡搜救战，在沙盘中使用完整动效、精简动效、切换到纯文字，页面 CPU 中位数依次占单核 18.19%、7.17%、3.24%，页面 PSS 依次为 126.4、126.5、119.3 MiB。沙盘中的文字模式已加载营地和棋盘资源。测试机上的三次短测只用于估算量级。[查看完整数据与测试条件](docs/performance.md)
+**主战场完整动效**　[旧港防线](https://gehjaja.github.io/coc7e-arena/) 3 对 3 保留弹道、电光、爆炸、飘字和震屏，打开页面即可生效。Linux 无头 Chromium 交替测 16 组，页面播放 CPU 中位数从单核的 72.1% 降到 61.5%，相对下降 **14.7%**。每次测 5.3 秒，都播放了 6 步。[查看其他阵容、窄屏和原始样本](docs/performance.md#主战场完整动效)
+
+**守港沙盘实测**　同一场第五波达贡搜救战，在沙盘中使用完整动效、精简动效、切换到纯文字，页面 CPU 中位数依次占单核 18.19%、7.17%、3.24%，页面 PSS 依次为 126.4、126.5、119.3 MiB。沙盘中的文字模式已加载营地和棋盘资源。测试机上的三次短测只用于估算量级。[查看完整数据与测试条件](docs/performance.md#第五波冒险搜救)
 
 ## 沙盒对战
 
@@ -386,7 +388,9 @@ python -B tests/test_benchmark.py
 python tests/browser.py
 ```
 
-沙盒测试覆盖寻路、射界、爆炸与掩体、争夺胜负、两种界面切换、40 人僵局和第 9 步存档。[前后版本对照](docs/performance.md#复测本版)还会逐步比较 5,232 局原有沙盒的走位、战果、指令和回放，包含 1 对 1 和 2 对 2 各 1,400 局。另对照 1,024 场无尽快速出击的战果、伤亡与存档，并用 768 局旧版剧情检查招募名单和读档。
+沙盒测试覆盖寻路、射界、爆炸与掩体、争夺胜负、两种界面切换、40 人僵局和第 9 步存档。[联合防线版的前后对照](docs/performance.md#复测联合防线版)还会逐步比较 5,232 局原有沙盒的走位、战果、指令和回放，包含 1 对 1 和 2 对 2 各 1,400 局。另对照 1,024 场无尽快速出击的战果、伤亡与存档，并用 768 局旧版剧情检查招募名单和读档。
+
+用 `python -B tests/benchmark.py --modes arena arena-mobile arena-duel arena-tank arena-heavy arena-lite --seconds 5.3` 比较默认 3 对 3、窄屏、巷战、装甲车、重火力和精简动效。CPU 同时记录游戏页面和浏览器合计占用。可用 `--compare` 指定另一份可信的本地页面，交替运行两个版本。[复测步骤](docs/performance.md#复测本版)
 
 运行 `node tests/arena.bench.mjs` 测主战场批量分析，`node tests/sandbox.bench.mjs` 测沙盒单局耗时。用 `python tests/benchmark.py --modes arena graph text market` 比较三个默认入口和手机尺寸下的纸灯夜市，`--modes salvo salvo-lite salvo-text` 对比炮火封锁的完整动效、精简动效与纯文字，`--modes field field-lite` 测第 3 波沙盘出击，`--modes frontline rescue rescue-lite rescue-text` 测第 5 波达贡搜救，`--modes graph40 text40` 测满员 8× 播放，`--modes analysis` 测浏览器内每档 500 场的胜率分析。在 Linux 上还可查看渲染进程内存和本次 Chromium 实例报告的进程合计内存。
 

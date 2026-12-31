@@ -3009,44 +3009,113 @@ class FootprintTests(BrowserCase):
         p = self.p
         p.emulate_media(reduced_motion="no-preference")
         p.fill("#seed","1928")
-        # Drive the visual clock at 120 Hz for the same opening attack as a 60 Hz screen.
-        # Count redraws, without relying on the speed of the machine running the test.
-        result = p.evaluate("""() => {
-          const request=window.requestAnimationFrame, proto=CanvasRenderingContext2D.prototype;
-          const clear=proto.clearRect, random=Math.random;
-          const frames=[];
-          let draws=0,peak=0;
+        # Drive both refreshes and timers on one clock. A skipped refresh must not need a
+        # callback just to advance physics. Include refresh rates not divisible by 60.
+        simulate = """([hz,precision]) => {
+          const frames=new Map(), timers=new Map(), proto=CanvasRenderingContext2D.prototype;
+          const clear=proto.clearRect, arc=proto.arc, random=Math.random;
+          let residue=null;
+          const {requestAnimationFrame, cancelAnimationFrame, setTimeout, clearTimeout}=window;
+          let now=0, id=0, callbacks=0, peak=0, pixels=0, firstSpark=null, lastSpark=0, shells=0;
+          const paints=[];
           try {
             Math.random=()=>.5;
-            window.requestAnimationFrame=fn=>frames.push(fn);
+            performance.now=()=>now;
+            window.requestAnimationFrame=fn=>{frames.set(++id,fn); return id};
+            window.cancelAnimationFrame=i=>frames.delete(i);
+            window.setTimeout=(fn,ms)=>{timers.set(++id,{fn,at:now+Math.max(1,ms)}); return id};
+            window.clearTimeout=i=>timers.delete(i);
             proto.clearRect=function(...args){
-              if (this.canvas===vfxCanvas) {
-                draws++;
-                peak=Math.max(peak,vfxCanvas.width*vfxCanvas.height);
-              }
+              if (this.canvas===vfxCanvas) pixels+=args[2]*args[3];
               return clear.apply(this,args);
             };
+            proto.arc=function(...args){
+              if (this.canvas===vfxCanvas) {
+                // The sight, casings or sparks appear on every frame of this volley.
+                // A frame can clear two regions or only erase the previous drawing.
+                if (paints.at(-1)!==now) paints.push(now);
+                peak=Math.max(peak,vfxCanvas.width*vfxCanvas.height);
+                if (this.fillStyle==='#eab308') shells++;
+                if (this.fillStyle==='#ff4d5e') {firstSpark??=now; lastSpark=now}
+              }
+              return arc.apply(this,args);
+            };
+            btnReset.click();
             btnStep.click();
-            const start=performance.now();
-            for (let i=1;i<=120 && frames.length;i++) {
-              const callbacks=frames.splice(0);
-              callbacks.forEach(fn=>fn(start+i*1000/120));
+            for (let i=0;i<=hz*2;i++) {
+              const t=i*1000/hz;
+              const next=precision ? Math.round(t/precision)*precision : t;
+              for (;;) {
+                const due=[...timers].filter(([,t])=>t.at<=next).sort((a,b)=>a[1].at-b[1].at)[0];
+                if (!due) break;
+                const [key,{fn,at}]=due;
+                timers.delete(key);
+                now=at;
+                fn();
+              }
+              now=next;
+              const pending=[...frames.values()];
+              frames.clear();
+              callbacks+=pending.length;
+              pending.forEach(fn=>fn(now));
+              if (i===hz && vfxCanvas.width && vfxCanvas.height) {
+                const rgba=vfxCanvas.getContext('2d').getImageData(0,0,vfxCanvas.width,vfxCanvas.height);
+                residue=rgba.data.some(value=>value!==0);
+              }
             }
-            return [draws,peak,frames.length,reviewIndex.textContent];
+            return {callbacks,draws:paints.length,flight:paints.filter(t=>t<300).length,
+                    peak,pixels,firstSpark,lastSpark,shells,residue,step:reviewIndex.textContent,
+                    pending:frames.size+timers.size,final:vfxCanvas.width*vfxCanvas.height};
           } finally {
+            delete performance.now;
             Math.random=random;
             proto.clearRect=clear;
-            window.requestAnimationFrame=request;
+            proto.arc=arc;
+            Object.assign(window,{requestAnimationFrame,cancelAnimationFrame,setTimeout,clearTimeout});
           }
+        }"""
+        # Privacy settings can round refresh timestamps to whole multiples of 2 ms.
+        for hz, precision in ((60,0), (60,2), (90,0), (120,0), (144,0), (240,0)):
+            with self.subTest(hz=hz,precision=precision):
+                result=p.evaluate(simulate,[hz,precision])
+                draws=result["draws"]
+                self.assertTrue(33 <= draws < 45, result)
+                self.assertTrue(17 <= result["flight"] <= 19, result)
+                # The old, coarse canvas allocated 1024 × 384 pixels for this shot.
+                self.assertTrue(0 < result["peak"] < 1024*384, result)
+                self.assertEqual(result["step"],"1 / 1")
+                self.assertGreater(result["shells"],0)
+                self.assertAlmostEqual(result["firstSpark"],210,delta=18)
+                self.assertAlmostEqual(result["lastSpark"],792,delta=40)
+                self.assertIs(result["residue"],False)
+                self.assertEqual((result["pending"],result["final"]),(0,0))
+                self.assertLessEqual(result["callbacks"],draws+5)
+                # The old canvas erased 7.47 million pixels, including the gap between
+                # spent shells on the left and the impact on the right after the last shot.
+                self.assertLess(result["pixels"],7_000_000)
+
+    def test_full_motion_follows_the_log_until_the_reader_scrolls_back(self):
+        p=self.p
+        p.set_viewport_size({"width":390,"height":740})
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","1928")
+        first, held, last = p.evaluate("""() => {
+          const snap=()=>[logBody.scrollTop,logBody.scrollHeight-logBody.clientHeight];
+          for (let i=0;i<3;i++) btnStep.click();
+          const first=snap();
+          logBody.scrollTop=0;
+          btnStep.click();
+          const held=snap();
+          logBody.scrollTop=logBody.scrollHeight;
+          btnStep.click();
+          return [first,held,snap()];
         }""")
-        draws,peak,pending,step=result
-        self.assertGreater(draws,10)
-        self.assertLess(draws,45)
-        # The old, coarse canvas allocated 1024 × 384 pixels for this shot.
-        self.assertGreater(peak,0)
-        self.assertLess(peak,1024*384)
-        self.assertEqual(pending,0)
-        self.assertEqual(step,"1 / 1")
+        self.assertGreater(first[1],0)
+        self.assertAlmostEqual(*first,delta=1)
+        self.assertGreater(held[1],first[1])
+        self.assertEqual(held[0],0)
+        self.assertGreater(last[1],held[1])
+        self.assertAlmostEqual(*last,delta=1)
 
     def test_small_match_does_not_mount_unused_dialogs(self):
         p = self.p
@@ -3305,6 +3374,34 @@ class FootprintTests(BrowserCase):
                 e.querySelector('.track').getBoundingClientRect().width,
               ...e.querySelector('strong').textContent.split('/').map(Number)]""")
             self.assertAlmostEqual(fill,value/total if total else 0,places=3)
+
+    def test_full_motion_keeps_card_animation_local_without_clipping_the_attack(self):
+        p=self.p
+        p.emulate_media(reduced_motion="no-preference")
+        p.fill("#seed","1928")
+        def promoted():
+            return p.locator(".unit-card").evaluate_all(
+                "cards=>cards.filter(c=>getComputedStyle(c).willChange.includes('transform')).length")
+        self.assertEqual(promoted(),0)
+        p.click("#btnStart")
+        p.wait_for_function("document.querySelector('.float-text')")
+        self.assertTrue(p.locator(".unit-card.is-dead").evaluate(
+            "c=>!getComputedStyle(c).willChange.includes('transform')"))
+        self.assertTrue(p.locator(".unit-card").evaluate_all("""cards=>cards.every(c=>{
+          const style=getComputedStyle(c);
+          return style.contain.includes('layout') && !style.contain.includes('paint')
+            && style.overflow==='visible';
+        })"""))
+        self.assertTrue(0 < promoted() <= 5)
+        p.click("#btnPause")
+        self.assertEqual(promoted(),0)
+        p.click("#btnReset")
+        p.select_option("#scenario","swat_ak_vs_shoggoth")
+        p.click("#btnStart")
+        self.assertEqual(p.locator(".squad .unit-card").count(),6)
+        self.assertLessEqual(promoted(),1)
+        p.emulate_media(reduced_motion="reduce")
+        self.assertEqual(promoted(),0)
 
     def test_canvas_fits_local_effects_and_honors_live_motion_preference(self):
         p = self.p
