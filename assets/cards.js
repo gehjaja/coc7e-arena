@@ -3,6 +3,11 @@
 const CARD_PACKS = (() => {
   'use strict';
   const human = card => ({group:'human', special:'none', db:'0', ...card});
+  // 联合防线的扩展装备只写游戏参数，原武器表保持独立。伤害尾部的码数供棋盘判定爆炸。
+  const support=(name,skill,damage,attacks,ammo,range)=>Object.freeze({
+    name,skill,damage,dmg_expr:damage.split('/')[0],attacks,ammo,range:range+'格',
+    type:'联合防线',impale:'×',malfunction:'99',era:'现代 · 游戏扩展'
+  });
   function mythos({weapon, ...card}) {
     const spell = weapon.type === '法术';
     return {
@@ -258,7 +263,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'barrage', name:'断潮炮垒', mode:'eliminate', fresh:true,
+      id:'barrage', name:'断潮炮垒', mode:'eliminate',
       walls:'E2 E3 E7 E8 H1 H4 H6 H9 J3 J7 L5', cover:'C4 C6 D2 D8 F5 I2 I8 K4 K6 M5',
       cards:[
         human({key:'naval', name:'舰炮支援组', maxHp:27, maxSan:55, armor:5, dex:49, skill:69,
@@ -282,7 +287,7 @@ const CARD_PACKS = (() => {
       ]
     },
     {
-      id:'rift', name:'梦境裂谷', mode:'control', fresh:true,
+      id:'rift', name:'梦境裂谷', mode:'control',
       walls:'D3 E3 E6 E7 G4 G6 I4 I6 K3 K4 K7 L7', cover:'C4 C8 F2 F8 G5 I5 J2 J8 M2 M6',
       cards:[
         human({key:'field_gun', name:'野战炮组', maxHp:20, maxSan:55, armor:4, dex:59, skill:64,
@@ -303,6 +308,102 @@ const CARD_PACKS = (() => {
           weapon:{name:'月岩倒钩', damage:'2D8+3', attacks:'2'}, range:6, stride:2, cell:'N5'}),
         mythos({key:'shantak', name:'夏塔克鸟', english:'Shantak', maxHp:33, armor:4, dex:81, skill:55, db:'+1D6',
           weapon:{name:'裂空俯冲', damage:'2D6+DB+眩晕'}, range:2, stride:4, cell:'J8', stance:'rush'})
+      ]
+    },
+    {
+      id:'convoy', name:'装甲纵队', mode:'control', fresh:true, front:true,
+      walls:'C2 E3 E4 E7 F7 H1 H4 H6 H9 J3 K3 K6 K7 M8', cover:'D4 D6 F2 F8 G5 I5 J8 L4 L6',
+      cards:[
+        human({key:'ifv', name:'轮式步战车', maxHp:52, maxSan:65, armor:10, dex:63, skill:65,
+          weapon:support('30mm 车载机关炮','炮术','3D10+2/2码','2','6',12), range:12, stride:3, cell:'B5'}),
+        human({key:'guntruck', name:'重机枪车', maxHp:30, maxSan:60, armor:6, dex:69, skill:63,
+          weapon:support('M2 重机枪','机枪','2D10+2','全自动','36',11), range:11, stride:3, cell:'C7'}),
+        human({key:'autogrenade', name:'榴弹机枪组', maxHp:18, maxSan:55, armor:3, dex:61, skill:60,
+          weapon:support('Mk 19 自动榴弹发射器','重武器','3D10/3码','2','4',9), range:9, stride:2, cell:'B2'}),
+        human({key:'point_lead', name:'尖兵班长', maxHp:15, maxSan:65, armor:3, dex:82, skill:73,
+          weapon:'M4', range:9, stride:4, cell:'D4'}),
+        human({key:'pioneer', name:'布雷工兵', maxHp:17, maxSan:60, armor:3, dex:67, skill:70,
+          weapon:'阔剑地雷', range:2, stride:3, cell:'D6', stance:'rush'}),
+        mythos({key:'hunter_angle', name:'廷达罗斯猎犬', english:'Hound of Tindalos', maxHp:32, armor:4, dex:87, skill:65,
+          weapon:{name:'角隙噬咬', damage:'2D10+3', attacks:'2'}, range:2, stride:4, cell:'K2', stance:'rush'}),
+        mythos({key:'serpent_mage', name:'蛇人咒师', english:'Serpent Sorcerer', maxHp:24, armor:3, dex:79, skill:66,
+          weapon:{name:'蜕皮诅咒', type:'法术', damage:'2D8+3+眩晕'}, range:10, stride:3, cell:'M5'}),
+        mythos({key:'dunwich', name:'敦威治之子', english:'Dunwich Horror', maxHp:60, armor:6, dex:55, skill:61,
+          weapon:{name:'无形践踏', damage:'4D8+5', attacks:'2'}, range:3, stride:2, cell:'L5'}),
+        mythos({key:'lurking_fear', name:'穴居潜伏者', english:'Burrow Lurker', maxHp:30, armor:3, dex:78, skill:59,
+          weapon:{name:'地道突袭', damage:'2D8+2', attacks:'2', impale:'√'}, range:1, stride:4, cell:'L8', stance:'rush'})
+      ]
+    },
+    {
+      id:'battery', name:'火箭阵地', mode:'eliminate', fresh:true, front:true,
+      walls:'D1 D2 D8 D9 F4 F6 H3 H7 K1 K5 K9 M3 M7', cover:'B3 B7 D5 F2 F8 H5 J4 J6 L2 L8',
+      cards:[
+        human({key:'howitzer', name:'自行榴弹炮', maxHp:44, maxSan:60, armor:8, dex:52, skill:68,
+          weapon:support('155mm 榴弹炮','炮术','12D10/9码','1/3','1',14), range:14, stride:1, cell:'A5', stance:'hold'}),
+        human({key:'mlrs', name:'火箭炮车', maxHp:36, maxSan:55, armor:6, dex:61, skill:61,
+          weapon:support('多管火箭炮','炮术','5D10/6码','3','3',14), range:14, stride:2, cell:'B3', stance:'hold'}),
+        human({key:'atgm', name:'反装甲导弹组', maxHp:16, maxSan:55, armor:3, dex:69, skill:75,
+          weapon:support('反装甲导弹','重武器','10D10+4/3码','1/2','1',13), range:13, stride:2, cell:'B7'}),
+        human({key:'spotter', name:'炮兵观察员', maxHp:14, maxSan:75, armor:2, dex:81, skill:75,
+          weapon:'M16A2', range:10, stride:3, cell:'D5'}),
+        mythos({key:'star_spawn', name:'星之眷族', english:'Star-Spawn', maxHp:62, armor:7, dex:55, skill:58,
+          weapon:{name:'坠星凝视', type:'法术', damage:'4D8+2/3D8+2/3D8+1+眩晕'}, range:11, stride:2, cell:'I5'}),
+        mythos({key:'yig_brood', name:'伊格之裔', english:'Brood of Yig', maxHp:34, armor:4, dex:79, skill:60,
+          weapon:{name:'冠蛇毒牙', damage:'2D10+3', attacks:'2'}, range:2, stride:4, cell:'G2', stance:'rush'}),
+        mythos({key:'magma_borer', name:'熔脊掘地虫', english:'Basalt Burrower', maxHp:46, armor:6, dex:49, skill:60,
+          weapon:{name:'熔岩环齿', damage:'4D8+燃烧'}, range:2, stride:3, cell:'E6', stance:'rush'}),
+        mythos({key:'mi_go_warden', name:'米戈看守', english:'Mi-Go Warden', maxHp:25, armor:4, dex:68, skill:52,
+          weapon:{name:'脑罐脉冲', damage:'2D8+2+眩晕'}, range:8, stride:3, cell:'H4'}),
+        mythos({key:'spore_queen', name:'孢囊母体', english:'Spore Matron', maxHp:22, armor:2, dex:65, skill:58,
+          weapon:{name:'孢子雨', type:'法术', damage:'2D6+1+燃烧'}, range:6, stride:2, cell:'G7', stance:'kite'})
+      ]
+    },
+    {
+      id:'airlift', name:'空港急援', mode:'control', fresh:true, front:true,
+      walls:'C1 C9 E2 E4 E6 E8 G3 G7 I3 I7 K2 K4 K6 K8 M1 M9', cover:'C3 C7 F4 F6 G2 G8 I2 I8 J4 J6 M3 M7',
+      cards:[
+        human({key:'gunship', name:'武装直升机', maxHp:35, maxSan:60, armor:5, dex:88, skill:63,
+          weapon:support('机载火箭巢','重武器','4D10/3码','2','4',11), range:11, stride:4, cell:'B2', stance:'kite'}),
+        human({key:'flak', name:'高炮战车', maxHp:43, maxSan:60, armor:9, dex:64, skill:62,
+          weapon:support('双联高射炮','炮术','4D10/2码','2','4',12), range:12, stride:2, cell:'C5'}),
+        human({key:'door_gunner', name:'舱门机枪手', maxHp:17, maxSan:60, armor:3, dex:69, skill:62,
+          weapon:support('M240 通用机枪','机枪','2D6+4','全自动','40',10), range:10, stride:2, cell:'C7'}),
+        human({key:'paratrooper', name:'空降突击手', maxHp:15, maxSan:65, armor:3, dex:78, skill:63,
+          weapon:'AK-74', range:9, stride:4, cell:'D3'}),
+        human({key:'rescue_lead', name:'搜救队长', maxHp:18, maxSan:70, armor:3, dex:74, skill:68,
+          weapon:'12 号贝里尼 M3(折叠式枪托)', range:6, stride:3, cell:'D8'}),
+        mythos({key:'hunting_horror', name:'恐怖猎手', english:'Hunting Horror', maxHp:50, armor:6, dex:92, skill:62,
+          weapon:{name:'黑翼缠杀', damage:'3D8+4', attacks:'2'}, range:2, stride:4, cell:'I5', stance:'rush'}),
+        mythos({key:'ghoul_elder', name:'食尸鬼长老', english:'Ghoul Elder', maxHp:35, armor:5, dex:62, skill:64,
+          weapon:{name:'骨杖敲击', damage:'2D10+3+眩晕', attacks:'2'}, range:2, stride:3, cell:'J5'}),
+        mythos({key:'storm_bell', name:'天幕水母', english:'Storm Medusa', maxHp:24, armor:3, dex:77, skill:64,
+          weapon:{name:'云中落雷', type:'法术', damage:'2D10+3+眩晕'}, range:9, stride:3, cell:'H2'}),
+        mythos({key:'shrike', name:'金翼嘶鸣者', english:'Gilded Shrike', maxHp:30, armor:4, dex:87, skill:61,
+          weapon:{name:'回声穿刺', damage:'2D10+2', attacks:'2', impale:'√'}, range:3, stride:4, cell:'H8', stance:'rush'})
+      ]
+    },
+    {
+      id:'blockade', name:'深海封锁', mode:'eliminate', fresh:true, front:true,
+      walls:'C3 C7 E1 E9 G3 G4 G6 G7 I1 I9 K4 K6 M2 M8', cover:'B2 B8 D4 D6 F5 H3 H7 J5 L3 L7',
+      cards:[
+        human({key:'missile_boat', name:'导弹快艇', maxHp:49, maxSan:55, armor:9, dex:78, skill:77,
+          weapon:support('舰对舰导弹','炮术','12D10/6码','1/2','2',14), range:14, stride:4, cell:'B2'}),
+        human({key:'ciws', name:'近防炮组', maxHp:37, maxSan:60, armor:8, dex:82, skill:70,
+          weapon:support('20mm 近防炮','机枪','2D10+1','全自动','30',10), range:10, stride:1, cell:'C5'}),
+        human({key:'recoilless', name:'无后坐力炮组', maxHp:20, maxSan:60, armor:4, dex:68, skill:74,
+          weapon:support('无后坐力炮','重武器','9D10/2码','1/2','1',12), range:12, stride:2, cell:'B8'}),
+        human({key:'frogman', name:'潜水突击手', maxHp:15, maxSan:65, armor:2, dex:80, skill:72,
+          weapon:'MP5', range:7, stride:4, cell:'D6'}),
+        mythos({key:'dagon', name:'父神达贡', english:'Father Dagon', maxHp:62, armor:7, dex:53, skill:53,
+          weapon:{name:'掀港巨浪', damage:'4D8+4', attacks:'2'}, range:4, stride:3, cell:'H5'}),
+        mythos({key:'hydra', name:'母神海德拉', english:'Mother Hydra', maxHp:47, armor:5, dex:65, skill:56,
+          weapon:{name:'沉海挽歌', type:'法术', damage:'3D8+4+眩晕'}, range:11, stride:2, cell:'L3'}),
+        mythos({key:'deep_priest', name:'深潜祭司', english:'Deep One Priest', maxHp:20, armor:2, dex:69, skill:55,
+          weapon:{name:'三叉潮矛', damage:'2D8+2', impale:'√'}, range:5, stride:3, cell:'J7'}),
+        mythos({key:'shoggoth_bud', name:'修格斯分体', english:'Shoggoth Bud', maxHp:28, armor:4, dex:43, skill:64,
+          weapon:{name:'黑沫腐蚀', damage:'2D8+3+燃烧'}, range:3, stride:3, cell:'F5'}),
+        mythos({key:'kraken', name:'深海巨妖', english:'Kraken', maxHp:42, armor:5, dex:56, skill:58,
+          weapon:{name:'断桅腕击', damage:'2D8+5', attacks:'2'}, range:3, stride:3, cell:'I2', stance:'rush'})
       ]
     }
   ];

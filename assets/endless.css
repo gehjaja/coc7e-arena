@@ -145,3 +145,124 @@
   .is-endless #expTactic { padding-inline: 4px; }
   .is-endless #expCamp .voyage-bottom { gap: 4px; padding-inline: 6px; }
 }
+
+/* 联合防线独立配图，原无尽模式保持原有的图集和载入量。 */
+#expeditionDialog.is-frontline { --harbor: url('frontline.webp'); --signal: #ffbd91; }
+.portrait-art.front-art { background-image: url('vanguard.webp'); }
+#expObjective, #sbObjective { color: #b5e5d8; font: 12px/1.5 var(--mono); text-shadow: 0 1px 3px #000; }
+#expObjective { align-self: flex-start; background: #0e1d21e6; padding: 2px 7px; border-radius: 3px; }
+.is-frontline .voyage-cover::before { background-position: 70% 46%; }
+.is-frontline .voyage-eyebrow, .is-frontline .voyage-station h3 span { color: var(--signal); }
+.is-frontline .voyage-opening h3 { letter-spacing: .15em; }
+.is-frontline .voyage-opening p { max-width: min(345px,50%); }
+.front-call { display: flex; align-items: center; gap: 8px; }
+#expCall { width: 132px; min-height: 36px; padding-inline: 8px; font-size: 13px; }
+#expFleet { color: #ffcfb6; border-color: #a0654f; background: #3a251e; }
+#expFleet:hover { background: #523225; }
+.front-orders {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.18fr);
+  border-bottom: 1px solid var(--xline); background: #161e22;
+}
+#expSupport, #expThreat { padding: 12px var(--gutter); }
+#expThreat {
+  display: grid; grid-template-columns: 72px minmax(0,1fr); align-items: center; gap: 8px 14px;
+  background: linear-gradient(100deg,#30251f,#211d1a 65%,#1c1b1b); border-right: 1px solid var(--xline);
+}
+#expThreat .portrait {
+  width: 72px; height: 72px; border-radius: 50%; border: 1px solid #cc996a;
+  outline-offset: 3px; outline: 1px solid #b490584d;
+}
+.front-orders h3 { margin: 0; font-size: 14px; line-height: 1.6; }
+#expThreat .front-effect { color: var(--signal); line-height: 1.7; margin: 2px 0; }
+#expThreat .front-effect.blocked { text-decoration: line-through; color: #c1a894; }
+#expeditionDialog #expThreat small { color: #c7c4be; line-height: 1.6; }
+.front-intel, #expSupport h3 b { color: var(--gold); font: 600 12px var(--mono); white-space: nowrap; }
+#expSupport h3 b { margin-left: 5px; }
+.front-intel.ready, #expSupport h3 b, #expSupport p, .front-record { color: var(--sea); }
+.support-list, .front-rescue { display: grid; gap: 5px; grid-template-columns: .73fr repeat(3,1fr); margin: 6px 0; }
+.front-rescue { grid-template-columns: 1fr 1fr; grid-column: 1 / -1; margin: 0; }
+.support-list button, .front-rescue button {
+  min-height: 35px; padding: 4px; display: flex; align-items: center; justify-content: center;
+  gap: 4px; font-size: 12px; border-radius: 4px; background: #11171b; color: #deded8; border: 1px solid #3b4648;
+}
+.support-list b { color: var(--gold); }
+.support-list b:empty { display: none; }
+.support-list .ic, .front-mission .ic { width: 15px; height: 15px; flex-shrink: 0; }
+.front-orders button[aria-pressed="true"] { color: var(--sea); border-color: var(--sea-dim); background: #213538; }
+.front-rescue button[data-rescue="true"][aria-pressed="true"] { color: var(--signal); border-color: #986849; background: #3a221c; }
+.front-orders button:hover:not(:disabled) { border-color: var(--sea); }
+#expSupport p, .front-record { margin: 0; font-size: 12px; line-height: 1.55; }
+.front-record { margin-top: 9px; }
+.front-mission {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; width: 100%; border-top: 1px solid #b5ced14d;
+  padding: 6px 0 0; color: #f2f0e9; font-size: 12px; text-shadow: 0 1px 4px #000;
+}
+.front-mission b { display: inline-flex; gap: 4px; align-items: center; color: #f5d194; }
+.front-mission em { color: var(--sea); font-style: normal; margin-left: auto; }
+.front-mission strong { color: var(--signal); width: 100%; font-weight: 500; }
+.front-summary {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px;
+  background: #30231e; color: var(--signal); padding: 10px var(--gutter); line-height: 1.7;
+}
+.front-summary.done { background: #183032; color: var(--sea); }
+#expRouteJump { display: none; }
+@media (max-width: 830px) {
+  #expRouteJump {
+    display: flex; align-items: center; gap: 5px; margin-top: 7px; width: 100%;
+    border: 1px solid #415456; border-radius: 4px; padding: 7px; color: #e7e4d8;
+    background: #12191d; font-size: 12px; text-align: left;
+  }
+  #expRouteJump b { color: var(--sea); margin-left: auto; white-space: nowrap; }
+  #expRouteJump .ic { width: 14px; height: 14px; flex: none; color: var(--gold); }
+}
+@media (max-width: 940px) {
+  .front-orders { grid-template-columns: minmax(0,1fr) minmax(0,1.08fr); }
+  #expThreat { grid-template-columns: 52px minmax(0,1fr); gap: 8px 11px; }
+  #expThreat .portrait { width: 52px; height: 52px; }
+  .support-list .ic { display: none; }
+  .is-frontline .rollout .tools { gap: 6px; }
+  .is-frontline .rollout .btn { padding-inline: 8px; }
+}
+@media (max-width: 760px) {
+  .front-orders { display: block; }
+  #expThreat { border-right: 0; border-bottom: 1px solid var(--xline); }
+  .is-frontline .rollout .tools { width: 100%; }
+  .front-call { margin-left: auto; }
+  .is-frontline .voyage-cover::before { background-position: 71% 50%; }
+}
+@media (max-width: 560px) {
+  .is-frontline .rollout .tools { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .front-call { display: contents; }
+  #expCall { width: 100%; min-width: 0; }
+  #expSupport, #expThreat { padding-block: 9px; }
+  #expSupport .voyage-between, #expThreat .voyage-between { flex-wrap: wrap; gap: 3px; }
+  #expeditionDialog #expSupport small, .front-intel { font-size: 11px; }
+  #expSupport .support-list { gap: 4px; }
+  .support-list button { padding-inline: 1px; gap: 2px; }
+  .is-frontline .voyage-opening p { max-width: 59%; }
+  .is-frontline .voyage-cover::before { background-position: 75% 50%; }
+  .is-frontline .voyage-cover::after { background: linear-gradient(90deg,#09100ff5,#0c121385 56%,transparent); }
+}
+@media (max-width: 380px) {
+  .front-orders h3 { font-size: 13px; }
+  #expSupport .support-list { grid-template-columns: 1fr 1fr; }
+  #expThreat { grid-template-columns: 40px minmax(0,1fr); }
+  #expThreat .portrait { width: 40px; height: 40px; }
+  .is-frontline .voyage-cover::before { background-position: 82% 50%; }
+  .is-frontline .voyage-opening p { max-width: 70%; }
+}
+
+#expDemo {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin-top: 7px;
+  color: #ffdda7; background: #26201bda; border: 1px solid #a17a52; border-radius: 4px; padding: 4px 10px;
+  text-shadow: none; font-size: 12px;
+}
+#expDemo .ic { width: 14px; height: 14px; }
+#expDemo:hover { background: #4b352c; }
+#expDrill { padding: 8px var(--gutter); color: #ffddb1; background: #30261e; flex-wrap: wrap; }
+#expDrill .btn { min-height: 31px; font-size: 12px; }
+@media (max-width:560px) {
+  #expDrill { gap: 5px; font-size: 12px; }
+  #expDrill .tools { width: 100%; }
+  #expDrill .btn { flex: 1; }
+}

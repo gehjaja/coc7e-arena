@@ -115,6 +115,22 @@ class MeasurementTests(unittest.TestCase):
             self.assertEqual(set(report["trials"]),set(modes))
             self.assertEqual(report["endless_sha256"],sha256(benchmark.ENDLESS_CAMP.read_bytes()).hexdigest())
 
+    def test_frontline_profiles_use_the_boss_save_without_loading_classic_progress(self):
+        with TemporaryDirectory() as tmp:
+            page, output = Path(tmp)/"index.html", Path(tmp)/"result.json"
+            page.write_text("test")
+            (page.parent/"assets").mkdir()
+            modes = ["frontline", "rescue", "rescue-lite", "rescue-text"]
+            args = ["benchmark.py", "--page", str(page), "--modes", *modes,
+                    "--samples", "1", "--output", str(output)]
+            with patch("sys.argv", args), patch.object(benchmark, "trial", return_value=("test", {"pss_MiB": 10})), \
+                    redirect_stdout(StringIO()), patch.object(benchmark, "sync_playwright", nullcontext):
+                benchmark.main()
+            report = json.loads(output.read_text())
+            self.assertEqual(set(report["trials"]),set(modes))
+            self.assertNotIn("endless_sha256",report)
+            self.assertEqual(report["frontline_sha256"],sha256(benchmark.FRONT_CAMP.read_bytes()).hexdigest())
+
     def test_changed_card_pack_invalidates_the_measurement(self):
         with TemporaryDirectory() as tmp:
             page=Path(tmp)/"index.html"

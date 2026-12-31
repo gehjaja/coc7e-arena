@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {loadRules, weapons} from './game-source.mjs';
 
 const {Arena,Replay,Endless}=loadRules({packs:true});
-const cards=Arena.presets(weapons);
+const allCards=Arena.presets(weapons);
+const frontPacks=new Set(Arena.packs.filter(p=>p.front).map(p=>p.id));
+const cards=allCards.filter(c=>!frontPacks.has(c.pack));
 const humans=cards.filter(u=>u.group==='human');
 const roster=new Set(humans.map(m=>m.key));
 const copy=x=>JSON.parse(JSON.stringify(x));
-const E=Endless?.build(cards);
+const E=Endless?.build(allCards);
 const go=(run,road=0,tactic='deadliest')=>E.act(run,{type:'fight',road,tactic});
 const next=(run,choice=0)=>E.act(run,{type:'next',reward:E.rewards(run)[choice].id});
 const hire=(run,id,replace)=>E.act(run,{type:'recruit',id,replace});
@@ -18,6 +20,7 @@ const begin=(seed=0)=>E.start(seed,E.crews[0].id);
 
 test('all human units can start or arrive as reinforcements, including armor and both scouts',()=>{
   assert.ok(E,'missing endless expedition');
+  assert.equal(E.roster.length,61);
   const starters=new Set(),recruits=new Set();
   for(let seed=0;seed<450;seed++) {
     const draft=E.draft(seed);

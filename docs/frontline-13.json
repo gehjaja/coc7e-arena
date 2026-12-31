@@ -1,0 +1,62 @@
+{
+  "format": "coc7e-arena-frontline",
+  "version": 1,
+  "seed": 13,
+  "crew": "east",
+  "actions": [
+    {
+      "type": "recruit",
+      "id": "howitzer"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "ward"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "plate"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "radio"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "ward"
+    }
+  ],
+  "plan": {
+    "road": 0,
+    "tactic": "deadliest",
+    "support": "none",
+    "rescue": false
+  }
+}
