@@ -29,9 +29,9 @@ function sandboxModule(Arena) {
           blue:[['flying_polyp','H5'],['elder_thing','I5'],['ghoul','I4'],['ghoul','I6'],['yithian','J5'],
             ['colour','H2'],['flying_polyp','H8'],['moon_beast','L5'],['deep_one','J4']]}
       ] : []),
-      ...Arena.packs.map(({id,name,mode,walls,cover,cards})=>{
+      ...Arena.packs.map(({id,name,mode,walls,cover,cards,front})=>{
         const side=group=>cards.filter(c=>c.group===group).map(c=>[c.key,c.cell,c.stance]);
-        return {id,name,mode,walls,cover,red:side('human'),blue:side('mythos')};
+        return {id,name,mode,walls,cover,...(front?{blast:'all'}:{}),red:side('human'),blue:side('mythos')};
       }),
       {id:'empty',name:'空白场地',mode:'eliminate',walls:'',cover:'',red:[],blue:[]}
     ];
@@ -1427,6 +1427,7 @@ function sandboxModule(Arena) {
         const status=mission.settled?'已结算':mission.readOnly?'回顾':step() || run.orderCount ?
           (mission.temporary?'仅本页保留':'自动保存'):'下令或行动后锁定';
         put('sbDuty',mission.title+' · '+status);
+        if(mission.objective) put('sbObjective',mission.objective(run.battle));
         put('sbReturn',mission.settled?'返回结算':mission.readOnly?'结束回顾':'回营');
       }
       if (run) {
@@ -2204,7 +2205,8 @@ function sandboxModule(Arena) {
     </div>
     <div id="sbMsg" role="status" hidden></div>
     <footer class="sb-footer">
-      ${mission?`<div class="sb-row sb-duty-row"><span id="sbDuty"></span><button class="btn accent" id="sbReturn">回营</button></div>`:''}
+      ${mission?`<div class="sb-row sb-duty-row"><div><span id="sbDuty"></span>${mission.objective?'<div id="sbObjective"></div>':''}</div>
+        <button class="btn accent" id="sbReturn">回营</button></div>`:''}
       <div class="sb-row sb-settings">
         <label class="sb-row">种子<input id="sbSeed" inputmode="numeric" maxlength="20" placeholder="随机" autocomplete="off"></label>
         <button class="icon-btn" id="sbRandom" title="更换随机种子" aria-label="更换随机种子"><svg class="ic"><use href="#i-die"/></svg><span>换种</span></button>

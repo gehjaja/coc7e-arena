@@ -1,0 +1,62 @@
+{
+  "format": "coc7e-arena-frontline",
+  "version": 1,
+  "seed": 115,
+  "crew": "east",
+  "actions": [
+    {
+      "type": "recruit",
+      "id": "gunship"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "plate"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "drill"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "drill"
+    },
+    {
+      "type": "fight",
+      "road": 0,
+      "tactic": "deadliest",
+      "support": "none",
+      "rescue": false
+    },
+    {
+      "type": "next",
+      "reward": "bunker"
+    }
+  ],
+  "plan": {
+    "road": 1,
+    "tactic": "deadliest",
+    "support": "none",
+    "rescue": false
+  }
+}

@@ -5,9 +5,10 @@ import {loadRules,weapons} from './game-source.mjs';
 
 const {Arena,Endless,Sandbox}=loadRules({packs:true});
 const tactical=process.argv[3]==='field';
+const frontline=process.argv[4]==='front';
 const cards=Arena.presets(weapons);
 const board=tactical && Sandbox.build(cards);
-const game=Endless.build(cards,()=>board);
+const game=Endless.build(cards,()=>board,{frontline});
 const samples=Number(process.argv[2]??125);
 assert.ok(Number.isSafeInteger(samples) && samples>0 && samples<=0x100000000);
 const preferred={tank_120mm:120,naval:90,sniper_m82:74,rocketeer:70,mortar:66,demolitionist:63,
@@ -22,6 +23,7 @@ const teamScore=crew=>crew.team.reduce((n,u)=>n+rank(u),0);
 const pick=units=>units.slice().sort((a,b)=>rank(b)-rank(a))[0];
 const counts={runs:0,fights:0,rounds:0,checks:0,maxBytes:0,maxHistory:0,maxActions:0,maxWave:0};
 if(tactical) Object.assign(counts,{orders:0,actions:0,blasts:0,incidents:0,draws:0});
+if(frontline) Object.assign(counts,{tasks:0,spent:0,bosses:0,denied:0,rescues:0,recovered:0});
 function check(s) {
   const file=JSON.stringify(game.pack(s));
   counts.checks++;
@@ -62,6 +64,14 @@ function play(seed,policy) {
     }
     if (seed<4 || battle%5===0) check(s);
     const road=s.history.at(-1)?.withdrawn?1:0,tactic=choose?'fastest':'deadliest';
+    if(frontline && improve) {
+      const boss=game.bossWave(s.chapter);
+      const order=s.routes[road].mission.id==='save' && !boss ? 'none' :
+        s.front.signal>=2 && (boss || s.front.signal>=4) ? 'salvo' :
+        s.front.signal ? (choose?'lift':'shield') : 'none';
+      const rescue=choose && boss && s.front.intel>=game.intelGoal && s.chapter%10===4;
+      s=game.plan(s,road,tactic,order,rescue);
+    }
     if (tactical) {
       s=game.plan(s,road,tactic);
       let r=game.openField(s);
@@ -91,6 +101,7 @@ function play(seed,policy) {
       }
     } else act('fight',{road,tactic});
     counts.fights++;
+    if(s.front && s.stage==='result' && s.plan.rescue) counts.rescues++;
     counts.rounds+=s.history.at(-1).record.result.rounds;
     if (s.stage==='lost') {
       check(s);
@@ -107,6 +118,13 @@ function play(seed,policy) {
     if (s.chapter%game.cycle===0) check(s);
   }
   check(s);
+  if(frontline) {
+    counts.tasks+=s.front.cleared;
+    counts.spent+=s.front.spent;
+    counts.bosses+=Math.floor(s.totals.wins/game.cycle);
+    counts.denied+=s.front.denied;
+    counts.recovered+=s.front.recovered;
+  }
   return s.totals.wins;
 }
 

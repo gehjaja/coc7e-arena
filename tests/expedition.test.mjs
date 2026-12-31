@@ -291,6 +291,13 @@ test('story keeps legacy offers and can recruit every other human including the 
   const {Arena,Expedition}=loadRules({packs:true});
   const cards=Arena.presets(native);
   const game=Expedition.build(cards);
+  const extra=new Set(Arena.packs.filter(p=>p.front).map(p=>p.id));
+  const classic=Expedition.build(cards.filter(c=>!extra.has(c.pack)));
+  for(const seed of [0,19,52,75,113,1928,4294967295]){
+    const s=game.start(seed,'watch');
+    const offers=classic.recruits(s);
+    assert.deepEqual(game.recruits(s).slice(0,offers.length),offers);
+  }
   const names=new Set(cards.filter(c=>c.group==='human').map(c=>c.icon));
   const hired=new Set();
   const saved=JSON.parse(readFileSync(new URL('../docs/expedition-1928.json',import.meta.url),'utf8'));

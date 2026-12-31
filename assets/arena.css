@@ -1516,20 +1516,20 @@ summary.intel-row { cursor: pointer; list-style: none; border-radius: 3px; }
 }
 
 /* 入口与沙盒框架。直达文字模式不挂载主战场。 */
-.game-portals { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.game-portals { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
 .game-portals #btnExpedition::before { background-size: cover; background-position: 62% 40%; }
 .game-portals .voyage-brand { flex-shrink: 0; }
-.game-portals #expTagline, .sb-tagline {
+.game-portals #expTagline, .sb-tagline, .front-tagline {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  line-height: 1.55; max-width: 16em; font-size: 12px; text-wrap: balance;
+  line-height: 1.55; max-width: 16em; font-size: 12px; text-wrap: balance; white-space: pre-line;
 }
-#btnSandbox {
+#btnSandbox, #btnFrontline {
   display: flex; position: relative; align-items: center; isolation: isolate; text-align: left;
   padding: 6px 22px; gap: 16px; margin-top: 15px; overflow: hidden; border-radius: 6px;
   border: 1px solid #8c7044; background: #1d1c1a; color: #fff4de;
 }
-#btnSandbox .scene-art { background-size: 100% auto; background-position: 55% 53%; }
-#btnSandbox::after {
+#btnSandbox .scene-art, #btnFrontline .scene-art { background-size: 100% auto; background-position: 55% 53%; }
+#btnSandbox::after, #btnFrontline::after {
   position: absolute; content: ''; inset: 0; z-index: -1;
   background: linear-gradient(90deg,#221c16f7 0%,#211b15e6 26%,#241c1380 54%,#18130f1c 73%,#1a1710e0),
     repeating-linear-gradient(0deg, #fee2a924 0 1px,transparent 1px 22px),
@@ -1543,27 +1543,73 @@ summary.intel-row { cursor: pointer; list-style: none; border-radius: 3px; }
 #btnSandbox .voyage-cta { background: #36281beb; color: #ffe5ae; border-color: #967345; }
 #btnSandbox:hover { border-color: #efcb89; }
 #btnSandbox:hover .voyage-cta { background: var(--gold); color: #241e16; }
-@media (min-width:831px) and (max-height:850px) { #btnSandbox { margin-top: 10px; } }
+#btnFrontline { color: #fff1dd; border-color: #995f46; }
+#btnFrontline .scene-art { background-position: 55% 10%; filter: sepia(.63) saturate(1.35); }
+#btnFrontline::after {
+  background: linear-gradient(90deg,#241516fa,#281810a1 32%,#34160b38 59%,#251211b9),
+    repeating-linear-gradient(-46deg,#ffdcb310 0 2px,transparent 2px 11px);
+}
+#btnFrontline .voyage-emblem, #btnFrontline .voyage-brand small { color: #ffb18b; }
+#btnFrontline .voyage-brand small { font: 600 11px/1.5 system-ui,sans-serif; letter-spacing: .9em; }
+#btnFrontline .voyage-emblem::before { border-color: #ec986674; }
+#btnFrontline .voyage-emblem .ic { width: 75%; height: 75%; stroke-width: 1.2; }
+.front-tagline { color: #f3dacf; padding-left: 17px; border-left: 1px solid #dabb935c; text-shadow: 0 1px 3px #000; }
+#btnFrontline .voyage-cta { background: #43291ef0; border-color: #b37153; color: #ffccad; }
+#btnFrontline:hover:not(:disabled) { border-color: #ffb18b; }
+#btnFrontline:hover:not(:disabled) .voyage-cta { color: #231817; background: #ffb18b; }
+#expModes #expFrontline { color: #ffb18b; }
+#expModes #expFrontline[aria-pressed="true"] { background: #3a2821; box-shadow: inset 0 0 0 1px #935c45; }
+@media (min-width:831px) and (max-height:850px) { #btnSandbox, #btnFrontline { margin-top: 10px; } }
+@media (min-width:1201px) and (max-width:1580px) {
+  .game-portals > button:is(#btnExpedition,#btnSandbox,#btnFrontline) { padding-inline: 12px; gap: 9px; }
+  .game-portals .voyage-cta { padding: 6px 9px; gap: 6px; font-size: 13px; }
+  .game-portals #expTagline, .sb-tagline, .front-tagline { padding-left: 8px; }
+}
+@media (min-width:1201px) and (max-width:1320px) {
+  .game-portals .voyage-emblem { width: 40px; height: 40px; }
+  .game-portals .voyage-emblem .ic { max-width: 40px; max-height: 40px; }
+  .game-portals .voyage-brand strong { letter-spacing: .08em; }
+  #btnSandbox .voyage-brand small { letter-spacing: .7em; }
+  .game-portals #expTagline, .sb-tagline, .front-tagline { font-size: 11px; }
+}
+@media (max-width:1200px) {
+  .game-portals #expTagline, .sb-tagline, .front-tagline { display: none; }
+}
 @media (max-width:1120px) {
-  #btnSandbox { padding-inline: 14px; gap: 10px; }
-  .game-portals #expTagline, .sb-tagline { display: none; }
+  #btnSandbox, #btnFrontline { padding-inline: 14px; gap: 10px; }
   .game-portals { gap: 9px; }
 }
+@media (max-width:1010px) {
+  .game-portals .voyage-cta span { display: none; }
+  .game-portals .voyage-cta { padding: 5px; }
+}
 @media (max-width:830px) {
-  #btnSandbox { margin-top: 11px; padding-inline: 11px; }
+  #btnSandbox, #btnFrontline { margin-top: 11px; padding-inline: 11px; }
   .game-portals .voyage-brand strong { font-size: 19px; }
   .game-portals .voyage-brand small { font-size: 9px; }
 }
-@media (max-width:670px) {
-  .game-portals .voyage-cta span { display: none; }
-  .game-portals .voyage-cta { padding: 5px; }
+@media (max-width:710px) {
+  .game-portals .voyage-cta { display: none; }
   .game-portals { gap: 6px; }
-  #btnSandbox { gap: 7px; }
+  #btnSandbox, #btnFrontline { gap: 7px; }
+}
+@media (max-width:555px) {
+  .game-portals .voyage-emblem { display: none; }
+  .game-portals > button { justify-content: center; text-align: center; }
+  #expModes { gap: 5px; }
+  #expModes button { font-size: 12px; padding-inline: 8px; }
 }
 @media (max-width:470px) {
-  #btnSandbox { padding-inline: 8px; gap: 6px; margin-top: 9px; }
+  #btnSandbox, #btnFrontline { padding-inline: 6px; gap: 6px; margin-top: 9px; }
   .game-portals .voyage-brand strong { font-size: 16px; }
   .game-portals .voyage-brand small { font-size: 8px; }
   .game-portals .voyage-cta { background: transparent !important; border: 0; padding: 0; }
 }
-@media (max-width:359px) { .game-portals .voyage-cta { display: none; } }
+@media (max-width:370px) {
+  .game-portals #btnExpedition { padding-inline: 4px; }
+  #btnSandbox .voyage-brand small { letter-spacing: .68em; }
+  #btnFrontline .voyage-brand small { letter-spacing: .7em; }
+  .game-portals .voyage-brand strong { font-size: 15px; }
+  #expModes button { padding-inline: 5px; }
+  #expeditionDialog #expBest { font-size: 11px; }
+}

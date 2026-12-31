@@ -7,14 +7,15 @@ const copy = obj => JSON.parse(JSON.stringify(obj));
 const first = ['shoal','colliery','canopy','masque'];
 const second = ['floe','dunes','rail','market','tower','eclipse'];
 const additions = ['barrage','rift'];
-const themes = [...first,...second,...additions];
+const front = ['convoy','battery','airlift','blockade'];
+const themes = [...first,...second,...additions,...front];
 
 test('every reserve can be deployed by key with a unique name and portrait',()=>{
   const unique = field => new Set(cards.map(p=>p[field])).size;
-  assert.equal(cards.length,122);
+  assert.equal(cards.length,158);
   for (const key of ['key','name','icon']) assert.equal(unique(key),cards.length,key);
-  assert.equal(cards.filter(p=>p.group==='human').length,61);
-  assert.equal(cards.filter(p=>p.group==='mythos').length,61);
+  assert.equal(cards.filter(p=>p.group==='human').length,79);
+  assert.equal(cards.filter(p=>p.group==='mythos').length,79);
   for (const card of cards) {
     const unit=game.edit(game.make('empty',0),{type:'add',key:card.key,team:'blue',cell:'G5'}).units[0];
     assert.equal(unit.name, card.name);
@@ -28,16 +29,39 @@ test('every reserve can be deployed by key with a unique name and portrait',()=>
   }
 });
 
-test('two new packs are distinguishable from the first ten and do not reuse attack names',()=>{
+test('four frontline packs are distinct from all earlier themes and do not reuse attack names',()=>{
   assert.deepEqual(copy(Arena.packs.map(p=>p.id)),themes);
-  assert.deepEqual(copy(Arena.packs.filter(p=>p.fresh).map(p=>p.id)),additions);
-  const recent=cards.filter(p=>second.includes(p.pack) || additions.includes(p.pack));
-  assert.equal(recent.length,72);
-  assert.equal(new Set(recent.map(p=>p.weapon.name)).size,72);
+  assert.deepEqual(copy(Arena.packs.filter(p=>p.fresh).map(p=>p.id)),front);
+  const recent=cards.filter(p=>second.includes(p.pack) || additions.includes(p.pack) || front.includes(p.pack));
+  assert.equal(recent.length,108);
+  assert.equal(new Set(recent.map(p=>p.weapon.name)).size,108);
   for (const card of recent) {
     const original=cards.find(c=>first.includes(c.pack) && c.weapon.name===card.weapon.name);
     assert.equal(original,undefined,card.name);
   }
+});
+
+test('frontline pairs 12 optional modern profiles with six exact matches from the native library',()=>{
+  const newest=cards.filter(p=>front.includes(p.pack));
+  const humans=newest.filter(p=>p.group==='human');
+  const mythos=newest.filter(p=>p.group==='mythos');
+  assert.equal(humans.length,18);
+  assert.equal(mythos.length,18);
+  assert.equal(weapons.length,104);
+  assert.equal(Arena.frontWeapons.length,12);
+  assert.equal(humans.filter(c=>weapons.includes(c.weapon)).length,6);
+  for (const w of Arena.frontWeapons) {
+    assert.ok(humans.some(c=>c.weapon===w));
+    assert.ok(!weapons.some(v=>v.name===w.name));
+    assert.match(w.era,/现代/);
+    assert.ok(Arena.readWeapon(w));
+  }
+  assert.ok(humans.filter(c=>game.radius(c.weapon)>0).length>=8);
+  assert.ok(mythos.every(c=>c.english && c.weapon.era==='神话'));
+  const swap={name:Arena.frontWeapons[0].name,damage:'1D3'};
+  assert.equal(Arena.presets([swap],weapons).find(c=>c.weapon.name===swap.name).weapon,swap);
+  const known=['hunter_angle','dunwich','dagon','hydra','star_spawn'];
+  for(const key of known) assert.ok(mythos.some(m=>m.key===key),key);
 });
 
 test('modern reinforcements carry the actual built-in weapons and the monsters use independent attacks',()=>{
@@ -89,6 +113,8 @@ for (const theme of themes) {
   test(`${theme} deploys both factions and replays at all distances and on the board`,()=>{
     assert.ok(game.maps.some(m=>m.id===theme));
     const layout=game.make(theme,1928);
+    assert.equal(layout.version,front.includes(theme)?2:1);
+    assert.equal(layout.blast,front.includes(theme)?'all':undefined);
     const themed = cards.filter(c=>c.pack===theme);
     assert.equal(themed.length,9);
     assert.deepEqual(copy(layout.units.map(u=>u.name)).sort(),copy(themed.map(p=>p.name)).sort());
@@ -175,4 +201,20 @@ test('the two new sandbox scenarios can both turn on a single decision at seed 1
   assert.deepEqual(play('barrage','lightest'),['blue',6,0,0,['飞天水螅','伊斯人','夜魇']]);
   assert.deepEqual(play('rift').slice(0,4),['blue',5,1,7]);
   assert.deepEqual(play('rift',null,true),['red',5,1,4,['野战炮组','反坦克手']]);
+});
+
+test('the new map tips reverse the default winner with one focus order at seed 1928',()=>{
+  for(const [id,actor,cell,winner,round] of [
+    ['battery','B7','I5','red',4],['airlift','I5','B2','blue',6],['blockade','C5','J7','red',7]
+  ]) {
+    const layout=game.make(id,1928);
+    const slot=layout.units.findIndex(u=>u.cell===actor);
+    const target=layout.units.findIndex(u=>u.cell===cell);
+    const before=game.start(layout),after=game.start(layout);
+    assert.equal(before.finish(),winner==='red'?'blue':'red');
+    after.issue({type:'focus',slot,target});
+    assert.equal(after.finish(),winner);
+    assert.equal(after.battle.round,round);
+    assert.deepEqual(copy(game.open(copy(game.pack(layout,after))).run.events),copy(after.events));
+  }
 });
